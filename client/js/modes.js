@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { SECTORS } from './world.js?v=35';
 import { UNIT } from './ground.js?v=35';
+import { missionById } from './campaign.js?v=35';
 
 const clamp = THREE.MathUtils.clamp;
 const TEAM = ['#5fb4ff', '#ff4d5e'], NEUTRAL = '#ffd34d';
@@ -14,10 +15,25 @@ export const MODES = [
   { id: 'kill', name: 'Kill and shoot', short: 'Kill & shoot', blurb: 'One life each, no respawns. Last team flying wins the round, best of 3. The map edge closes in.' },
   { id: 'zone', name: 'Zone capture', short: 'Zones', blurb: 'Three zones. Hold one with no enemies inside for 10 seconds to take it. Holding more zones drains enemy tickets.' },
   { id: 'strike', name: 'Ground strike', short: 'Strike', blurb: 'Both sides field flak, SAM sites, radars, tanks and convoys. Score by destroying ground targets and aircraft. First to 120.' },
+  { id: 'mission', name: 'Campaign mission', short: 'Campaign', hidden: true, blurb: 'Scripted offline missions.' },
   { id: 'convoy', name: 'Convoy escort', short: 'Escort', blurb: 'Your supply convoy crosses the map under attack. Keep at least 3 of 6 trucks alive to the end of the road.' },
 ];
+// Squads fill in this order, so a smaller roster keeps the player's squadron (Charlie) first.
+const SQ_ORDER = [2, 1, 3, 0, 4];
+const rank = (sq, m) => SQ_ORDER.indexOf(sq) * 4 + m;
+// Is this seat flown at all? (missions field smaller sides; other modes are 20 v 20)
+export function seatUsed(S, team, sq, m) {
+  if (S.mode !== 'mission') return true;
+  const M = missionById(S.mission);
+  return rank(sq, m) < (team === 0 ? M.wing : M.enemy);
+}
 // Which bots fly strike loadouts (ground attack) in each mode; the rest fly air-to-air.
-export function botRole(mode, team, m) {
+export function botRole(mode, team, m, S, sq) {
+  if (mode === 'mission') {
+    const M = missionById(S.mission);
+    if (team === 1) return rank(sq, m) >= M.enemy - (M.strikers || 0) ? 'strike' : 'fighter';
+    return M.goal.type === 'destroy' && m >= 2 ? 'strike' : 'fighter'; // half your wing flies ground attack
+  }
   if (mode === 'strike') return m >= 2 ? 'strike' : 'fighter';
   if (mode === 'convoy') return team === 1 && m === 3 ? 'strike' : 'fighter';
   return 'fighter';
@@ -399,6 +415,109 @@ class ConvoyMode extends Mode {
   resultLine() { const [ok, lost] = this.count(); return `Trucks home ${ok} · lost ${lost}`; }
 }
 
+// ---------- Campaign mission ----------
+// Scripted from campaign.js data: places the mission's ground units, tracks the goal, ends on success or
+// failure. You have a few lives; your wingmen and the enemy respawn.
+class MissionMode extends Mode {
+  id = 'mission';
+  constructor(b) {
+    super(b);
+    const M = this.M = missionById(b.setup.mission), G = b.ground;
+    b.clock = M.time; this.lives = M.lives; this.kills = 0; this.done = null;
+    for (const p of b.planes) if (p.team === 1) p.ai.skill = clamp(M.skill + (Math.random() - .5) * .2, .3, .98);
+    this.tagged = [];
+    let seed = 1;
+    for (const g of M.ground) {
+      const [x, z] = g.at, sp = g.spread ?? (g.n > 1 ? 120 : 0);
+      for (let i = 0; i < g.n; i++) {
+        const a = i / Math.max(1, g.n) * 6.283 + seed, r = g.path ? 0 : sp * (g.n > 1 ? .5 + .5 * (i % 2) : 0);
+        let pos = g.path ? new THREE.Vector3(x - i * 70 * Math.sign(g.path[0][0] - x || 1), 0, z) : G.spot(x + Math.cos(a) * r, z + Math.sin(a) * r, 0, seed++);
+        if (!pos) continue;
+        pos.y = Math.max(0, b.world.height(pos.x, pos.z));
+        const extra = g.path ? { path: g.path.map(([px, pz]) => new THREE.Vector3(px, 0, pz)), once: true, convoy: true, speedK: g.team === 0 ? 1.5 : 1.2 } : {};
+        const u = G.add(g.type, g.team, pos, extra);
+        if (g.path && g.team === 0) u.maxHp = u.hp = 300;
+        if (g.tag) { u.obj = true; this.tagged.push(u); }
+      }
+    }
+    if (M.base) { // enemy airbase defences, all of them targets
+      const n0 = G.units.length; G.deploy(1, { forward: 9000 });
+      for (const u of G.units.slice(n0)) if (u.type === 'sam' || u.type === 'aaa' || u.type === 'radar') { u.obj = true; this.tagged.push(u); }
+    }
+    this.goal = M.goal; this.need = M.goal.need ?? this.tagged.length;
+    this.centre = new THREE.Vector3();
+    if (this.tagged.length) { for (const u of this.tagged) this.centre.add(u.pos); this.centre.divideScalar(this.tagged.length); }
+    else this.centre.set(0, 0, 1500);
+  }
+  respawns(p) { return !p.isPlayer || this.lives > 0; }
+  onKill(p, k) {
+    if (p.isPlayer) this.lives--;
+    if (p.team === 1 && k) this.kills++;
+    this.b.score[k ? k.team : 1 - p.team]++;
+  }
+  status() {
+    const T = this.tagged, G = this.goal;
+    if (G.type === 'destroy') { const d = T.filter(u => !u.alive).length; return { val: d, of: this.need, ok: d >= this.need, fail: false }; }
+    if (G.type === 'kills') return { val: this.kills, of: G.n, ok: this.kills >= G.n, fail: false };
+    if (G.type === 'defend') { const a = T.filter(u => u.alive).length; return { val: a, of: T.length, ok: false, fail: a < this.need, hold: true }; }
+    const home = T.filter(u => u.arrived).length, lost = T.filter(u => !u.alive).length; // convoy
+    return { val: home, of: this.need, ok: home >= this.need, fail: T.length - lost < this.need };
+  }
+  update() {
+    const b = this.b, s = this.status();
+    if (this.done) return;
+    if (s.ok) this.done = 'win';
+    else if (s.fail) this.done = 'fail';
+    else if (b.clock <= 0) this.done = s.hold ? 'win' : 'fail';
+    else if (!b.player.alive && this.lives <= 0 && b.player.dying <= 0) this.done = 'fail';
+    if (this.done) { b.toast(this.done === 'win' ? 'Mission complete' : 'Mission failed', this.done === 'win' ? 'sub' : 'bad'); b.finish(); }
+  }
+  won() { return this.done === 'win'; }
+  // attackers converge on the objective, defenders hold over it
+  home(p) { return (this._h ??= new THREE.Vector3()).set(this.centre.x + (p.sq - 2) * 700, 0, this.centre.z + (p.team ? 900 : -900)); }
+  targetWeight(u) { return u.obj ? .4 : 1; }
+  strikeReady(p) { return this.b.time > 15 + p.sq * 40; }
+  showBeacon() { return false; }
+  intro() { return this.M.title; }
+  introLine() { return `${this.b.world.stage.name} · ${this.M.brief}`; }
+  deadLine(p) { return this.lives > 0 ? `Back in ${Math.ceil(p.respawnT)} · ${this.lives} ${this.lives === 1 ? 'life' : 'lives'} left` : 'Out of lives'; }
+  goalText() {
+    const s = this.status(), G = this.goal;
+    return G.type === 'destroy' ? `Targets destroyed ${s.val} / ${s.of}` : G.type === 'kills' ? `Aircraft down ${s.val} / ${s.of}`
+      : G.type === 'defend' ? `Sites standing ${s.val} / ${s.of} · hold ${this.need}` : `Trucks home ${s.val} / ${s.of}`;
+  }
+  squadLine() { return this.goalText(); }
+  drawRadar(c, map) {
+    unitsOnRadar(this.b, c, map);
+    c.strokeStyle = '#ffd34d'; c.lineWidth = 1.5;
+    for (const u of this.tagged) if (u.alive) { const [x, y] = map(u.pos.x, u.pos.z); c.strokeRect(x - 3.5, y - 3.5, 7, 7); }
+  }
+  playerHUD(c, W, H) { // objective markers
+    const b = this.b; c.save(); c.textAlign = 'center'; c.font = '700 10px "Chakra Petch",system-ui';
+    for (const u of this.tagged) {
+      if (!u.alive || u.arrived) continue;
+      const s = b.project((this._m ??= new THREE.Vector3()).copy(u.pos).setY(u.pos.y + 6));
+      if (s.behind || s.x < 0 || s.x > W || s.y < 0 || s.y > H) continue;
+      c.strokeStyle = c.fillStyle = u.team === b.player.team ? '#7dffb0' : '#ffd34d'; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(s.x, s.y - 9); c.lineTo(s.x + 9, s.y); c.lineTo(s.x, s.y + 9); c.lineTo(s.x - 9, s.y); c.closePath(); c.stroke();
+      c.fillText(`${(u.pos.distanceTo(b.player.pos) / 1000).toFixed(1)}`, s.x, s.y - 13);
+    }
+    c.restore();
+  }
+  topKey() { return `${Math.floor(Math.max(0, this.b.clock))}|${this.goalText()}|${this.lives}`; }
+  drawTop(c, W) {
+    const b = this.b, x = W / 2, y = 86;
+    c.save(); c.textAlign = 'center';
+    c.fillStyle = 'rgba(4,10,18,.55)'; c.fillRect(x - 190, y - 16, 380, 50);
+    c.font = '700 13px "Chakra Petch",system-ui'; c.fillStyle = '#ffd34d'; c.fillText(this.M.title.toUpperCase(), x - 110, y);
+    c.fillStyle = '#fff'; c.font = '700 20px "Chakra Petch",system-ui'; c.fillText(fmtT(b.clock), x + 120, y);
+    c.font = '600 11px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.75)'; c.fillText(`${this.goalText()} · lives ${this.lives}`, x, y + 22);
+    c.restore();
+  }
+  resultLine() { return `${this.M.title} · ${this.goalText()}`; }
+}
+
 export function makeMode(id, b) {
+  if (id === 'mission') return new MissionMode(b);
   return id === 'kill' ? new KillMode(b) : id === 'zone' ? new ZoneMode(b) : id === 'strike' ? new StrikeMode(b) : id === 'convoy' ? new ConvoyMode(b) : new SectorMode(b);
 }

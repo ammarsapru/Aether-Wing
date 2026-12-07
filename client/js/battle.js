@@ -8,7 +8,7 @@ import { PlaneLOD } from './lod.js?v=35';
 import { AIRCRAFT, byId, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=35';
 import { sfx, engineSound, engineUpdate } from './audio.js?v=35';
 import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=35';
-import { makeMode, botRole } from './modes.js?v=35';
+import { makeMode, botRole, seatUsed } from './modes.js?v=35';
 import { fixLoad, botLoad, AG } from './weapons.js?v=35';
 import { GroundForce, GroundView, PADS } from './ground.js?v=35';
 import { Arms, FAM, AGK, XP_GROUND } from './arms.js?v=35';
@@ -100,10 +100,11 @@ export class Battle {
       for (let sq = 0; sq < 5; sq++) {
         for (let m = 0; m < 4; m++) {
           const isPlayer = team === 0 && sq === 2 && m === 0;
+          if (!isPlayer && !seatUsed(S, team, sq, m)) continue;
           const ac = isPlayer ? me : (S.pool ? byId(S.pool[Math.floor(Math.random() * S.pool.length)]) : null) || pool();
           const t = () => clamp(avgTier + Math.floor(Math.random() * 3) - 1, 0, 2);
           const parts = isPlayer ? S.parts : Object.fromEntries(slotsFor(ac).map(sl => [sl.id, t()]));
-          const role = isPlayer ? 'player' : botRole(S.mode, team, m);
+          const role = isPlayer ? 'player' : botRole(S.mode, team, m, S, sq);
           const load = fixLoad(ac, parts, isPlayer ? S.load : botLoad(ac, parts, role));
           const mesh = battleModel(ac.id, { ...parts, load }, isPlayer ? null : TEAM_COL[team]);
           const p = {
@@ -525,10 +526,11 @@ export class Battle {
     ai.gndT = (ai.gndT || 0) - dt;
     if (ai.gndT <= 0 || ai.gnd === undefined) {
       ai.gndT = .12 + Math.random() * .06;
-      const n = clamp(Math.ceil(hs * 5 / 70), 4, 40);
+      const run = this.time - (ai.runT ?? -9) < .6, hz = run ? 2.2 : 5; // attack run: only the ground just ahead counts
+      const n = clamp(Math.ceil(hs * hz / 70), 4, 40);
       let gm = W.obstacle(p.pos.x, p.pos.z); ai.wallT = 0;
       for (let i = 1; i <= n; i++) {
-        const t = 5 * i / n, h = W.obstacle(p.pos.x + vx * t, p.pos.z + vz * t); gm = Math.max(gm, h);
+        const t = hz * i / n, h = W.obstacle(p.pos.x + vx * t, p.pos.z + vz * t); gm = Math.max(gm, h);
         if (!ai.wallT && h > p.pos.y - 120) {
           // something at our level ahead: is it lower to the left or the right of the track?
           ai.wallT = t; ai.wallH = h;
@@ -545,7 +547,8 @@ export class Battle {
     const sinD = clamp(-p.vel.y / Math.max(p.speed, 1), 0, 1);
     const pullOut = p.speed * p.speed / (F.g * (nAv - 1)) * (1 - Math.sqrt(1 - sinD * sinD)) + Math.max(0, -p.vel.y) * 1.5;
     const look = p.pos.y + p.vel.y * 4;
-    if (p.pos.y < ground + 300 + pullOut || look < ground + 200) {
+    const clr = this.time - (ai.runT ?? -9) < .6 ? .45 : 1; // strafing/dive-bombing runs fly lower
+    if (p.pos.y < ground + 300 * clr + pullOut || look < ground + 200 * clr) {
       const dir = tv3.set(vx / hs * .8, 1, vz / hs * .8);
       if (ai.wallT && p.vel.y > -.3 * p.speed) {
         // a tower/ridge ahead we can't zoom over in time (climb ≈ x²/2r at our turn radius): turn round it instead
