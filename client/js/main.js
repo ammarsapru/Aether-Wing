@@ -2,18 +2,19 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=34';
-import { setStyle, inkU } from './materials.js?v=34';
-import { Hangar } from './hangar.js?v=34';
-import { Battle } from './battle.js?v=34';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool, MSL_SLOTS, mslOpts, mslFit } from './data.js?v=34';
-import { MODES, modeInfo } from './modes.js?v=34';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=34';
-import { STAGES } from './stages.js?v=34';
-import { view, updateView } from './view.js?v=34';
-import { TouchControls, isTouch } from './touch.js?v=34';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=34';
-import { Q, setQuality, probeQuality } from './quality.js?v=34';
+import { GradePass, gradeU } from './grade.js?v=35';
+import { setStyle, inkU } from './materials.js?v=35';
+import { Hangar } from './hangar.js?v=35';
+import { Battle } from './battle.js?v=35';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool, MSL_SLOTS, mslOpts, mslFit } from './data.js?v=35';
+import { MODES, modeInfo } from './modes.js?v=35';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor } from './weapons.js?v=35';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=35';
+import { STAGES } from './stages.js?v=35';
+import { view, updateView } from './view.js?v=35';
+import { TouchControls, isTouch } from './touch.js?v=35';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=35';
+import { Q, setQuality, probeQuality } from './quality.js?v=35';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -366,11 +367,12 @@ $('launch').addEventListener('click', () => {
 let testId = null;
 
 function startLobby(test = null) {
-  testId = test;
+  testId = test; lobbyFull = false; lobbyReady = false; testLoad = null;
   mode = 'lobby'; show('lobby');
   const names = [...CALLSIGNS].sort(() => Math.random() - .5);
   const build = (team) => SQUAD_NAMES.map((sq, i) => `<div class="sq"><div class="lab"><b>${sq}</b>${STAGES[stageIdx(save.stageSel)].sectors[i]}</div>${[0, 1, 2, 3].map(m => `<div class="seat" data-k="${team}${i}${m}">Open seat</div>`).join('')}</div>`).join('');
   $('teamB').innerHTML = build('b'); $('teamR').innerHTML = build('r');
+  renderLoadout();
   const seats = [...document.querySelectorAll('#lobby .seat')];
   const me = document.querySelector('[data-k="b20"]');
   me.textContent = `${save.callsign} (you)`; me.classList.add('in', 'me');
@@ -387,15 +389,44 @@ function startLobby(test = null) {
     }
     $('lobbyStatus').textContent = `Lobby ${i + 1} / 40 · AI pilots filling open seats`;
     if (i >= others.length) {
-      clearInterval(iv);
+      clearInterval(iv); lobbyFull = true;
+      if (!lobbyReady) { $('lobbyStatus').textContent = 'Squadrons set. Pick your loadout, then press READY.'; return; }
+      countdown();
+    }
+  }, 55);
+}
+let lobbyFull = false, lobbyReady = false;
+function countdown() {
       let n = 3;
       const cd = setInterval(() => {
         $('lobbyStatus').textContent = `Squadrons set. Launching in ${n}…`;
         if (n-- <= 0) { clearInterval(cd); startBattle(); }
       }, 700);
-    }
-  }, 55);
 }
+// Pre-match loadout: one weapon per pylon pair, saved per aircraft (save.fleet[id].load).
+function loadoutParts() { return testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq; }
+let testLoad = null;
+function curLoad() {
+  const ac = byId(testId || save.current), parts = loadoutParts();
+  return fixLoad(ac, parts, testId ? testLoad : myAc().load);
+}
+function renderLoadout(hint = '') {
+  const ac = byId(testId || save.current), parts = loadoutParts(), load = curLoad(), n = pairsFor(ac, parts);
+  const { ammo } = ammoFor(load);
+  const sum = Object.entries(ammo).map(([w, k]) => `${k} ${WEAPONS[w].short}`).join(' · ');
+  const label = k => k === 0 ? `<b>Pair 1 · outer</b>light stores` : `<b>Pair ${k + 1} · inner</b>any store`;
+  $('loadout').innerHTML = `<div class="lh"><b>LOADOUT · ${esc(ac.name.toUpperCase())}</b><span class="bl">${sum}</span><button id="readyBtn" class="${lobbyReady ? 'on' : ''}">${lobbyReady ? 'READY ✓' : 'READY'}</button></div>`
+    + load.map((cur, k) => `<div class="pr"><div class="lab">${label(k)}</div><div class="ws">${WEAPON_IDS.filter(w => ac.era === "jet" || !WEAPONS[w].jet).map(w => { const c = canCarry(ac, w, k); return `<button class="w ${w === cur ? 'sel' : ''}" data-k="${k}" data-w="${w}" ${c.ok ? '' : 'disabled'} title="${esc(c.ok ? WEAPONS[w].blurb : c.why)}">${esc(WEAPONS[w].name)}</button>`; }).join('')}</div></div>`).join('')
+    + `<div class="bl" id="loadHint">${esc(hint || (n < 3 ? `More pylons unlock with the ${ac.era === 'jet' ? 'missiles' : 'ordnance'} upgrade.` : ''))}</div>`;
+}
+$('loadout').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.id === 'readyBtn') { lobbyReady = true; sfx('buy'); renderLoadout(); if (lobbyFull) countdown(); else $('lobbyStatus').textContent = 'Ready. Waiting for the lobby to fill…'; return; }
+  const load = curLoad(); load[+b.dataset.k] = b.dataset.w;
+  if (testId) testLoad = load; else { myAc().load = load; persist(); }
+  sfx('click'); renderLoadout(WEAPONS[b.dataset.w].blurb);
+});
+$('loadout').addEventListener('mouseover', e => { const b = e.target.closest('button.w'); const h = $('loadHint'); if (b && h) h.textContent = b.title; });
 
 // ---------- battle ----------
 let touch = null;
@@ -413,20 +444,20 @@ function startBattle() {
   renderKeyList(); $('gl').style.cursor = isTouch() ? '' : 'crosshair';
   if (isTouch()) {
     touch = new TouchControls($('battleUI'), {
-      missile: () => battle?.fireOrdnance(battle.player), cm: () => battle?.dropFlares(battle.player), target: () => battle?.cycleTarget(),
+      missile: () => battle?.fireOrdnance(battle.player), cm: () => battle?.dropFlares(battle.player), target: () => battle?.cycleTarget(), wswitch: () => battle?.cycleWeapon(),
       camera: () => { if (battle) battle.camMode = (battle.camMode + 1) % 2; }, full: fullscreen,
       menu: () => setMenu($('help').style.display === 'none'),
     });
     $('help').style.display = 'block';
   }
-  battle = new Battle(renderer, { aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, stage: save.stageSel, style: !!save.style, mode: save.modeSel, msl: (testId ? save.fleet[testId]?.msl : myAc().msl) || null }, endBattle);
+  battle = new Battle(renderer, { aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, stage: save.stageSel, style: !!save.style, mode: save.modeSel, msl: (testId ? save.fleet[testId]?.msl : myAc().msl) || null, load: curLoad() }, endBattle);
   battle.resize(view.w, view.h);
   renderer.shadowMap.enabled = false;
 }
 // Pause-menu cheat sheet, built from the player's current bindings.
 function renderKeyList() {
   const k = id => save.binds[id].filter(Boolean).map(c => `<kbd>${esc(codeLabel(c))}</kbd>`).join('/') || '<kbd>—</kbd>';
-  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} missiles · ${k('boost')} boost · ${k('brake')} air brake<br>`
+  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · ${k('boost')} boost · ${k('brake')} air brake<br>`
     + `${k('push')} ${k('pull')} pitch · ${k('rollL')} ${k('rollR')} roll · ${k('yawL')} ${k('yawR')} rudder · ${k('flares')} flares · ${k('target')} next target · ${k('camera')} view · <kbd>Esc</kbd> ${k('pause')} pause<br>`
     + (save.ctlMode === 'aim' && !isTouch() ? `Mouse aim: point the mouse and the jet flies there · ${k('boost')} afterburner · ${k('brake')} slow down · hold ${k('freelook')} to look around · ${k('zoom')} zoom · ${k('target')} lock target<br>`
       : save.mouseLook ? `Mouse looks around (the jet flies on the keys) · hold ${k('freelook')} to fly with the mouse instead · ${k('recenter')} puts the camera back behind the jet<br>`

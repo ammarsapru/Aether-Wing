@@ -3,7 +3,7 @@
 // A loadout is one weapon id per station PAIR (left + right pylon). Jets have 1 + missiles-part-tier pairs
 // (up to 3, matching JET_CFG.pylonsAt), props 1 + ordnance-part-tier pairs. Pair 0 is the light outer
 // station: it only takes light stores (IR missiles, rockets). Heavy pairs take anything the tier allows.
-import { genIdx } from './data.js?v=34';
+import { genIdx } from './data.js?v=35';
 
 // per: stores carried per PAIR. gen: earliest tier (index into GENS) that can carry it.
 // cls: AA missile family for battle.js (SR = IR, MR = radar, LR = long-range radar). ag: air-to-ground.
@@ -12,9 +12,9 @@ export const WEAPONS = {
            blurb: 'Heat-seeking, short range. Quick lock, very agile, decoyed by flares.' },
   radar: { id: 'radar', name: 'Radar missile', short: 'RDR', cls: 'MR', per: 2, gen: 3, jet: true,
            blurb: 'Medium range, radar guided. Long lock range, decoyed by chaff.' },
-  lr:    { id: 'lr', name: 'Long-range missile', short: 'LRM', cls: 'LR', per: 1, gen: 3, jet: true,
-           blurb: 'Very long range, big and heavy: one per pair. Lofts high, lazy at close range.' },
-  rkt:   { id: 'rkt', name: 'Rocket pods', short: 'RKT', ag: true, per: 14, gen: 0, light: true,
+  lr:    { id: 'lr', name: 'Long-range missile', short: 'LRM', cls: 'LR', per: 2, gen: 3, jet: true,
+           blurb: 'Very long range and heavy. Lofts high to reach far targets, lazy at close range.' },
+  rkt:   { id: 'rkt', name: 'Rocket pods', short: 'RKT', ag: true, per: 6, gen: 0, light: true,
            blurb: 'Unguided rockets fired in pairs. Strafe ground units, or snap-shoot aircraft.' },
   bomb:  { id: 'bomb', name: 'Bombs', short: 'BOMB', ag: true, per: 2, gen: 0,
            blurb: 'Free-fall bombs. Aim with the impact marker (CCIP). Big blast, no lock needed.' },
@@ -28,7 +28,7 @@ export const WEAPON_IDS = Object.keys(WEAPONS);
 // Ground-attack weapon figures used by battle.js (AA missiles use battle.js MSL_BASE + missile parts).
 export const AG = {
   rkt:  { dmg: 70, blast: 14, speed: 600, salvo: 2, life: 5 },
-  bomb: { dmg: 260, blast: 45, life: 40 },
+  bomb: { dmg: 260, blast: 55, life: 40 },
   gbu:  { dmg: 300, blast: 40, life: 45, glide: 34, range: 6000, cone: 30 },
   agm:  { dmg: 220, blast: 22, life: 22, thrust: 120, burn: 3, range: 7000, cone: 25, gLim: 120 },
 };

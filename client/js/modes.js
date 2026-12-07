@@ -2,7 +2,8 @@
 // few hooks, so a match server can own the same state later. Rendering bits (the boundary wall, beacons)
 // are read from that state in render(); nothing in the rules depends on them.
 import * as THREE from 'three';
-import { SECTORS } from './world.js?v=34';
+import { SECTORS } from './world.js?v=35';
+import { UNIT } from './ground.js?v=35';
 
 const clamp = THREE.MathUtils.clamp;
 const TEAM = ['#5fb4ff', '#ff4d5e'], NEUTRAL = '#ffd34d';
@@ -12,7 +13,15 @@ export const MODES = [
   { id: 'sector', name: 'Sector battle', short: 'Sectors', blurb: 'Hold the most sectors and score kills. First to 70 points. Respawns on.' },
   { id: 'kill', name: 'Kill and shoot', short: 'Kill & shoot', blurb: 'One life each, no respawns. Last team flying wins the round, best of 3. The map edge closes in.' },
   { id: 'zone', name: 'Zone capture', short: 'Zones', blurb: 'Three zones. Hold one with no enemies inside for 10 seconds to take it. Holding more zones drains enemy tickets.' },
+  { id: 'strike', name: 'Ground strike', short: 'Strike', blurb: 'Both sides field flak, SAM sites, radars, tanks and convoys. Score by destroying ground targets and aircraft. First to 120.' },
+  { id: 'convoy', name: 'Convoy escort', short: 'Escort', blurb: 'Your supply convoy crosses the map under attack. Keep at least 3 of 6 trucks alive to the end of the road.' },
 ];
+// Which bots fly strike loadouts (ground attack) in each mode; the rest fly air-to-air.
+export function botRole(mode, team, m) {
+  if (mode === 'strike') return m >= 2 ? 'strike' : 'fighter';
+  if (mode === 'convoy') return team === 1 && m === 3 ? 'strike' : 'fighter';
+  return 'fighter';
+}
 export const modeInfo = id => MODES.find(m => m.id === id) ?? MODES[0];
 
 class Mode {
@@ -284,6 +293,112 @@ class ZoneMode extends Mode {
   resultLine() { return `Tickets ${this.tickets[0]} : ${this.tickets[1]} · zones held ${this.zones.filter(z => z.owner === 0).length} : ${this.zones.filter(z => z.owner === 1).length}`; }
 }
 
+// ---------- Ground strike ----------
+// Both teams deploy ground forces (ground.js). Destroyed units score their points value, aircraft 2.
+const GS = { win: 120, time: 480, air: 2 };
+class StrikeMode extends Mode {
+  id = 'strike';
+  constructor(b) { super(b); b.ground.deploy(0); b.ground.deploy(1); b.clock = GS.time; }
+  onKill(p, k) { this.b.score[k ? k.team : 1 - p.team] += GS.air; }
+  onUnitKill(u) { this.b.score[1 - u.team] += UNIT[u.type].pts; }
+  left(t) { let n = 0; for (const u of this.b.ground.units) if (u.alive && u.team === t) n++; return n; }
+  update() {
+    const b = this.b;
+    if (b.clock <= 0 || b.score[0] >= GS.win || b.score[1] >= GS.win || !this.left(0) || !this.left(1)) b.finish();
+  }
+  // fighters cover their sector; strikers head for the enemy front line
+  home(p) { return p.role === 'strike' ? (this._h ??= new THREE.Vector3()).set(SECTORS[p.sq].x, 0, (p.team ? -1 : 1) * 4200) : SECTORS[p.sq]; }
+  showBeacon() { return false; }
+  intro() { return 'Strike! Destroy enemy ground forces'; }
+  introLine(p) { return `${this.b.world.stage.name} · Ground strike · ${p.role === 'strike' ? 'strike flight' : 'fighter cover'}`; }
+  squadLine() { return `Enemy ground units left: ${this.left(1)}`; }
+  drawRadar(c, map, range, r) { unitsOnRadar(this.b, c, map); }
+  topKey() { const b = this.b; return `${Math.floor(Math.max(0, b.clock))}|${b.score}|${this.left(0)}|${this.left(1)}`; }
+  drawTop(c, W) {
+    const b = this.b, x = W / 2, y = 86;
+    c.save(); c.textAlign = 'center';
+    c.fillStyle = 'rgba(4,10,18,.55)'; c.fillRect(x - 170, y - 16, 340, 50);
+    c.font = '700 20px "Chakra Petch",system-ui';
+    c.fillStyle = TEAM[0]; c.fillText(b.score[0], x - 120, y);
+    c.fillStyle = TEAM[1]; c.fillText(b.score[1], x + 120, y);
+    c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText(`FIRST TO ${GS.win}`, x, y + 14);
+    c.fillText(`ground units ${this.left(0)} : ${this.left(1)}`, x, y + 28);
+    c.restore();
+  }
+  resultLine() { return `Score ${this.b.score[0]} : ${this.b.score[1]} · ground units left ${this.left(0)} : ${this.left(1)}`; }
+}
+function unitsOnRadar(b, c, map) {
+  for (const u of b.ground.units) {
+    if (!u.alive) continue;
+    const [x, y] = map(u.pos.x, u.pos.z);
+    c.fillStyle = u.team === b.player.team ? 'rgba(95,180,255,.8)' : 'rgba(255,120,90,.9)';
+    c.fillRect(x - 1.5, y - 1.5, 3, 3);
+  }
+}
+
+// ---------- Convoy escort ----------
+// Six trucks drive across the map for team 0. Team 1 flies strike loadouts against them and has flak and
+// SAMs along the road. Team 0 wins if 3 or more trucks reach the end; score = trucks home : trucks lost.
+const CV = { trucks: 6, need: 3, speed: 22, time: 500, gap: 70 };
+class ConvoyMode extends Mode {
+  id = 'convoy';
+  constructor(b) {
+    super(b); b.clock = CV.time;
+    const G = b.ground, a = G.spot(-4600, -1600) ?? new THREE.Vector3(-4600, 0, -1600), e = G.spot(4600, 1200) ?? new THREE.Vector3(4600, 0, 1200);
+    const dir = e.clone().sub(a).setY(0).normalize();
+    this.trucks = [];
+    for (let i = 0; i < CV.trucks; i++) {
+      const p = a.clone().addScaledVector(dir, -i * CV.gap); p.y = Math.max(0, b.world.height(p.x, p.z));
+      this.trucks.push(G.add('truck', 0, p, { path: [e], once: true, convoy: true, speedK: CV.speed / UNIT.truck.speed, name: `Convoy truck ${i + 1}` }));
+    }
+    for (const u of this.trucks) u.maxHp = u.hp = 330; // armoured supply trucks: two direct hits
+    this.end = e;
+    // ambush: flak and SAMs along the road for team 1, their usual airbase defence; team 0 escorts with flak trucks
+    for (const f of [.25, .5, .75]) {
+      const q = a.clone().lerp(e, f), side = (f === .5 ? -1 : 1) * 900;
+      const s1 = G.spot(q.x - dir.z * side, q.z + dir.x * side, 0, f * 9); if (s1) G.add('aaa', 1, s1);
+      if (f !== .5) { const s2 = G.spot(q.x - dir.z * side * 1.6, q.z + dir.x * side * 1.6, 0, f * 5); if (s2) G.add('sam', 1, s2); }
+    }
+    const B = G.bases[1], put = (t, x, z) => { const p = G.spot(x, z); if (p) G.add(t, 1, p); };
+    put('sam', B.x - 420, B.z + 300); put('aaa', B.x + 260, B.z - 500);
+    const B0 = G.bases[0], put0 = (t, x, z) => { const p = G.spot(x, z); if (p) G.add(t, 0, p); };
+    put0('sam', B0.x - 420, B0.z - 300); put0('aaa', B0.x + 260, B0.z + 500);
+  }
+  home(p) { const L = this.lead(); return (this._h ??= new THREE.Vector3()).set(L.x + (p.sq - 2) * 900, 0, L.z + (p.team ? 1 : -1) * 600); }
+  lead() { return this.trucks.find(u => u.alive && !u.arrived)?.pos ?? this.end; }
+  targetWeight(u) { return u.convoy ? .35 : 1; } // strikers go for the trucks first
+  won() { return this.count()[0] >= CV.need; }
+  strikeReady(p) { return this.b.time > 20 + p.sq * 55; } // enemy strike flights come in waves, one squadron at a time
+  count() { let ok = 0, lost = 0; for (const u of this.trucks) { if (u.arrived) ok++; else if (!u.alive) lost++; } return [ok, lost]; }
+  update() {
+    const b = this.b, [ok, lost] = this.count(); b.score[0] = ok; b.score[1] = lost;
+    if (ok >= CV.need || lost > CV.trucks - CV.need || ok + lost === CV.trucks || b.clock <= 0) { if (b.clock <= 0) b.score[1] = Math.max(b.score[1], CV.trucks); b.finish(); }
+  }
+  showBeacon() { return false; }
+  intro() { return 'Escort the convoy!'; }
+  introLine() { return `${this.b.world.stage.name} · Convoy escort · keep ${CV.need} of ${CV.trucks} trucks alive`; }
+  squadLine() { const [ok, lost] = this.count(); return `Convoy: ${CV.trucks - ok - lost} driving · ${ok} home · ${lost} lost`; }
+  drawRadar(c, map) {
+    unitsOnRadar(this.b, c, map);
+    const [x, y] = map(this.end.x, this.end.z); c.strokeStyle = 'rgba(125,255,176,.9)'; c.strokeRect(x - 4, y - 4, 8, 8);
+  }
+  topKey() { const b = this.b; return `${Math.floor(Math.max(0, b.clock))}|${this.count()}|${Math.round(this.lead().distanceTo(this.end) / 100)}`; }
+  drawTop(c, W) {
+    const b = this.b, x = W / 2, y = 86, [ok, lost] = this.count();
+    c.save(); c.textAlign = 'center';
+    c.fillStyle = 'rgba(4,10,18,.55)'; c.fillRect(x - 170, y - 16, 340, 50);
+    c.font = '700 20px "Chakra Petch",system-ui';
+    c.fillStyle = TEAM[0]; c.fillText(`${ok} home`, x - 110, y);
+    c.fillStyle = TEAM[1]; c.fillText(`${lost} lost`, x + 110, y);
+    c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)';
+    c.fillText(`KEEP ${CV.need} OF ${CV.trucks} · lead truck ${(this.lead().distanceTo(this.end) / 1000).toFixed(1)} km out`, x, y + 14);
+    c.restore();
+  }
+  resultLine() { const [ok, lost] = this.count(); return `Trucks home ${ok} · lost ${lost}`; }
+}
+
 export function makeMode(id, b) {
-  return id === 'kill' ? new KillMode(b) : id === 'zone' ? new ZoneMode(b) : new SectorMode(b);
+  return id === 'kill' ? new KillMode(b) : id === 'zone' ? new ZoneMode(b) : id === 'strike' ? new StrikeMode(b) : id === 'convoy' ? new ConvoyMode(b) : new SectorMode(b);
 }

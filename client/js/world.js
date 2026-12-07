@@ -2,9 +2,9 @@
 // animated scenery. Each stage (see stages.js) supplies its palette, terrain and a builder.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAGE_DEFS, STAGES } from './stages.js?v=34';
-import { toonOn } from './materials.js?v=34';
-import { Q } from './quality.js?v=34';
+import { STAGE_DEFS, STAGES } from './stages.js?v=35';
+import { toonOn } from './materials.js?v=35';
+import { Q } from './quality.js?v=35';
 
 export { STAGES };
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
@@ -89,12 +89,13 @@ function makeMats(night) {
   };
 }
 
-import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=34';
+import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=35';
 export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 
 export class World {
-  constructor(scene, stageId = 'giza') {
-    this.scene = scene;
+  // opts.pads: flat areas (airbases): {x, z, hx, hz, blend}. Terrain is levelled there and scenery kept off.
+  constructor(scene, stageId = 'giza', opts = {}) {
+    this.scene = scene; this.pads = opts.pads || [];
     this.def = STAGE_DEFS[stageId] || STAGE_DEFS.giza;
     this.stage = STAGES.find(s => s.id === stageId) || STAGES[0];
     const P = this.pal = this.def.pal;
@@ -165,6 +166,11 @@ export class World {
       let h = D.height(x, z);
       const e = Math.max(Math.abs(x), Math.abs(z));
       h = lerp(h, Math.min(h, -60), smooth(EXT - 1800, EXT - 200, e));
+      for (const P of this.pads) { // airbase: level ground at the pad height, blended into the terrain round it
+        P.h ??= Math.max(25, D.height(P.x, P.z));
+        const dx = Math.max(0, Math.abs(x - P.x) - P.hx), dz = Math.max(0, Math.abs(z - P.z) - P.hz);
+        h = lerp(P.h, h, smooth(0, P.blend, Math.hypot(dx, dz)));
+      }
       H[j * GN + i] = h;
     }
     const g = new THREE.PlaneGeometry(2 * EXT, 2 * EXT, GN - 1, GN - 1);
@@ -255,7 +261,9 @@ export class World {
 
   // ---------- instanced scenery ----------
   // shape at centre (x,y,z) with size (sx,sy,sz), turned rotY around the vertical axis.
+  onPad(x, z, m = 0) { return this.pads.some(P => Math.abs(x - P.x) < P.hx + m && Math.abs(z - P.z) < P.hz + m); }
   add(shape, mat, x, y, z, sx, sy, sz, rotY = 0, color = 0xffffff, collide = true) {
+    if (this.pads.length && this.onPad(x, z, Math.max(sx, sz) / 2 + 30)) return; // keep scenery off the airbases
     const key = shape + '|' + mat;
     let b = this.batches.get(key);
     if (!b) this.batches.set(key, b = { shape, mat, items: [] });

@@ -10,7 +10,8 @@ export const ACTIONS = [
   ['yawL', 'Rudder left', ['Comma', ''], 'hold'],
   ['yawR', 'Rudder right', ['Period', ''], 'hold'],
   ['fire', 'Fire guns', ['Mouse0', 'Space'], 'hold'],
-  ['missile', 'Missile / rockets', ['Mouse2', 'KeyG'], 'tap'],
+  ['missile', 'Fire selected weapon (missiles, rockets, bombs)', ['Mouse2', 'KeyG'], 'tap'],
+  ['wswitch', 'Switch weapon', ['KeyT', ''], 'tap'],
   ['boost', 'Boost (afterburner)', ['ShiftLeft', 'Mouse4'], 'hold'],
   ['brake', 'Air brake', ['KeyB', 'Mouse3'], 'hold'],
   ['flares', 'Flares / countermeasures', ['KeyV', ''], 'tap'],
@@ -31,7 +32,7 @@ export const ACTIONS = [
 export const WT_BINDS = {
   pull: ['ArrowDown', ''], push: ['ArrowUp', ''], rollL: ['KeyA', 'ArrowLeft'], rollR: ['KeyD', 'ArrowRight'], yawL: ['KeyQ', ''], yawR: ['KeyE', ''],
   fire: ['Mouse0', ''], missile: ['Space', 'Mouse4'], boost: ['KeyW', 'ShiftLeft'], brake: ['KeyS', 'KeyH'], flares: ['KeyF', 'Mouse3'],
-  target: ['KeyX', 'Mouse1'], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['', ''],
+  target: ['KeyX', 'Mouse1'], wswitch: ['KeyR', ''], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['', ''],
   lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], pause: ['KeyP', ''],
 };
 export function defaultBinds(style = 'classic') {
