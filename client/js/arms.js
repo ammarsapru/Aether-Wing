@@ -10,7 +10,7 @@ import { sfx } from './audio.js?v=35';
 const V = () => new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
 const clamp = THREE.MathUtils.clamp;
-const a1 = V(), a2 = V(), a3 = V(), ZERO = V();
+const a1 = V(), a2 = V(), a3 = V(), ZERO = V(), RP = V(), RV = V();
 const D2R = Math.PI / 180;
 
 export const FAM = { SR: 'ir', MR: 'radar', LR: 'lr' }; // AA missile family → weapon id
@@ -205,6 +205,19 @@ export const Arms = {
     }
   },
 
+  // Closest approach (m) of a rocket fired now to unit u: the same motor, drag and gravity as stepMissile.
+  rocketMiss(p, u) {
+    const dir = a1.copy(FWD).applyQuaternion(p.q), pos = RP.copy(p.pos), vel = RV.copy(p.vel).addScaledVector(dir, 60);
+    let best = Infinity;
+    for (let t = 0; t < 3.5; t += .05) {
+      const sp = vel.length(); if (t < .45) vel.addScaledVector(vel, 650 * .05 / sp);
+      vel.addScaledVector(vel, -1.5e-4 * sp * .05); vel.y -= 9.8 * .05; pos.addScaledVector(vel, .05);
+      const dx = pos.x - u.pos.x - u.vel.x * t, dy = pos.y - u.pos.y - 2, dz = pos.z - u.pos.z - u.vel.z * t;
+      const m = Math.sqrt(dx * dx + dy * dy + dz * dz); if (m < best) best = m; else if (m > best + 60) break;
+    }
+    return best;
+  },
+
   // ---------- AI strike pilots ----------
   // Returns true while the bot is busy with a ground target (fighters close by take priority).
   aiStrike(p, dt) {
@@ -225,9 +238,15 @@ export const Arms = {
     const g = ['agm', 'gbu', 'bomb', 'rkt'].find(w => p.ammo[w] > 0); if (!g) return false;
     const c = p.ctl, to = a3.copy(u.pos).sub(p.pos), horiz = Math.hypot(to.x, to.z), d = to.length();
     const fwd = a1.copy(FWD).applyQuaternion(p.q);
-    if (g === 'rkt' && horiz < 3200) { // dive and strafe
-      const off = this.steer(p, a2.copy(u.pos).sub(p.pos).normalize(), 1.2);
-      if (d < 1500 && off < .05 && p.ordT <= 0) this.fireOrdnance(p, 'rkt');
+    if ((g === 'rkt' && (p.pos.y - u.pos.y) / horiz > .45 && horiz > 300) || (ai.runT > this.time - 1.5 && horiz < 2400 && d > 300 && g === 'rkt')) { // dive (~25°+) and strafe
+      ai.runT = this.time;
+      // lead the target and hold the nose above it for the rockets' drop
+      const tof = d / (p.speed + AG.rkt.speed * .55); // mean closing speed over the rockets' flight (drag)
+      const aim = a2.copy(u.pos).addScaledVector(u.vel, tof); aim.y += 2 + 4.9 * tof * tof;
+      const off = this.steer(p, aim.sub(p.pos).normalize(), 1.2);
+      const miss = d < 1900 && d > 300 && off < .15 ? this.rocketMiss(p, u) : 999; ai.dbgMiss = Math.min(ai.dbgMiss ?? 999, miss);
+      if (miss < 12 && p.ordT <= 0) this.fireOrdnance(p, 'rkt');
+      c.fire = d < 900 && off < .05; // and the guns
       return true;
     }
     // level run-in at a working height above the target

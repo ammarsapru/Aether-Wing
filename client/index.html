@@ -106,7 +106,13 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 .seat.in{opacity:1}
 .team.b .seat.in{background:rgba(47,139,255,.22)}.team.r .seat.in{background:rgba(255,59,59,.2)}
 .seat.me{background:rgba(255,194,61,.35)!important;color:#fff;font-weight:700}
-#lobbyStatus{font-size:16px;color:#cfe8ff}
+#lobbyStatus{font-size:16px;color:#cfe8ff;max-width:min(1100px,100%);text-align:center}
+#campList{max-width:1100px;margin:0 auto}
+#campList .camp{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-bottom:6px}
+#campList .ms{text-align:left}
+#campList .ms i{display:block;font-style:normal;font-size:11px;color:var(--cy);margin-top:4px}
+#campList .ms.done b{color:var(--gr)}
+#campList .ms:disabled{opacity:.35;cursor:not-allowed}
 #loadout{width:min(1100px,100%);padding:12px 16px;display:grid;gap:8px}
 #loadout .lh{display:flex;justify-content:space-between;align-items:center;gap:12px}
 #loadout .lh b{font-size:15px;letter-spacing:.06em}
@@ -341,7 +347,8 @@ html.land .sthead h2{font-size:24px}
 
 <div id="stages" class="screen pe">
   <div class="stwrap">
-    <div class="sthead"><h2 class="title">Choose a mode and stage</h2><div class="sub">Every mode plays on every stage. Win a match on your newest stage to unlock the next one.</div><button id="stClose" class="sheetx2">×</button></div>
+    <div class="sthead"><h2 class="title">Campaign or match</h2><div class="sub">Fly the campaign missions in order, or pick a mode and stage. Every mode plays on every stage; win on your newest stage to unlock the next one.</div><button id="stClose" class="sheetx2">×</button></div>
+    <div id="campList"></div>
     <div id="modeList"></div>
     <div id="stList"></div>
   </div>

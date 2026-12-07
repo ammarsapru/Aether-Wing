@@ -8,6 +8,7 @@ import { Hangar } from './hangar.js?v=35';
 import { Battle } from './battle.js?v=35';
 import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool, MSL_SLOTS, mslOpts, mslFit } from './data.js?v=35';
 import { MODES, modeInfo } from './modes.js?v=35';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=35';
 import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor } from './weapons.js?v=35';
 import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=35';
 import { STAGES } from './stages.js?v=35';
@@ -41,7 +42,7 @@ function migrate(sv) {
 let save = fresh();
 try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.fleet) save = migrate({ ...fresh(), ...s }); if (!(save.gfx >= 2)) { save.hiq = true; save.gfx = 2; } } catch { }
 save.qSel ??= save.hiq === false ? 'medium' : 'auto';
-save.modeSel ??= 'sector'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= true; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.binds = bindsFrom(save.binds);
+save.modeSel ??= 'sector'; save.campaign ??= {}; save.missionSel ??= 'm1'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= true; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.binds = bindsFrom(save.binds);
 // War Thunder style mouse aim becomes the default control style (once); Classic stays in Settings
 if (!save.wtMig) { save.wtMig = 1; save.ctlMode = 'aim'; save.binds = defaultBinds('aim'); }
 save.ctlMode ??= 'aim';
@@ -380,7 +381,8 @@ function startLobby(test = null) {
   const myAcT = byId(test || save.current), M = modeInfo(save.modeSel);
   const pool = matchPool(myAcT);
   let i = 0;
-  $('lobbyTitle').textContent = `${M.name.toUpperCase()} · ${STAGES[stageIdx(save.stageSel)].name.toUpperCase()} · 20 v 20`;
+  const MS = save.modeSel === 'mission' ? missionById(save.missionSel) : null;
+  $('lobbyTitle').textContent = MS ? `MISSION ${MISSIONS.indexOf(MS) + 1} · ${MS.title.toUpperCase()}` : `${M.name.toUpperCase()} · ${STAGES[stageIdx(save.stageSel)].name.toUpperCase()} · 20 v 20`;
   $('lobbyStatus').textContent = `Matching ${[...new Set(pool.map(a => genOf(a).name))].join(' / ')} pilots…`;
   const iv = setInterval(() => {
     for (let k = 0; k < 2 && i < others.length; k++, i++) {
@@ -390,7 +392,7 @@ function startLobby(test = null) {
     $('lobbyStatus').textContent = `Lobby ${i + 1} / 40 · AI pilots filling open seats`;
     if (i >= others.length) {
       clearInterval(iv); lobbyFull = true;
-      if (!lobbyReady) { $('lobbyStatus').textContent = 'Squadrons set. Pick your loadout, then press READY.'; return; }
+      if (!lobbyReady) { $('lobbyStatus').textContent = MS ? `Briefing: ${MS.brief} Pick your loadout, then press READY.` : 'Squadrons set. Pick your loadout, then press READY.'; return; }
       countdown();
     }
   }, 55);
@@ -450,7 +452,7 @@ function startBattle() {
     });
     $('help').style.display = 'block';
   }
-  battle = new Battle(renderer, { aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, stage: save.stageSel, style: !!save.style, mode: save.modeSel, msl: (testId ? save.fleet[testId]?.msl : myAc().msl) || null, load: curLoad() }, endBattle);
+  battle = new Battle(renderer, { aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, stage: save.stageSel, style: !!save.style, mode: save.modeSel, mission: save.missionSel, msl: (testId ? save.fleet[testId]?.msl : myAc().msl) || null, load: curLoad() }, endBattle);
   battle.resize(view.w, view.h);
   renderer.shadowMap.enabled = false;
 }
@@ -541,7 +543,13 @@ function endBattle(res) {
   if (test) { res.xp = { complete: 0, kills: 0, assists: 0, total: 0 }; res.money = 0; }
   if (!test) save.xp += res.xp.total; save.credits += res.money; save.matches++; if (res.win) save.wins++; save.kills += res.kills;
   let unlocked = null;
-  if (!test && res.win && !res.abandoned) {
+  let mDone = null;
+  if (!test && res.mode === 'mission' && res.win && !res.abandoned) {
+    const MS = missionById(save.missionSel), first = !save.campaign[MS.id];
+    save.campaign[MS.id] = true; mDone = { MS, bonus: first ? MS.reward : Math.round(MS.reward / 4) }; save.credits += mDone.bonus;
+    const nx = MISSIONS[MISSIONS.indexOf(MS) + 1]; if (nx && first) { save.missionSel = nx.id; save.stageSel = nx.stage; mDone.next = nx; }
+  }
+  if (!test && res.win && !res.abandoned && res.mode !== 'mission') {
     const i = stageIdx(save.stageSel);
     if (i === save.stageMax && i < STAGES.length - 1) { save.stageMax = i + 1; unlocked = STAGES[i + 1]; save.stageSel = unlocked.id; }
   }
@@ -560,6 +568,8 @@ function endBattle(res) {
     ['Credits earned', `${res.win ? 'Win' : 'Loss'} base ${res.base} × ${res.xp.total} XP ÷ 100`, '+' + res.money.toLocaleString() + ' cr', 'money'],
   ];
   if (after > before) rows.push([`Pilot level ${after}!`, '', '▲', 'tot']);
+  if (mDone) rows.push([`Mission bonus · ${mDone.MS.title}`, '', '+' + mDone.bonus.toLocaleString() + ' cr', 'money']);
+  if (mDone?.next) rows.push([`Next mission unlocked: ${mDone.next.title}`, '', '★', 'tot']);
   if (unlocked) rows.push([`New stage unlocked: ${unlocked.name}`, unlocked.place, '★', 'tot']);
   $('resRows').innerHTML = rows.map(r => `<div class="rrow ${r[3] || ''}"><span>${r[0]}${r[1] ? `<div class="formula" style="text-align:left">${r[1]}</div>` : ''}</span><b>${r[2]}</b></div>`).join('');
   [...document.querySelectorAll('.rrow')].forEach((el, i) => setTimeout(() => { el.classList.add('in'); sfx('xp'); }, 300 + i * 320));
@@ -579,11 +589,15 @@ const stageIdx = id => Math.max(0, STAGES.findIndex(s => s.id === id));
 const swatch = s => `linear-gradient(180deg, ${s.swatch[0]} 0%, ${s.swatch[1]} 55%, ${s.swatch[2]} 56%, ${s.swatch[2]} 100%)`;
 function renderStageBtn() {
   const i = stageIdx(save.stageSel), s = STAGES[i];
-  $('stageLbl').textContent = `${modeInfo(save.modeSel).short} · ${s.name}`;
+  $('stageLbl').textContent = save.modeSel === 'mission' ? `Mission ${MISSIONS.indexOf(missionById(save.missionSel)) + 1} · ${missionById(save.missionSel).title}` : `${modeInfo(save.modeSel).short} · ${s.name}`;
   $('stageSw').style.background = swatch(s);
 }
 function renderStages() {
-  $('modeList').innerHTML = MODES.map(m => `<button class="mcard ${m.id === save.modeSel ? 'sel' : ''}" data-mode="${m.id}"><b>${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`).join('');
+  $('campList').innerHTML = `<div class="sec-h">Campaign · offline missions</div><div class="camp">${MISSIONS.map((m, i) => {
+    const open = missionOpen(save, i), done = !!save.campaign[m.id], sel = save.modeSel === 'mission' && save.missionSel === m.id;
+    return `<button class="mcard ms ${sel ? 'sel' : ''} ${done ? 'done' : ''}" data-ms="${m.id}" ${open ? '' : 'disabled'}><b>${i + 1}. ${esc(m.title)}${done ? ' ✓' : ''}</b><span>${open ? esc(m.brief) : 'Complete the previous mission to unlock.'}</span><i>${esc(STAGES[stageIdx(m.stage)].name)} · ${m.wing} v ${m.enemy}</i></button>`;
+  }).join('')}</div><div class="sec-h">Online-style matches · 20 v 20</div>`;
+  $('modeList').innerHTML = MODES.filter(m => !m.hidden).map(m => `<button class="mcard ${m.id === save.modeSel ? 'sel' : ''}" data-mode="${m.id}"><b>${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`).join('');
   $('stList').innerHTML = STAGES.map((s, i) => {
     const lock = i > save.stageMax, sel = s.id === save.stageSel;
     return `<div class="stcard ${lock ? 'lock' : ''} ${sel ? 'sel' : ''}" data-st="${s.id}">
@@ -595,11 +609,19 @@ function renderStages() {
 $('stageBtn').addEventListener('click', () => { initAudio(); sfx('click'); renderStages(); $('stages').classList.add('on'); });
 $('modeList').addEventListener('click', e => {
   const c = e.target.closest('[data-mode]'); if (!c) return;
+  if (save.modeSel === 'mission') save.stageSel = STAGES[Math.min(save.stageMax, STAGES.length - 1)].id;
   save.modeSel = c.dataset.mode; persist(); sfx('click'); renderStages(); renderStageBtn();
 });
 $('stClose').addEventListener('click', () => { $('stages').classList.remove('on'); sfx('click'); });
+$('campList').addEventListener('click', e => {
+  const c = e.target.closest('[data-ms]'); if (!c || c.disabled) return;
+  const M = missionById(c.dataset.ms);
+  save.modeSel = 'mission'; save.missionSel = M.id; save.stageSel = M.stage; persist(); sfx('buy');
+  renderStages(); renderStageBtn(); $('stages').classList.remove('on');
+});
 $('stList').addEventListener('click', e => {
   const c = e.target.closest('[data-st]'); if (!c || c.classList.contains('lock')) return;
+  if (save.modeSel === 'mission') save.modeSel = 'sector';
   save.stageSel = c.dataset.st; persist(); sfx('buy'); renderStageBtn(); $('stages').classList.remove('on');
 });
 $('unlockSt').addEventListener('click', () => { save.stageMax = STAGES.length - 1; persist(); sfx('buy'); toast('All stages unlocked'); renderStageBtn(); });
