@@ -1,11 +1,11 @@
-import { view, pt, local } from './view.js?v=34';
+import { view, pt, local } from './view.js?v=35';
 // In-flight effects: particles, tracers, flames, explosions.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { softTexture, toonOn } from './materials.js?v=34';
-import { missileGeo } from './geo.js?v=34';
-import { animateRig, rigBayStart } from './anim.js?v=34';
-import { Q } from './quality.js?v=34';
+import { softTexture, toonOn } from './materials.js?v=35';
+import { missileGeo } from './geo.js?v=35';
+import { animateRig, rigBayStart } from './anim.js?v=35';
+import { Q } from './quality.js?v=35';
 // missile motor ignition (all styles): flash size/grow (m, m/s) and life (s), smoke puff count and size (m)
 const IGN = { size: 1.6, grow: 5, life: .1, puffs: 3, puff: .8 }, TRAIL_RAMP = 1.6; // trail: thin at launch, full after (1 - .1) / RAMP s
 
@@ -613,7 +613,7 @@ export class FX {
   // after burnout. The first ~0.4 s of burn start thin and small so the launch does not blot out the jet.
   missileTrail(m, prev, motor, cd) {
     const K = m.kind;
-    if (!(cd < 7000 && (motor || cd < 3500)) || (K && m.t < K.drop)) return; // nothing before the motor lights
+    if (K?.noTrail || !(cd < 7000 && (motor || cd < 3500)) || (K && m.t < K.drop)) return; // nothing before the motor lights (bombs: never)
     const V = this._tv ??= new THREE.Vector3(), S = this._ts ??= new THREE.Vector3();
     const seg = prev.distanceTo(m.pos);
     const n = motor ? Math.min(4, Math.max(1, Math.ceil(seg / 9))) : 1;
