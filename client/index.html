@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta name="aw-server" content=""><!-- online match server, e.g. wss://aetherwing-server.onrender.com -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
@@ -89,6 +90,18 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 #acname{font-size:44px;font-style:italic;text-shadow:0 0 24px rgba(79,210,255,.35)}
 #launch{font-family:"Saira Condensed";font-size:30px;font-weight:800;font-style:italic;letter-spacing:.04em;padding:14px 64px;color:#08111c;background:linear-gradient(90deg,#ffd34d,#ffb000);clip-path:polygon(18px 0,100% 0,calc(100% - 18px) 100%,0 100%);box-shadow:0 0 30px rgba(255,190,40,.4);min-height:56px}
 #launch:hover{filter:brightness(1.1)}
+#onlineBtn{font-family:"Saira Condensed";font-size:20px;font-weight:800;font-style:italic;letter-spacing:.05em;padding:10px 22px;margin-right:10px;color:#e8f3ff;background:rgba(79,210,255,.18);border:1px solid var(--cy);clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%);min-height:48px;vertical-align:middle}
+#onlineBtn:hover{background:rgba(79,210,255,.32)}
+#online .card{width:min(460px,92vw);padding:22px;display:grid;gap:12px}
+#online input{font:16px 'Chakra Petch';background:rgba(255,255,255,.08);border:1px solid var(--line);color:#fff;padding:8px 10px;width:100%;box-sizing:border-box}
+#online .r{display:flex;gap:8px}#online .r>*{flex:1}
+#online button.b{padding:10px;font-weight:800;letter-spacing:.06em;background:rgba(79,210,255,.22);border:1px solid var(--cy)}
+#online button.b.go{background:var(--am);color:#111;border-color:var(--am)}
+#online .msg{min-height:18px;font-size:13px;color:var(--am)}
+#lobbyLeave{display:none;padding:9px 18px;background:rgba(255,255,255,.08);border:1px solid var(--line);font-weight:700}
+#lobby.online #lobbyLeave{display:inline-block}
+#lobby .seat.human{opacity:1;background:rgba(255,194,61,.18)!important;font-weight:700}
+#lobby .seat .rd{color:var(--gr)}
 #hint{font-size:12.5px;color:var(--mute);text-align:center}
 /* lobby */
 #lobby{background:radial-gradient(ellipse at center,rgba(6,16,30,.82),rgba(3,6,12,.96))}
@@ -308,7 +321,7 @@ html.land .sthead h2{font-size:24px}
   <div id="bottom" class="pe">
     <div id="acname" class="title">KESTREL P-1</div>
     <button id="stageBtn"><span class="sw" id="stageSw"></span><span id="stageLbl">Stage 1</span></button>
-    <div class="row"><button id="statsBtn">Stats</button><button id="launch">LAUNCH SORTIE</button></div>
+    <div class="row"><button id="statsBtn">Stats</button><button id="onlineBtn">ONLINE</button><button id="launch">LAUNCH SORTIE</button></div>
     <div id="hint">Drag to orbit the aircraft · scroll to zoom · pick a part to inspect and upgrade it</div>
   </div>
 </div>
@@ -322,14 +335,14 @@ html.land .sthead h2{font-size:24px}
       <div class="team b panel"><h3 class="title">Azure Wing</h3><div class="squads" id="teamB"></div></div>
       <div class="team r panel"><h3 class="title">Crimson Talon</h3><div class="squads" id="teamR"></div></div>
     </div>
-    <div class="note">Open seats are filled by AI pilots. Each squadron of four holds one sector.</div>
+    <div class="note">Open seats are filled by AI pilots. Each squadron of four holds one sector. <button id="lobbyLeave">Leave room</button></div>
   </div>
 </div>
 
 <div id="battleUI" class="screen">
   <button id="menuBtn" class="pe">☰ Menu · Esc</button>
   <div id="help" class="panel pe">
-    <div class="cap keyhelp">Paused · press Resume or click the sky to fly · Esc opens this menu</div><div class="cap touchhelp">Touch controls</div>
+    <div class="cap keyhelp" id="pauseCap">Paused · press Resume or click the sky to fly · Esc opens this menu</div><div class="cap touchhelp">Touch controls</div>
     <div class="keyhelp" id="keyList"></div>
     <div class="touchhelp">Drag anywhere on the left half to fly: down pulls the nose up, sideways rolls.<br>Hold <b>GUN</b> to fire, tap <b>MSL</b> for missiles or rockets, hold <b>BOOST</b> or <b>BRAKE</b>, tap <b>CM</b> for countermeasures, ◀ ▶ for rudder.<br>Drag on the empty right side of the screen to look around; let go to snap back behind the jet.<br>Top buttons: next target, camera, fullscreen, this menu. Landscape works best.</div>
     <div class="row"><button id="resumeBtn" style="background:rgba(79,210,255,.3)">Resume</button><button id="leaveBtn">Leave sortie (no completion XP)</button></div>
@@ -343,6 +356,20 @@ html.land .sthead h2{font-size:24px}
     <div id="resRows"></div>
     <button class="cta gold" id="resBack" style="margin-top:18px">Return to hangar</button>
   </div></div>
+</div>
+
+<div id="online" class="screen pe">
+  <div style="position:absolute;inset:0;display:grid;place-items:center;background:rgba(3,6,12,.8)">
+    <div class="card panel">
+      <h2 class="title" style="margin:0;font-size:30px">Online</h2>
+      <div style="font-size:13px;color:var(--mute)">Play with friends: one of you creates a room and shares the 4-letter code. Open seats are filled with AI pilots. Pick the mode and stage on the home screen before creating the room.</div>
+      <label>Match server<input id="netServer" placeholder="wss://your-server.example.com" autocomplete="off"></label>
+      <div class="r"><button class="b go" id="netCreate">CREATE ROOM</button></div>
+      <div class="r"><input id="netCode" maxlength="4" placeholder="CODE" style="text-transform:uppercase;letter-spacing:.3em;text-align:center"><button class="b" id="netJoin">JOIN</button></div>
+      <div class="msg" id="netMsg"></div>
+      <button class="b" id="netClose" style="background:none;border-color:var(--line)">Back</button>
+    </div>
+  </div>
 </div>
 
 <div id="stages" class="screen pe">
@@ -394,6 +421,6 @@ html.land .sthead h2{font-size:24px}
 #controls{z-index:70}
 </style>
 
-<script type="module" src="./js/main.js?v=35"></script>
+<script type="module" src="./js/main.js?v=36"></script>
 </body>
 </html>

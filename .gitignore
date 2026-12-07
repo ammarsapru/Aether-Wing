@@ -1,6 +1,6 @@
-node_modules/
-.DS_Store
 *.pyc
-__pycache__/
-refjson/
+.DS_Store
 .env
+__pycache__/
+node_modules/
+refjson/

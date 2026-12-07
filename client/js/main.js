@@ -2,20 +2,21 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=35';
-import { setStyle, inkU } from './materials.js?v=35';
-import { Hangar } from './hangar.js?v=35';
-import { Battle } from './battle.js?v=35';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool, MSL_SLOTS, mslOpts, mslFit } from './data.js?v=35';
-import { MODES, modeInfo } from './modes.js?v=35';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=35';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor } from './weapons.js?v=35';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=35';
-import { STAGES } from './stages.js?v=35';
-import { view, updateView } from './view.js?v=35';
-import { TouchControls, isTouch } from './touch.js?v=35';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=35';
-import { Q, setQuality, probeQuality } from './quality.js?v=35';
+import { GradePass, gradeU } from './grade.js?v=36';
+import { setStyle, inkU } from './materials.js?v=36';
+import { Hangar } from './hangar.js?v=36';
+import { Battle, makeRoster } from './battle.js?v=36';
+import { Net, DEFAULT_SERVER } from './net.js?v=36';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool, MSL_SLOTS, mslOpts, mslFit } from './data.js?v=36';
+import { MODES, modeInfo } from './modes.js?v=36';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=36';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor } from './weapons.js?v=36';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=36';
+import { STAGES } from './stages.js?v=36';
+import { view, updateView } from './view.js?v=36';
+import { TouchControls, isTouch } from './touch.js?v=36';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=36';
+import { Q, setQuality, probeQuality } from './quality.js?v=36';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -417,15 +418,17 @@ function renderLoadout(hint = '') {
   const { ammo } = ammoFor(load);
   const sum = Object.entries(ammo).map(([w, k]) => `${k} ${WEAPONS[w].short}`).join(' · ');
   const label = k => k === 0 ? `<b>Pair 1 · outer</b>light stores` : `<b>Pair ${k + 1} · inner</b>any store`;
-  $('loadout').innerHTML = `<div class="lh"><b>LOADOUT · ${esc(ac.name.toUpperCase())}</b><span class="bl">${sum}</span><button id="readyBtn" class="${lobbyReady ? 'on' : ''}">${lobbyReady ? 'READY ✓' : 'READY'}</button></div>`
+  $('loadout').innerHTML = `<div class="lh"><b>LOADOUT · ${esc(ac.name.toUpperCase())}</b><span class="bl">${sum}</span><button id="readyBtn" class="${lobbyReady ? 'on' : ''}">${net?.room ? (net.isHost ? 'START MATCH' : lobbyReady ? 'READY ✓' : 'READY') : lobbyReady ? 'READY ✓' : 'READY'}</button></div>`
     + load.map((cur, k) => `<div class="pr"><div class="lab">${label(k)}</div><div class="ws">${WEAPON_IDS.filter(w => ac.era === "jet" || !WEAPONS[w].jet).map(w => { const c = canCarry(ac, w, k); return `<button class="w ${w === cur ? 'sel' : ''}" data-k="${k}" data-w="${w}" ${c.ok ? '' : 'disabled'} title="${esc(c.ok ? WEAPONS[w].blurb : c.why)}">${esc(WEAPONS[w].name)}</button>`; }).join('')}</div></div>`).join('')
     + `<div class="bl" id="loadHint">${esc(hint || (n < 3 ? `More pylons unlock with the ${ac.era === 'jet' ? 'missiles' : 'ordnance'} upgrade.` : ''))}</div>`;
 }
 $('loadout').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.id === 'readyBtn' && net?.room) { onlineReady(); return; }
   if (b.id === 'readyBtn') { lobbyReady = true; sfx('buy'); renderLoadout(); if (lobbyFull) countdown(); else $('lobbyStatus').textContent = 'Ready. Waiting for the lobby to fill…'; return; }
   const load = curLoad(); load[+b.dataset.k] = b.dataset.w;
   if (testId) testLoad = load; else { myAc().load = load; persist(); }
+  if (net?.room) sendProfile();
   sfx('click'); renderLoadout(WEAPONS[b.dataset.w].blurb);
 });
 $('loadout').addEventListener('mouseover', e => { const b = e.target.closest('button.w'); const h = $('loadHint'); if (b && h) h.textContent = b.title; });
@@ -452,7 +455,8 @@ function startBattle() {
     });
     $('help').style.display = 'block';
   }
-  battle = new Battle(renderer, { aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, stage: save.stageSel, style: !!save.style, mode: save.modeSel, mission: save.missionSel, msl: (testId ? save.fleet[testId]?.msl : myAc().msl) || null, load: curLoad() }, endBattle);
+  const online = netMatch; netMatch = null;
+  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, msl: (testId ? save.fleet[testId]?.msl : myAc().msl) || null, load: curLoad() }, endBattle);
   battle.resize(view.w, view.h);
   renderer.shadowMap.enabled = false;
 }
@@ -512,6 +516,7 @@ function setMenu(on) {
   if (mode !== 'battle' || !battle) return;
   $('help').style.display = on ? 'block' : 'none';
   battle.paused = on;
+  $('pauseCap').textContent = battle.net ? 'Online match · the battle keeps going while this menu is open · press Resume' : 'Paused · press Resume or click the sky to fly · Esc opens this menu';
   if (on && document.pointerLockElement) document.exitPointerLock?.();
 }
 let plT = 0;
@@ -529,7 +534,12 @@ $('resumeBtn').addEventListener('click', () => {
   setMenu(false); initAudio(); window.focus?.(); $('gl').focus?.({ preventScroll: true });
   if (!touch) document.getElementById('gl').requestPointerLock?.()?.catch?.(() => { });
 });
-$('leaveBtn').addEventListener('click', () => { if (battle) endBattle(battle.results(true)); });
+$('leaveBtn').addEventListener('click', () => {
+  if (!battle) return;
+  const online = !!battle.net;
+  endBattle(battle.results(true));
+  if (online) { net?.leave(); net?.close(); net = null; $('lobby').classList.remove('online'); } // leaving an online match leaves the room (bots take your seat)
+});
 
 function endBattle(res) {
   if (mode !== 'battle') return;
@@ -574,7 +584,94 @@ function endBattle(res) {
   $('resRows').innerHTML = rows.map(r => `<div class="rrow ${r[3] || ''}"><span>${r[0]}${r[1] ? `<div class="formula" style="text-align:left">${r[1]}</div>` : ''}</span><b>${r[2]}</b></div>`).join('');
   [...document.querySelectorAll('.rrow')].forEach((el, i) => setTimeout(() => { el.classList.add('in'); sfx('xp'); }, 300 + i * 320));
 }
-$('resBack').addEventListener('click', () => { renderStageBtn(); mode = 'home'; show('home'); sfx('click'); refreshHome(true); });
+$('resBack').addEventListener('click', () => {
+  if (net?.room) { sfx('click'); if (net.isHost) net.endMatch(); openOnlineLobby(); return; }
+  renderStageBtn(); mode = 'home'; show('home'); sfx('click'); refreshHome(true);
+});
+
+// ---------- online ----------
+// Rooms on the match server (server/index.js). The room host's mode and stage are used; everyone picks
+// their own aircraft (the one shown in the hangar) and loadout here, then the host starts the match.
+let net = null, netMatch = null;
+const onlineMode = () => (save.modeSel === 'mission' ? 'sector' : save.modeSel);
+function myProfile() {
+  const ac = save.current, f = save.fleet[ac];
+  return { ac, parts: f.eq, load: curLoad(), msl: f.msl ?? null, ready: lobbyReady, mode: onlineMode(), stage: save.stageSel };
+}
+function sendProfile() { net?.profile(myProfile()); }
+$('onlineBtn').addEventListener('click', () => {
+  initAudio(); sfx('click');
+  const shown = hangar.id || save.current;
+  if (!save.fleet[shown]) { toast(`Buy the ${byId(shown).name} first: online matches use aircraft you own`); return; }
+  save.current = shown; persist();
+  $('netServer').value = save.server || DEFAULT_SERVER; $('netMsg').textContent = '';
+  mode = 'online'; show('online');
+});
+$('netClose').addEventListener('click', () => { mode = 'home'; show('home'); sfx('click'); });
+async function netConnect() {
+  const url = $('netServer').value.trim();
+  if (!/^wss?:\/\//.test(url)) { $('netMsg').textContent = 'Enter the match server address (wss://…)'; return null; }
+  save.server = url; persist();
+  if (net?.open) return net;
+  $('netMsg').textContent = 'Connecting…';
+  try {
+    net = await new Net().connect(url);
+    net.on('room', () => { if (mode === 'lobby' && $('lobby').classList.contains('online')) renderOnlineLobby(); });
+    net.on('err', m => { $('netMsg').textContent = m.msg; });
+    net.on('start', m => onlineStart(m.settings));
+    net.on('closed', () => { if (mode === 'lobby') { toast('Lost the connection to the match server'); leaveOnline(); } });
+    return net;
+  } catch (e) { $('netMsg').textContent = e.message; net = null; return null; }
+}
+function joined() { return new Promise(ok => { const a = net.on('room', () => { a(); b(); ok(true); }), b = net.on('err', () => { a(); b(); ok(false); }); }); }
+$('netCreate').addEventListener('click', async () => { if (!(await netConnect())) return; net.create(save.callsign); if (await joined()) openOnlineLobby(); });
+$('netJoin').addEventListener('click', async () => {
+  const code = $('netCode').value.trim().toUpperCase(); if (code.length !== 4) { $('netMsg').textContent = 'Room codes have 4 letters'; return; }
+  if (!(await netConnect())) return; net.join(code, save.callsign); if (await joined()) openOnlineLobby();
+});
+function openOnlineLobby() {
+  testId = null; lobbyReady = false; testLoad = null;
+  const build = (team) => SQUAD_NAMES.map((sq, i) => `<div class="sq"><div class="lab"><b>${sq}</b>Squadron ${i + 1}</div>${[0, 1, 2, 3].map(m => `<div class="seat" data-k="${team}${i}${m}">AI pilot</div>`).join('')}</div>`).join('');
+  $('teamB').innerHTML = build('b'); $('teamR').innerHTML = build('r');
+  mode = 'lobby'; show('lobby'); $('lobby').classList.add('online');
+  sendProfile(); renderLoadout(); renderOnlineLobby();
+}
+function leaveOnline() {
+  net?.leave(); net?.close(); net = null; $('lobby').classList.remove('online');
+  mode = 'home'; show('home'); refreshHome(true);
+}
+$('lobbyLeave').addEventListener('click', () => { sfx('click'); leaveOnline(); });
+function onlineReady() {
+  if (!net.isHost) { lobbyReady = !lobbyReady; sendProfile(); renderLoadout(); sfx('click'); return; }
+  const waiting = net.room.players.filter(p => p.id !== net.id && !p.profile?.ready);
+  if (waiting.length) { $('lobbyStatus').textContent = `Waiting for ${waiting.map(p => p.name).join(', ')} to press READY`; sfx('click'); return; }
+  const P = net.room.players.find(p => p.id === net.id).profile;
+  const S = { mode: P.mode, stage: P.stage };
+  const humans = net.room.players.filter(p => p.profile).map(p => ({ id: p.id, team: p.team, name: p.name, ac: p.profile.ac, parts: p.profile.parts, load: p.profile.load, msl: p.profile.msl }));
+  humans.sort((a, b) => (b.id === net.id) - (a.id === net.id)); // the host's aircraft sets the bots' tier
+  net.start({ mode: S.mode, stage: S.stage, roster: makeRoster(S, humans) });
+}
+function renderOnlineLobby() {
+  const R = net?.room; if (!R) return;
+  const host = R.players.find(p => p.id === R.host), hp = host?.profile;
+  $('lobbyTitle').textContent = `ROOM ${R.code} · ${modeInfo(hp?.mode ?? 'sector').name.toUpperCase()} · ${STAGES[stageIdx(hp?.stage ?? 'valley')].name.toUpperCase()}`;
+  $('lobbyStatus').textContent = net.isHost ? `You host. Share the code ${R.code}. Press START MATCH when everyone is READY.` : `Room ${R.code} · ${host?.name ?? 'host'} starts the match when everyone is READY.`;
+  const seats = [...document.querySelectorAll('#lobby .seat')];
+  for (const s of seats) { s.textContent = 'AI pilot'; s.className = 'seat in'; }
+  const ord = [2, 1, 3, 0, 4];
+  for (const t of [0, 1]) R.players.filter(p => p.team === t).forEach((p, i) => {
+    const el = document.querySelector(`[data-k="${'br'[t]}${ord[(i >> 2) % 5]}${i & 3}"]`); if (!el) return;
+    el.classList.add('human'); if (p.id === net.id) el.classList.add('me');
+    el.innerHTML = `${esc(p.name)}${p.id === R.host ? ' ★' : ''} · ${esc(p.profile ? byId(p.profile.ac).name : '…')}${p.profile?.ready || p.id === R.host ? ' <span class="rd">✓</span>' : ''}`;
+  });
+  renderLoadout();
+}
+function onlineStart(settings) {
+  if (!net) return;
+  netMatch = { net, roster: settings.roster, mode: settings.mode, stage: settings.stage };
+  $('lobby').classList.remove('online');
+  startBattle();
+}
 
 // ---------- always landscape ----------
 // Rotation is handled in view.js; re-measure whenever the viewport or device orientation changes.
@@ -709,6 +806,6 @@ function boot() {
   refreshHome(true);
   $('loading').remove();
   requestAnimationFrame(frame);
-  window.__game = { get battle() { return battle; }, get hangar() { return hangar; }, save, startLobby, startBattle, selectSlot, endBattle, Q, renderer, get dynScale() { return dynScale; }, setQuality: q => { save.qSel = q; applyQuality(); } };
+  window.__game = { get battle() { return battle; }, get net() { return net; }, get hangar() { return hangar; }, save, startLobby, startBattle, selectSlot, endBattle, Q, renderer, get dynScale() { return dynScale; }, setQuality: q => { save.qSel = q; applyQuality(); } };
 }
 try { boot(); } catch (e) { $('loading').textContent = 'Could not start WebGL: ' + e.message; console.error(e); }

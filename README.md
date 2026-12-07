@@ -1,7 +1,8 @@
 # Aetherwing
 
 An anime-styled air-combat game that runs in the browser (Three.js r160). 20 v 20 team battles over
-six hand-built maps, three game modes, and a generation ladder from WWII props to fifth-generation jets.
+six hand-built maps, five game modes, an eight-mission offline campaign, online matches with friends,
+air-to-ground weapons and a ground war, and a generation ladder from WWII props to fifth-generation jets.
 
 ## Run it locally
 
@@ -9,6 +10,7 @@ No build step: the game is plain ES modules, and Three.js loads from a CDN.
 
 ```bash
 npm start          # serves client/ at http://localhost:8123
+npm run server     # optional: the online match server at ws://localhost:8787
 ```
 
 Any static file server pointed at `client/` works too (for example `python3 -m http.server 8123 -d client`).
@@ -18,14 +20,16 @@ Any static file server pointed at `client/` works too (for example `python3 -m h
 | Folder | What it holds |
 |---|---|
 | `client/` | The game: `index.html` and `js/` modules. This folder is what gets deployed. |
-| `server/` | The multiplayer match server (in progress, see `server/README.md`). |
+| `server/` | The online match server: rooms, lobby and relay (see `server/README.md` to run or deploy it). |
 | `tools/jets/` | Scripts used to measure aircraft reference models into `JET_CFG` sections and planforms. |
 
 Main modules in `client/js/`:
 
 - `main.js`: menus, hangar, fleet, saves, lobby and results.
 - `battle.js`: the match: flight model, AI, weapons, missiles, damage, HUD.
-- `modes.js`: game modes (Sector battle, Kill and shoot, Zone capture).
+- `modes.js`: game modes (Sector battle, Kill and shoot, Zone capture, Ground strike, Convoy escort, campaign missions).
+- `campaign.js`: the offline missions. `ground.js`: airbases and ground units. `arms.js`: stores, ground attack, rearming.
+- `net.js`, `netsync.js`: online play (server link, and who simulates and sends what).
 - `data.js`: aircraft, parts, generation ladder, missile parts. `weapons.js`: weapon catalogue and loadouts.
 - `models.js`, `anim.js`, `geo.js`, `materials.js`, `decals.js`, `lod.js`: procedural aircraft models and moving parts.
 - `world.js`, `stages.js`: terrain, maps and scenery. `fx.js`, `grade.js`: effects and the anime look.
@@ -40,7 +44,9 @@ Every system follows three rules so it can move onto a match server without a re
 
 ## Deploy
 
-Pushing to `main` deploys `client/` to GitHub Pages (`.github/workflows/pages.yml`).
+Pushing to `main` deploys `client/` to GitHub Pages (`.github/workflows/pages.yml`). The match server is
+deployed separately (`render.yaml`, see `server/README.md`); put its `wss://` address in the
+`aw-server` meta tag in `client/index.html`.
 
 ## Credits
 

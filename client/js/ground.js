@@ -97,7 +97,7 @@ export class GroundForce {
           const sp = .012 + bd / U.range * .02 + best.speed / 4e4;
           aim.x += (Math.random() - .5) * sp; aim.y += (Math.random() - .5) * sp; aim.z += (Math.random() - .5) * sp;
           b.bullets.push({ pos: muz.clone(), vel: aim.normalize().multiplyScalar(900), life: 2.2, owner: u, team: u.team, dmg: U.dmg, w: .6, len: 16, col: u.team === 0 ? [1.6, 2.6, 3.2] : [3.2, 1.8, .7] });
-          u.burst = (u.burst || 0) + 1; if (u.burst > 14) { u.burst = 0; u.fireT = 1.4; }
+          u.shots = (u.shots || 0) + 1; u.burst = (u.burst || 0) + 1; if (u.burst > 14) { u.burst = 0; u.fireT = 1.4; }
         }
       } else if (u.type === 'sam') {
         u.fireT -= dt;
@@ -143,11 +143,16 @@ export class GroundForce {
   // Blast damage with fall-off. Returns the units destroyed (the battle credits the kills).
   blast(pos, radius, dmg, team) {
     const out = [];
+    for (const [u, d] of this.blastHits(pos, radius, dmg, team)) if (this.hurt(u, d)) out.push(u);
+    return out;
+  }
+  // the damage a blast would deal, without applying it (online: sent to the host, who owns the units)
+  blastHits(pos, radius, dmg, team) {
+    const out = [];
     for (const u of this.units) {
       if (!u.alive || u.team === team) continue;
       const d = u.pos.distanceTo(pos) - UNIT[u.type].r;
-      if (d > radius) continue;
-      if (this.hurt(u, dmg * (1 - .7 * clamp(d / radius, 0, 1)))) out.push(u);
+      if (d <= radius) out.push([u, dmg * (1 - .7 * clamp(d / radius, 0, 1))]);
     }
     return out;
   }
