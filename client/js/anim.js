@@ -294,7 +294,7 @@ export function animateRig(p, dt, full) {
   let mainOpen = false; const sideOpen = [false, false];
   for (let i = 0; i < nP; i++) {
     const b = slots?.[i];
-    if (!b) { set(RIG.MSL + i, (jet ? (i < 2 ? i < sr : i - 2 < p.mr) : i < p.ord) ? 0 : 1); continue; }
+    if (!b) { set(RIG.MSL + i, (p.slotFull ? p.slotFull[i] !== false : jet ? (i < 2 ? i < sr : i - 2 < p.mr) : i < p.ord) ? 0 : 1); continue; }
     // internal bay: the missile is only drawn during its own launch sequence (logic: p.ev 'bay' event)
     let tl = s.sl[i];
     if (tl >= 0 && dt > 0) { tl += dt; s.sl[i] = tl = tl > T_END ? -1 : tl; }

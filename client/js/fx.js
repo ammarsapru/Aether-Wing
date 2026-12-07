@@ -613,7 +613,7 @@ export class FX {
   // after burnout. The first ~0.4 s of burn start thin and small so the launch does not blot out the jet.
   missileTrail(m, prev, motor, cd) {
     const K = m.kind;
-    if (!(cd < 7000 && (motor || cd < 3500)) || (K && m.t < K.drop)) return; // nothing before the motor lights
+    if (K?.noTrail || !(cd < 7000 && (motor || cd < 3500)) || (K && m.t < K.drop)) return; // nothing before the motor lights (bombs: never)
     const V = this._tv ??= new THREE.Vector3(), S = this._ts ??= new THREE.Vector3();
     const seg = prev.distanceTo(m.pos);
     const n = motor ? Math.min(4, Math.max(1, Math.ceil(seg / 9))) : 1;
