@@ -1117,6 +1117,17 @@ export class Battle {
     this.drawHUD(rawDt);
   }
 
+  // A wingtip in world space. Variable-sweep wings (F-14): the tip swings round the glove pivot with the
+  // panel (same angle as the rig, anim.js), so vortices and trails stay on the real tip.
+  tipAt(p, wt, out) {
+    out.copy(wt);
+    const pv = p.info.sweepPivot, a = pv ? p.mesh.userData.rig?.st?.sw ?? 0 : 0;
+    if (a) {
+      const sx = Math.sign(wt.x) || 1, px = pv[0] * sx, pz = pv[1], dx = wt.x - px, dz = wt.z - pz, c = Math.cos(a), s = Math.sin(a) * sx;
+      out.x = px + dx * c + dz * s; out.z = pz - dx * s + dz * c;
+    }
+    return out.applyQuaternion(p.q).add(p.pos);
+  }
   effects(p, dt) {
     const near = this.camDist(p.pos) < 2500;
     if (!near) return;
@@ -1126,12 +1137,12 @@ export class Battle {
       // (the player's own trails need some turn, or straight boosting draws two rails into the chase camera)
       const emit = ((p.boosting && (!p.isPlayer || g > .3)) || g > .55) && p.speed > p.stats.speed * .5;
       const pal = p.isPlayer ? 0 : p.team === this.player.team ? 1 : 2, w = (p.isPlayer ? .22 : .4) + .3 * Math.min(1, g);
-      p.info.wingtips.forEach((wt, i) => this.fx.ribbons.feed(p.mesh.id * 4 + i, tv1.copy(wt).applyQuaternion(p.q).add(p.pos), emit, pal, w, p.isPlayer && this.camMode === 0 ? .4 : .65));
+      p.info.wingtips.forEach((wt, i) => this.fx.ribbons.feed(p.mesh.id * 4 + i, this.tipAt(p, wt, tv1), emit, pal, w, p.isPlayer && this.camMode === 0 ? .4 : .65));
     }
     // wingtip vapor under high G
     if (g > .55 && p.speed > p.stats.speed * .5 && (!this.anime || Math.random() < .35)) {
       for (const wt of p.info.wingtips) {
-        const wp = tv1.copy(wt).applyQuaternion(p.q).add(p.pos);
+        const wp = this.tipAt(p, wt, tv1);
         this.fx.glow.emit(wp, tv2.copy(p.vel).multiplyScalar(.05), { life: .5 + g * .4, size: 1.4, grow: 1.5, c0: [.9, .95, 1, .6 * g], c1: [.8, .9, 1, 0] });
       }
     }
