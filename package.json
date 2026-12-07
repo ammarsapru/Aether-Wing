@@ -1,0 +1,9 @@
+{
+  "name": "aetherwing",
+  "private": true,
+  "version": "0.4.0",
+  "description": "Anime air-combat game in the browser",
+  "scripts": {
+    "start": "npx --yes http-server client -p 8123 -c-1"
+  }
+}

@@ -1,0 +1,289 @@
+// Game modes. Each mode keeps its state in plain data (numbers, arrays) and talks to the battle through a
+// few hooks, so a match server can own the same state later. Rendering bits (the boundary wall, beacons)
+// are read from that state in render(); nothing in the rules depends on them.
+import * as THREE from 'three';
+import { SECTORS } from './world.js?v=34';
+
+const clamp = THREE.MathUtils.clamp;
+const TEAM = ['#5fb4ff', '#ff4d5e'], NEUTRAL = '#ffd34d';
+const fmtT = s => { s = Math.max(0, s); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
+
+export const MODES = [
+  { id: 'sector', name: 'Sector battle', short: 'Sectors', blurb: 'Hold the most sectors and score kills. First to 70 points. Respawns on.' },
+  { id: 'kill', name: 'Kill and shoot', short: 'Kill & shoot', blurb: 'One life each, no respawns. Last team flying wins the round, best of 3. The map edge closes in.' },
+  { id: 'zone', name: 'Zone capture', short: 'Zones', blurb: 'Three zones. Hold one with no enemies inside for 10 seconds to take it. Holding more zones drains enemy tickets.' },
+];
+export const modeInfo = id => MODES.find(m => m.id === id) ?? MODES[0];
+
+class Mode {
+  constructor(b) { this.b = b; }
+  get info() { return modeInfo(this.id); }
+  respawns() { return true; }
+  onKill() { }
+  update() { }
+  home(p) { return SECTORS[p.sq]; }
+  outside(p) { return Math.abs(p.pos.x) > 14000 || Math.abs(p.pos.z) > 14000; }
+  beacons() { return SECTORS.map(() => 0); }
+  showBeacon() { return true; }
+  render() { }
+  dispose() { }
+  intro() { return 'Engage!'; }
+  introLine(p) { return `${this.b.world.stage.name} · ${this.info.name}`; }
+  squadLine() { return ''; }
+  deadLine(p) { return `Returning to the fight in ${Math.ceil(p.respawnT)}`; }
+  drawRadar() { }
+  topKey() { return ''; }
+  drawTop() { }
+  resultLine() { return `Final score ${this.b.score[0]} : ${this.b.score[1]}`; }
+}
+
+// ---------- Sector battle (the original mode) ----------
+class SectorMode extends Mode {
+  id = 'sector';
+  onKill(p, k) { this.b.score[k ? k.team : 1 - p.team]++; }
+  update(dt) {
+    const b = this.b; b.updateSectors(dt);
+    if (b.clock <= 0 || b.score[0] >= 70 || b.score[1] >= 70) b.finish();
+  }
+  beacons() { return this.b.sectorOwn; }
+  intro() { return 'Engage! Hold your sector'; }
+  introLine(p) { const w = this.b.world.stage; return `${w.name} · ${['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'][p.sq]} Squadron · ${w.sectors[p.sq]}`; }
+  squadLine(p) { return `Holding ${this.b.world.stage.sectors[p.sq]}`; }
+  drawRadar(c, map, range, r) {
+    SECTORS.forEach((s, i) => {
+      const [sx, sy] = map(s.x, s.z), o = this.b.sectorOwn[i];
+      c.strokeStyle = o > .99 ? 'rgba(95,180,255,.8)' : o < -.99 ? 'rgba(255,77,94,.8)' : 'rgba(255,211,77,.6)';
+      c.setLineDash([4, 4]); c.beginPath(); c.arc(sx, sy, 2800 / range * r, 0, 7); c.stroke(); c.setLineDash([]);
+      c.fillStyle = c.strokeStyle; c.font = '700 11px "Chakra Petch",system-ui'; c.textAlign = 'center'; c.fillText(i + 1, sx, sy);
+    });
+  }
+  topKey() { const b = this.b; return `${Math.floor(Math.max(0, b.clock))}|${b.score}|${b.sectorOwn.map(o => (o > .99 ? 'B' : o < -.99 ? 'R' : '') + Math.round(o * 100)).join(',')}`; }
+  drawTop(c, W) {
+    const b = this.b, x = W / 2, y = 86;
+    c.save(); c.textAlign = 'center';
+    c.fillStyle = 'rgba(4,10,18,.55)'; c.fillRect(x - 170, y - 16, 340, 50);
+    c.font = '700 20px "Chakra Petch",system-ui';
+    c.fillStyle = TEAM[0]; c.fillText(b.score[0], x - 120, y);
+    c.fillStyle = TEAM[1]; c.fillText(b.score[1], x + 120, y);
+    c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('FIRST TO 70', x, y + 14);
+    for (let i = 0; i < 5; i++) {
+      const o = b.sectorOwn[i], sx = x - 60 + i * 30;
+      c.fillStyle = o > .99 ? TEAM[0] : o < -.99 ? TEAM[1] : NEUTRAL;
+      c.globalAlpha = .35 + Math.abs(o) * .65; c.fillRect(sx - 11, y + 22, 22, 6); c.globalAlpha = 1;
+    }
+    c.restore();
+  }
+}
+
+// ---------- Kill and shoot ----------
+// One life each. A round ends when a team has no aircraft left (or at the time limit: more alive wins,
+// a tie is a draw that nobody scores). Best of 3. The combat area is a circle that shrinks over the
+// first two minutes; outside it you take damage. Dead pilots spectate a teammate.
+const KS = { rounds: 2, time: 180, r0: 12500, r1: 3200, shrink: 120, outDmg: 7, grace: 2.5, rest: 4.5 };
+class KillMode extends Mode {
+  id = 'kill';
+  constructor(b) {
+    super(b);
+    this.round = 1; this.wins = [0, 0]; this.radius = KS.r0; this.rest = 0; this.roundT = 0; this.last = null;
+    b.clock = KS.time;
+    // render: a translucent wall on the boundary
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      uniforms: { uT: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+      fragmentShader: 'uniform float uT; varying vec2 vUv; void main(){ float s = 0.5 + 0.5 * sin(vUv.x * 900.0 + uT * 3.0); float a = (0.07 + 0.08 * s) * (1.0 - vUv.y) + 0.05 * smoothstep(0.97, 1.0, 1.0 - vUv.y); gl_FragColor = vec4(vec3(1.0, 0.32, 0.3) * a, a); }',
+    });
+    this.wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 9000, 96, 1, true).translate(0, 4500, 0), mat);
+    this.wall.frustumCulled = false; this.wall.renderOrder = 5;
+    b.scene.add(this.wall);
+  }
+  respawns() { return false; }
+  alive(t) { let n = 0; for (const p of this.b.planes) if (p.team === t && p.alive) n++; return n; }
+  update(dt) {
+    const b = this.b;
+    if (this.rest > 0) { // between rounds: survivors keep flying, then everyone is reset
+      this.rest -= dt;
+      if (this.rest <= 0) {
+        if (this.wins[0] >= KS.rounds || this.wins[1] >= KS.rounds) { b.finish(); return; }
+        this.round++; this.radius = KS.r0; this.roundT = 0; b.clock = KS.time;
+        b.resetRound(); b.state = 'intro'; b.introT = 4;
+      }
+      return;
+    }
+    this.roundT += dt;
+    this.radius = KS.r0 + (KS.r1 - KS.r0) * clamp(this.roundT / KS.shrink, 0, 1);
+    for (const p of b.planes) {
+      if (!p.alive) continue;
+      if (this.outside(p)) { p.outT = (p.outT || 0) + dt; if (p.outT > KS.grace) b.damage(p, KS.outDmg * dt * (p.stats.hp / 100), null, null); }
+      else p.outT = 0;
+    }
+    const a = [this.alive(0), this.alive(1)];
+    if (a[0] === 0 || a[1] === 0 || b.clock <= 0) {
+      const w = a[0] === a[1] ? -1 : a[0] > a[1] ? 0 : 1;
+      if (w >= 0) this.wins[w]++;
+      b.score[0] = this.wins[0]; b.score[1] = this.wins[1];
+      this.last = w; this.rest = KS.rest;
+      const P = b.player;
+      b.popup(`ROUND ${this.round}`, w < 0 ? 'DRAW' : w === P.team ? 'AZURE WING TAKES IT' : 'CRIMSON TALON TAKES IT');
+    }
+  }
+  outside(p) { return Math.hypot(p.pos.x, p.pos.z) > this.radius; }
+  home(p) { // squads close on the centre along their own lane, scaled with the shrinking circle
+    const s = SECTORS[p.sq], k = Math.min(.7, this.radius / KS.r0 * .7);
+    return (this._h ??= new THREE.Vector3()).set(s.x * k, 0, s.z * k);
+  }
+  showBeacon() { return false; }
+  render(dt) { this.wall.scale.set(this.radius, 1, this.radius); this.wall.material.uniforms.uT.value += dt; }
+  dispose() { this.wall.geometry.dispose(); this.wall.material.dispose(); this.b.scene.remove(this.wall); }
+  intro() { return `Round ${this.round}! One life each`; }
+  introLine() { return `${this.b.world.stage.name} · Kill and shoot · Round ${this.round} · best of 3`; }
+  squadLine() { return `Round ${this.round} · ${this.alive(0)} v ${this.alive(1)} flying`; }
+  deadLine(p) { const s = this.b.specTarget; return this.rest > 0 ? 'Next round starting…' : p.dying > 0 ? 'Shot down · out for this round' : s ? `Spectating ${s.name} · ${s.ac.name} · ${this.b.touchUI ? 'tap target' : 'next target key'} to switch` : 'Your team is down'; }
+  drawRadar(c, map, range, r) {
+    const P = this.b.specTarget || this.b.player, [cx, cy] = map(0, 0);
+    c.strokeStyle = 'rgba(255,90,90,.8)'; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, this.radius / range * r, 0, 7); c.stroke(); c.lineWidth = 1;
+  }
+  topKey() { const b = this.b; return `${Math.floor(Math.max(0, b.clock))}|${this.wins}|${this.alive(0)}|${this.alive(1)}|${this.round}`; }
+  drawTop(c, W) {
+    const b = this.b, x = W / 2, y = 86;
+    c.save(); c.textAlign = 'center';
+    c.fillStyle = 'rgba(4,10,18,.55)'; c.fillRect(x - 170, y - 16, 340, 50);
+    c.font = '700 20px "Chakra Petch",system-ui';
+    c.fillStyle = TEAM[0]; c.fillText(this.alive(0), x - 120, y);
+    c.fillStyle = TEAM[1]; c.fillText(this.alive(1), x + 120, y);
+    c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)';
+    c.fillText(`ROUND ${this.round} · BEST OF 3`, x, y + 14);
+    c.fillText('ALIVE', x - 120, y + 14); c.fillText('ALIVE', x + 120, y + 14);
+    for (let t = 0; t < 2; t++) for (let i = 0; i < KS.rounds; i++) {
+      c.fillStyle = i < this.wins[t] ? TEAM[t] : 'rgba(255,255,255,.18)';
+      c.beginPath(); c.arc(x + (t ? 1 : -1) * (24 + i * 16), y + 26, 5, 0, 7); c.fill();
+    }
+    c.restore();
+  }
+  resultLine() { return `Rounds ${this.wins[0]} : ${this.wins[1]}`; }
+}
+
+// ---------- Zone capture ----------
+// Zones A, B, C are cylinders from the ground up to ZC.ceil above the zone centre's ground (you capture low). A zone flips to a team once that team has
+// aircraft inside and the other has none for ZC.hold seconds; an enemy entering pauses the count.
+// Every ZC.tick s, each zone held beyond the other side's count drains ZC.bleed enemy tickets; every death
+// costs its team one ticket. A team at zero tickets loses; at the time limit, more tickets wins.
+const ZC = { hold: 10, radius: 2800, ceil: 1100, tickets: 200, tick: 2, bleed: 2, time: 480 };
+class ZoneMode extends Mode {
+  id = 'zone';
+  constructor(b) {
+    super(b);
+    // on the centre line (z = 0), equally far from both teams' spawns
+    this.zones = [0, 2, 4].map((si, i) => ({ id: 'ABC'[i], si, x: SECTORS[si].x, z: 0, top: Math.max(0, b.world.height(SECTORS[si].x, 0)) + ZC.ceil, owner: -1, capT: -1, prog: 0, n: [0, 0] }));
+    this.tickets = [ZC.tickets, ZC.tickets]; this.tickT = 0;
+    for (const z of this.zones) b.world.placeBeacon(z.si, z.x, z.z);
+    b.clock = ZC.time; b.score[0] = b.score[1] = ZC.tickets;
+  }
+  inZone(p, z) { const dx = p.pos.x - z.x, dz = p.pos.z - z.z; return dx * dx + dz * dz < ZC.radius * ZC.radius && p.pos.y < z.top; }
+  update(dt) {
+    const b = this.b, P = b.player;
+    for (const z of this.zones) {
+      z.n[0] = z.n[1] = 0;
+      for (const p of b.planes) if (p.alive && this.inZone(p, z)) z.n[p.team]++;
+      const solo = z.n[0] && !z.n[1] ? 0 : z.n[1] && !z.n[0] ? 1 : -1;
+      if (solo >= 0 && solo !== z.owner) {
+        if (z.capT !== solo) { z.capT = solo; z.prog = 0; }
+        z.prog += dt;
+        if (z.prog >= ZC.hold) {
+          z.owner = solo; z.capT = -1; z.prog = 0;
+          b.toast(`Zone ${z.id} ${solo === P.team ? 'captured' : 'lost'}`, solo === P.team ? 'sub' : 'bad');
+          if (solo === P.team && this.inZone(P, z) && P.alive) b.popup(`ZONE ${z.id} TAKEN`, '+50 XP'), b.stats.caps = (b.stats.caps || 0) + 1;
+        }
+      } else if (solo < 0 && !z.n[0] && !z.n[1]) z.prog = Math.max(0, z.prog - dt * .5); // empty: progress drains slowly
+      else if (solo === z.owner) z.prog = Math.max(0, z.prog - dt * 2); // defenders back alone: count falls away
+      // contested (both inside): paused
+    }
+    if ((this.tickT += dt) >= ZC.tick) {
+      this.tickT = 0;
+      const held = [0, 1].map(t => this.zones.filter(z => z.owner === t).length);
+      if (held[0] > held[1]) this.tickets[1] -= (held[0] - held[1]) * ZC.bleed;
+      if (held[1] > held[0]) this.tickets[0] -= (held[1] - held[0]) * ZC.bleed;
+    }
+    this.tickets = this.tickets.map(t => Math.max(0, t));
+    b.score[0] = this.tickets[0]; b.score[1] = this.tickets[1];
+    if (b.clock <= 0 || !this.tickets[0] || !this.tickets[1]) b.finish();
+  }
+  onKill(p) { this.tickets[p.team] = Math.max(0, this.tickets[p.team] - 1); }
+  // AI: each squad works one zone (A: Alpha+Bravo, B: Charlie, C: Delta+Echo); once their zone is held
+  // they push to the nearest zone their team does not hold.
+  home(p) {
+    const mine = this.zones[p.sq < 2 ? 0 : p.sq === 2 ? 1 : 2];
+    let z = mine;
+    if (mine.owner === p.team) {
+      let bd = Infinity;
+      for (const o of this.zones) if (o.owner !== p.team) { const d = Math.hypot(o.x - mine.x, o.z - mine.z) + (p.m % 2) * 3000; if (d < bd) { bd = d; z = o; } }
+      if (p.m === 0) z = mine; // a leader stays to defend
+    }
+    const h = (p._home ??= new THREE.Vector3()).set(z.x, 0, z.z); h.top = z.top; return h;
+  }
+  // two pilots per squadron hold the objective: they orbit tight over the zone and only fight close threats
+  capper(p) { return p.m >= 2; }
+  patrolR(p) { return this.capper(p) ? 700 : 1600; }
+  patrolY(p, h) { return this.capper(p) ? h.top - 450 : null; }
+  beacons() { const o = SECTORS.map(() => 0); for (const z of this.zones) o[z.si] = z.owner < 0 ? (z.capT < 0 ? 0 : (z.capT ? -1 : 1) * z.prog / ZC.hold * .8) : z.owner ? -1 : 1; return o; }
+  showBeacon(i) { return i % 2 === 0; }
+  intro() { return 'Engage! Take the zones'; }
+  introLine(p) { return `${this.b.world.stage.name} · Zone capture · your squadron is on zone ${this.zones[p.sq < 2 ? 0 : p.sq === 2 ? 1 : 2].id}`; }
+  squadLine(p) { const z = this.zones.find(z => this.inZone(p, z)); return z ? `In zone ${z.id}` : `Assigned to zone ${this.zones[p.sq < 2 ? 0 : p.sq === 2 ? 1 : 2].id}`; }
+  deadLine(p) { return `Returning in ${Math.ceil(p.respawnT)} · each loss costs a ticket`; }
+  // live capture readout for the player (drawn every frame, not cached)
+  playerHUD(c, W, H) {
+    const P = this.b.player; if (!P.alive) return;
+    const z = this.zones.find(z => this.inZone(P, z));
+    if (!z) {
+      const over = this.zones.find(z => Math.hypot(P.pos.x - z.x, P.pos.z - z.z) < ZC.radius);
+      if (over) { c.save(); c.textAlign = 'center'; c.font = '700 15px "Chakra Petch",system-ui'; c.fillStyle = '#fff'; c.fillText(`ZONE ${over.id} · DESCEND BELOW ${Math.round(over.top / 10) * 10} m TO CAPTURE`, W / 2, H * .2 + 30); c.restore(); }
+      return;
+    }
+    const contested = z.n[0] && z.n[1], mine = z.owner === P.team;
+    const txt = contested ? `ZONE ${z.id} CONTESTED · ${z.n[P.team]} v ${z.n[1 - P.team]}` : mine ? (z.capT >= 0 && z.prog > 0 ? `ZONE ${z.id} · ENEMY CAPTURING` : `ZONE ${z.id} · HELD`)
+      : z.capT === P.team ? `CAPTURING ZONE ${z.id} · ${Math.ceil(ZC.hold - z.prog)} s` : `ZONE ${z.id}`;
+    const x = W / 2, y = H * .2 + 30;
+    c.save(); c.textAlign = 'center'; c.font = '700 15px "Chakra Petch",system-ui';
+    c.fillStyle = contested ? NEUTRAL : mine ? TEAM[P.team] : '#fff'; c.fillText(txt, x, y);
+    if (z.capT >= 0 && z.prog > 0) {
+      c.fillStyle = 'rgba(255,255,255,.15)'; c.fillRect(x - 90, y + 8, 180, 5);
+      c.fillStyle = TEAM[z.capT]; c.fillRect(x - 90, y + 8, 180 * z.prog / ZC.hold, 5);
+    }
+    c.restore();
+  }
+  drawRadar(c, map, range, r) {
+    for (const z of this.zones) {
+      const [sx, sy] = map(z.x, z.z);
+      c.strokeStyle = z.owner < 0 ? 'rgba(255,211,77,.7)' : z.owner ? 'rgba(255,77,94,.85)' : 'rgba(95,180,255,.85)';
+      c.setLineDash(z.n[0] && z.n[1] ? [2, 3] : [5, 3]); c.beginPath(); c.arc(sx, sy, ZC.radius / range * r, 0, 7); c.stroke(); c.setLineDash([]);
+      c.fillStyle = c.strokeStyle; c.font = '700 12px "Chakra Petch",system-ui'; c.textAlign = 'center'; c.fillText(z.id, sx, sy + 4);
+    }
+  }
+  topKey() { const b = this.b; return `${Math.floor(Math.max(0, b.clock))}|${this.tickets}|${this.zones.map(z => z.owner + ':' + z.capT + ':' + Math.round(z.prog) + ':' + (z.n[0] && z.n[1] ? 1 : 0)).join(',')}`; }
+  drawTop(c, W) {
+    const b = this.b, x = W / 2, y = 86;
+    c.save(); c.textAlign = 'center';
+    c.fillStyle = 'rgba(4,10,18,.55)'; c.fillRect(x - 170, y - 16, 340, 50);
+    c.font = '700 20px "Chakra Petch",system-ui';
+    c.fillStyle = TEAM[0]; c.fillText(this.tickets[0], x - 120, y);
+    c.fillStyle = TEAM[1]; c.fillText(this.tickets[1], x + 120, y);
+    c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)';
+    c.fillText('TICKETS', x - 120, y + 14); c.fillText('TICKETS', x + 120, y + 14);
+    this.zones.forEach((z, i) => {
+      const zx = x - 40 + i * 40, zy = y + 24;
+      c.fillStyle = z.owner < 0 ? 'rgba(255,255,255,.12)' : TEAM[z.owner]; c.fillRect(zx - 13, zy - 9, 26, 16);
+      if (z.capT >= 0 && z.prog > 0) { c.fillStyle = TEAM[z.capT]; c.fillRect(zx - 13, zy + 5, 26 * z.prog / ZC.hold, 3); }
+      c.fillStyle = z.n[0] && z.n[1] ? NEUTRAL : '#fff'; c.font = '700 11px "Chakra Petch",system-ui'; c.fillText(z.id, zx, zy + 3);
+    });
+    c.restore();
+  }
+  resultLine() { return `Tickets ${this.tickets[0]} : ${this.tickets[1]} · zones held ${this.zones.filter(z => z.owner === 0).length} : ${this.zones.filter(z => z.owner === 1).length}`; }
+}
+
+export function makeMode(id, b) {
+  return id === 'kill' ? new KillMode(b) : id === 'zone' ? new ZoneMode(b) : new SectorMode(b);
+}

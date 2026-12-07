@@ -1,0 +1,70 @@
+// Rebindable controls for keyboard and mouse. Each action has up to two bindings. Codes are KeyboardEvent.code
+// values ('KeyW', 'Space', 'ShiftLeft'…), mouse buttons 'Mouse0'…'Mouse4' (0 left, 1 middle, 2 right,
+// 3 back side button, 4 forward side button) and the wheel ('WheelUp', 'WheelDown', tap actions only).
+export const ACTIONS = [
+  // id, label, default bindings, kind (hold = while pressed, tap = once per press)
+  ['pull', 'Pitch up (pull)', ['KeyS', 'ArrowDown'], 'hold'],
+  ['push', 'Pitch down (push)', ['KeyW', 'ArrowUp'], 'hold'],
+  ['rollL', 'Roll left', ['KeyA', 'ArrowLeft'], 'hold'],
+  ['rollR', 'Roll right', ['KeyD', 'ArrowRight'], 'hold'],
+  ['yawL', 'Rudder left', ['Comma', ''], 'hold'],
+  ['yawR', 'Rudder right', ['Period', ''], 'hold'],
+  ['fire', 'Fire guns', ['Mouse0', 'Space'], 'hold'],
+  ['missile', 'Missile / rockets', ['Mouse2', 'KeyG'], 'tap'],
+  ['boost', 'Boost (afterburner)', ['ShiftLeft', 'Mouse4'], 'hold'],
+  ['brake', 'Air brake', ['KeyB', 'Mouse3'], 'hold'],
+  ['flares', 'Flares / countermeasures', ['KeyV', ''], 'tap'],
+  ['target', 'Next target', ['KeyR', 'WheelDown'], 'tap'],
+  ['camera', 'Cockpit / chase view', ['KeyC', ''], 'tap'],
+  ['freelook', 'Free look (hold) · classic: swap mouse role', ['KeyF', ''], 'hold'],
+  ['zoom', 'Zoom (hold)', ['', ''], 'hold'],
+  ['recenter', 'Put camera back behind jet', ['KeyH', 'Mouse1'], 'tap'],
+  ['lookL', 'Look left', ['KeyQ', ''], 'hold'],
+  ['lookR', 'Look right', ['KeyE', ''], 'hold'],
+  ['lookU', 'Look up', ['KeyZ', ''], 'hold'],
+  ['lookD', 'Look down', ['KeyX', ''], 'hold'],
+  ['pause', 'Pause menu (Esc always works)', ['KeyP', ''], 'tap'],
+];
+
+// War Thunder style (mouse aim): the mouse points, the jet flies to the point. W/S throttle (afterburner /
+// air brake), A/D roll and Q/E rudder override, C free look, X lock target, Z or right click zoom, V view.
+export const WT_BINDS = {
+  pull: ['ArrowDown', ''], push: ['ArrowUp', ''], rollL: ['KeyA', 'ArrowLeft'], rollR: ['KeyD', 'ArrowRight'], yawL: ['KeyQ', ''], yawR: ['KeyE', ''],
+  fire: ['Mouse0', ''], missile: ['Space', 'Mouse4'], boost: ['KeyW', 'ShiftLeft'], brake: ['KeyS', 'KeyH'], flares: ['KeyF', 'Mouse3'],
+  target: ['KeyX', 'Mouse1'], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['', ''],
+  lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], pause: ['KeyP', ''],
+};
+export function defaultBinds(style = 'classic') {
+  const b = {};
+  for (const [id, , d] of ACTIONS) b[id] = (style === 'aim' ? WT_BINDS[id] ?? ['', ''] : d).slice();
+  return b;
+}
+// Saved bindings merged over the defaults, so new actions get their default keys.
+export function bindsFrom(saved) {
+  const b = defaultBinds();
+  if (saved) for (const id in b) if (Array.isArray(saved[id])) b[id] = [saved[id][0] ?? '', saved[id][1] ?? ''];
+  // older saves: F used to fire missiles and middle click dropped flares; those now belong to free look / recentre
+  if (saved && !saved.freelook) {
+    b.missile = b.missile.map(c => c === 'KeyF' ? 'KeyG' : c);
+    b.flares = b.flares.map(c => c === 'Mouse1' ? '' : c);
+    for (const id in b) if (id !== 'missile' && b[id].includes('KeyG')) b.missile = b.missile.map(c => c === 'KeyG' ? '' : c);
+  }
+  return b;
+}
+
+const NAMES = {
+  Mouse0: 'Left click', Mouse1: 'Middle click', Mouse2: 'Right click', Mouse3: 'Mouse back', Mouse4: 'Mouse forward',
+  WheelUp: 'Wheel up', WheelDown: 'Wheel down', Space: 'Space', ShiftLeft: 'L Shift', ShiftRight: 'R Shift',
+  ControlLeft: 'L Ctrl', ControlRight: 'R Ctrl', AltLeft: 'L Alt', AltRight: 'R Alt', ArrowUp: '↑', ArrowDown: '↓',
+  ArrowLeft: '←', ArrowRight: '→', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[',
+  BracketRight: ']', Backquote: '`', Minus: '-', Equal: '=', Backslash: '\\', Enter: 'Enter', Tab: 'Tab', CapsLock: 'Caps',
+};
+export function codeLabel(code) {
+  if (!code) return '—';
+  if (NAMES[code]) return NAMES[code];
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Numpad')) return 'Num ' + code.slice(6);
+  return code;
+}
+export const mouseCode = e => 'Mouse' + e.button;

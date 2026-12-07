@@ -1,0 +1,370 @@
+// Moving airframe parts ("rig"): variable nozzle petals / 2-D flaps, stabilators, canards, flaperons,
+// rudders, speedbrakes, weapon-bay doors and the missiles on their rails. All of an aircraft's moving
+// parts are merged into ONE extra mesh (+ its own ink hull in the anime style). Every vertex carries up
+// to two hinge rotations (hinge point, unit axis, part index); a per-plane vec4[5] uniform holds the
+// part angles, so animating a plane is writing ~20 floats: no geometry rebuilds, no bones. A zero axis
+// means "collapse toward the hinge point" (used to hide a fired missile on its rail).
+//
+// Animation state is derived only from plain per-plane data (p.ctl, p.boosting, p.ord, p.alive and the
+// p.ev event queue the game logic fills), so a remote (networked) plane animates the same way.
+import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { taper, both, box, cyl, missileGeo } from './geo.js?v=34';
+import { inkMaterial } from './materials.js?v=34';
+import { BAY_T } from './data.js?v=34';
+
+export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29 };
+// MSL..MSL+7: per-slot missile collapse (hidden = 1); EJ..EJ+7: per-slot bay ejector / trapeze travel;
+// SDOOR, SDOOR+1: F-22 side-bay doors (+x / -x side); SWEEP: F-14 variable-sweep wings (both sides)
+const NV = 8; // vec4 slots = 32 parts
+const D = Math.PI / 180;
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+const RIG_GLSL = `attribute vec4 aRigA; attribute vec3 aAxA; attribute vec4 aRigB; attribute vec3 aAxB; uniform vec4 uRig[${NV}];
+float rigAng(float k){ int i = int(k + 0.5); if (k < -0.5) return 0.0; vec4 v = uRig[i / 4]; int j = i - (i / 4) * 4; return j == 0 ? v.x : j == 1 ? v.y : j == 2 ? v.z : v.w; }
+vec3 rigRot(vec3 p, vec3 h, vec3 ax, float a){
+  if (a == 0.0) return p;
+  if (dot(ax, ax) < 0.5) return mix(p, h, clamp(a, 0.0, 1.0));
+  vec3 q = p - h; float c = cos(a), s = sin(a);
+  return h + q * c + cross(ax, q) * s + ax * dot(ax, q) * (1.0 - c);
+}
+vec3 rigP(vec3 p){ p = rigRot(p, aRigA.xyz, aAxA, rigAng(aRigA.w)); return rigRot(p, aRigB.xyz, aAxB, rigAng(aRigB.w)); }
+vec3 rigN(vec3 n){
+  if (dot(aAxA, aAxA) > 0.5) n = rigRot(n, vec3(0.0), aAxA, rigAng(aRigA.w));
+  if (dot(aAxB, aAxB) > 0.5) n = rigRot(n, vec3(0.0), aAxB, rigAng(aRigB.w));
+  return n;
+}
+`;
+const newRigU = () => ({ value: Array.from({ length: NV }, () => new THREE.Vector4()) });
+
+// The rig is drawn with the aircraft's own skin material (toon patch, panel lines) plus vertex colours
+// that tint each piece to its intended material (metal petals, chrome seeker heads, ...).
+function makeRigMat(skin) {
+  const m = skin.clone();
+  m.vertexColors = true; m.name = 'rig';
+  const u = newRigU();
+  m.userData = { ...skin.userData, rigU: u, rig: true };
+  m.onBeforeCompile = sh => {
+    skin.onBeforeCompile(sh);
+    sh.uniforms.uRig = u;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + RIG_GLSL)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = rigN(objectNormal);')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = rigP(transformed);');
+  };
+  m.customProgramCacheKey = () => 'rig1';
+  return m;
+}
+function rigInkMat(color, u) {
+  const m = inkMaterial(color);
+  m.uniforms.uRig = u;
+  m.vertexShader = RIG_GLSL + m.vertexShader.replace('void main(){', 'void main(){ vec3 rP = rigP(position); vec3 rN = rigN(normal);')
+    .replace('vec4(position, 1.0)', 'vec4(rP, 1.0)').replace('normalMatrix * normal', 'normalMatrix * rN');
+  m.name = 'inkRig';
+  return m;
+}
+
+function indexed(g) { if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]); return g; }
+const KEEP = new Set(['position', 'normal', 'color', 'aRigA', 'aAxA', 'aRigB', 'aAxB']);
+
+// Collects moving pieces for one part group. A/B: [part, hinge point, axis | null] (null axis = collapse).
+export class RigBuilder {
+  constructor(mats) { this.mats = mats; this.pieces = []; }
+  add(mat, geos, A = null, B = null) { for (const g of [geos].flat()) this.pieces.push({ mat, g, A, B }); return this; }
+  build() {
+    if (!this.pieces.length) return null;
+    const sk = this.mats.skin.color;
+    const list = this.pieces.map(({ mat, g, A, B }) => {
+      indexed(g);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      for (const k of Object.keys(g.attributes)) if (!KEEP.has(k)) g.deleteAttribute(k);
+      const n = g.attributes.position.count, tc = (this.mats[mat] ?? this.mats.skin).color;
+      const col = new Float32Array(n * 3), ra = new Float32Array(n * 4), xa = new Float32Array(n * 3), rb = new Float32Array(n * 4), xb = new Float32Array(n * 3);
+      const cr = [tc.r / Math.max(sk.r, .02), tc.g / Math.max(sk.g, .02), tc.b / Math.max(sk.b, .02)];
+      const fill = (r, x, H) => {
+        for (let i = 0; i < n; i++) {
+          if (!H) { r[i * 4 + 3] = -1; continue; }
+          r[i * 4] = H[1].x; r[i * 4 + 1] = H[1].y; r[i * 4 + 2] = H[1].z; r[i * 4 + 3] = H[0];
+          if (H[2]) { x[i * 3] = H[2].x; x[i * 3 + 1] = H[2].y; x[i * 3 + 2] = H[2].z; }
+        }
+      };
+      for (let i = 0; i < n; i++) col.set(cr, i * 3);
+      fill(ra, xa, A); fill(rb, xb, B);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.setAttribute('aRigA', new THREE.BufferAttribute(ra, 4)); g.setAttribute('aAxA', new THREE.BufferAttribute(xa, 3));
+      g.setAttribute('aRigB', new THREE.BufferAttribute(rb, 4)); g.setAttribute('aAxB', new THREE.BufferAttribute(xb, 3));
+      return g;
+    });
+    const mat = this.mats.rig ??= makeRigMat(this.mats.skin);
+    const mesh = new THREE.Mesh(mergeGeometries(list), mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.rig = true; mesh.name = 'rig';
+    return mesh;
+  }
+}
+
+// battleModel: merge every group's rig into one prototype geometry + a welded copy for the ink hull.
+export function rigProto(geos) {
+  const geo = mergeGeometries(geos);
+  geo.computeBoundingSphere(); geo.boundingSphere.radius += 1;
+  const src = new THREE.BufferGeometry();
+  for (const k of ['position', 'aRigA', 'aAxA', 'aRigB', 'aAxB']) src.setAttribute(k, geo.attributes[k]);
+  src.setIndex(geo.index);
+  const ink = mergeVertices(src, 1e-3); ink.computeVertexNormals(); ink.boundingSphere = geo.boundingSphere;
+  return { geo, ink };
+}
+// Per plane: own materials (so each plane has its own angle uniform), shared geometry and program.
+export function rigInstance(proto, skin, inkColor) {
+  const mat = makeRigMat(skin), u = mat.userData.rigU;
+  const mesh = new THREE.Mesh(proto.geo, mat); mesh.castShadow = mesh.receiveShadow = true; mesh.userData.rig = true;
+  const ink = new THREE.Mesh(proto.ink, rigInkMat(inkColor, u)); ink.userData.ink = true;
+  return { mesh, ink, u: u.value, st: { open: 0, ov: 0, vec: 0, stabL: 0, stabR: 0, rudL: 0, rudR: 0, can: 0, ailL: 0, ailR: 0, brake: 0, bay: 0, sw: 0, sd: [0, 0], sl: new Float32Array(8).fill(-1) } };
+}
+
+// ---------- model-side helpers (called from buildJet) ----------
+// Per-jet animation constants: thrust-vectoring limit (deg) and speedbrake kind.
+const VEC = { wraith: 15, borei: 5, f35: 5, j35: 5, su57: 12 };
+const TOE = new Set(['wraith', 'f35', 'j35', 'j20', 'su57']); // no dorsal brake: rudders toe in as the speedbrake
+
+// Round convergent/divergent nozzle: a ring of overlapping petals hinged at the shroud lip. Built closed
+// (mil power); OPEN rotates every petal outward about its own tangent, VEC swings the ring in pitch.
+export function rigPetals(R, e, len, tn, vecOn) {
+  const n = 14 + tn * 4, r = e.r;
+  const zh = e.z - len * .45, rh = r * .93, Lp = len * .62, rc = r * (tn >= 1 ? .8 : .76);
+  const beta = Math.asin((rh - rc) / Lp), betaOpen = Math.asin((rh - r * 1.02) / Lp);
+  const wh = 2 * Math.PI * rh / n * 1.12, wt = 2 * Math.PI * r * 1.0 / n * 1.1;
+  const H = V3(e.x, e.y, zh);
+  for (let i = 0; i < n; i++) {
+    const th = i / n * Math.PI * 2, inner = i % 2 ? -.016 : 0;
+    const p = box(1, .035, Lp); p.translate(0, 0, -Lp / 2);
+    const pa = p.attributes.position;
+    for (let k = 0; k < pa.count; k++) pa.setX(k, pa.getX(k) * (wh + (wt - wh) * (-pa.getZ(k) / Lp)));
+    p.rotateX(-beta); p.translate(0, rh + inner, 0); p.rotateZ(th); p.translate(e.x, e.y, zh);
+    const rad = V3(-Math.sin(th), Math.cos(th), 0), hinge = V3(e.x, e.y, zh).addScaledVector(rad, rh + inner);
+    const tan = rad.clone().cross(V3(0, 0, 1)).normalize();
+    p.computeVertexNormals();
+    R.add(i % 2 ? 'chrome' : 'metal', p, [RIG.OPEN, hinge, tan], vecOn ? [RIG.VEC, H, V3(1, 0, 0)] : null);
+  }
+  return beta - betaOpen;
+}
+
+// Control surfaces from the JET_CFG planform data.
+export function rigStabs(R, H) {
+  const g = both(taper({ s0: H.s0, s1: H.s1, le0: H.le0, le1: H.le1, c0: H.c0, c1: H.c1, t0: .05, t1: .04, y: H.y, dihedral: H.anh || 0, n: 2 }));
+  const zp = H.le0 - H.c0 * .4, t = Math.tan(H.anh || 0);
+  R.add('skin', g[0], [RIG.STAB_L, V3(H.s0, H.y, zp), V3(1, t, 0).normalize()]);
+  R.add('skin', g[1], [RIG.STAB_R, V3(-H.s0, H.y, zp), V3(1, -t, 0).normalize()]);
+}
+export function rigCanards(R, K, trim) {
+  const zp = K.le0 - K.c0 * .45, t = Math.tan(K.dih || 0);
+  const add = (mat, geo) => { R.add(mat, geo[0], [RIG.CANARD, V3(K.s0, K.y, zp), V3(1, t, 0).normalize()]); R.add(mat, geo[1], [RIG.CANARD, V3(-K.s0, K.y, zp), V3(1, -t, 0).normalize()]); };
+  add('skin', both(taper({ s0: K.s0, s1: K.s1, le0: K.le0, le1: K.le1, c0: K.c0, c1: K.c1, t0: .045, t1: .035, y: K.y, dihedral: K.dih || 0, n: 2 })));
+  if (trim) add('trim', both(taper({ s0: K.s1 - .3, s1: K.s1 + .01, le0: K.le1 + .005, le1: K.le1 + .005, c0: K.c1 + .01, c1: K.c1 + .01, t0: .055, t1: .045, y: K.y, n: 1 })));
+}
+// Trailing-edge flaperon strip (spanwise hinge along its leading edge).
+export function rigFlaperons(R, spec, sweep = null) {
+  const g = both(taper(spec));
+  const a = V3(spec.s0, spec.y, spec.le0), b = V3(spec.s1, spec.y, spec.le1), ax = b.clone().sub(a).normalize();
+  R.add('metal', g[0], [RIG.AIL_L, a, ax], sweep?.[0]);
+  R.add('metal', g[1], [RIG.AIL_R, V3(-a.x, a.y, a.z), V3(ax.x, ax.y, -ax.z)], sweep?.[1]);
+}
+// Variable-sweep outer wing panels: each side pivots about a vertical axis at the glove (the hinge pair
+// returned here is also given to the flaperons as their second rotation, so they sweep with the wing).
+export function rigSweep(W, pivot) {
+  return [[RIG.SWEEP, V3(pivot[0], W.y, pivot[1]), V3(0, 1, 0)], [RIG.SWEEP, V3(-pivot[0], W.y, pivot[1]), V3(0, -1, 0)]];
+}
+// Rudder: a slim overlay on the aft 28% of the fin's lower 60% (keeps clear of the fin markings).
+export function rigRudder(R, tl) {
+  const le = s => tl.le0 + (tl.le1 - tl.le0) * s / tl.s1, cc = s => tl.c0 + (tl.c1 - tl.c0) * s / tl.s1;
+  const sa = tl.s1 * .06, sb = tl.s1 * .58, hl = s => le(s) - cc(s) * .72, rc = s => cc(s) * .28 + .02;
+  const g = taper({ s0: sa, s1: sb, le0: hl(sa), le1: hl(sb), c0: rc(sa), c1: rc(sb), t0: .16, t1: .16, n: 1 });
+  const M = new THREE.Matrix4().makeTranslation(tl.x, tl.y, 0).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2 + tl.cant));
+  g.applyMatrix4(M);
+  const h = V3(sa, 0, hl(sa)).applyMatrix4(M), ax = V3(sb - sa, 0, hl(sb) - hl(sa)).transformDirection(M);
+  R.add('skin', g, [tl.x >= 0 ? RIG.RUD_L : RIG.RUD_R, h, ax]);
+}
+// Speedbrakes (panels hidden inside the skin until they open) and weapon-bay doors.
+export function rigBrakes(R, id, C, top, bot) {
+  if (id === 'lance') { // F-16: split clamshells at the aft end of the strakes
+    for (const sx of [1, -1]) for (const sy of [1, -1]) {
+      const p = box(.3, .025, 1.0); p.translate(0, 0, -.5); const h = V3(sx * .87, -.03 + sy * .045, -4.75); p.translate(h.x, h.y, h.z);
+      R.add('metal', p, [RIG.BRAKE, h, V3(sy, 0, 0)]);
+    }
+    return 55 * D;
+  }
+  const DORSAL = { borei: [3.55, 2.05, .6], f15: [.7, -1.7, .9], typhoon: [1.5, -.2, .8], mig29: [-4.6, -5.6, .55], f14: [-7.0, -8.2, .75], f18: [-3.9, -5.2, .7] };
+  if (DORSAL[id]) { // Su-27, F-15, Typhoon, MiG-29: dorsal panel behind the canopy (MiG: between the fins)
+    const [z0, z1, bw] = DORSAL[id], y0 = top(z0) - .05, y1 = top(z1) - .05, L = z0 - z1;
+    const p = box(bw, .03, L); p.translate(0, 0, -L / 2); p.rotateX(Math.atan2(y1 - y0, L)); p.translate(0, y0, z0);
+    R.add('skin', p, [RIG.BRAKE, V3(0, y0, z0), V3(1, 0, 0)]);
+    return 48 * D;
+  }
+  const SIDE = { thunder: [-4.3, -5.1, -.12], gripen: [-5.3, -6.0, .62] };
+  if (SIDE[id]) { // JF-17, Gripen: side panels on the rear fuselage
+    const [z0, z1, py] = SIDE[id], wAt = z => { const a = C.fus.find((s, i) => C.fus[i + 1] && z <= s.z && z >= C.fus[i + 1].z), b = C.fus[C.fus.indexOf(a) + 1]; return a.w + (b.w - a.w) * (a.z - z) / (a.z - b.z); };
+    for (const sx of [1, -1]) {
+      const x0 = wAt(z0) - .06, x1 = wAt(z1) - .06, L = z0 - z1;
+      const p = box(.025, .42, L); p.translate(0, 0, -L / 2); p.rotateY(sx * Math.atan2(x0 - x1, L)); p.translate(sx * x0, py, z0);
+      R.add('metal', p, [RIG.BRAKE, V3(sx * x0, py, z0), V3(0, -sx, 0)]);
+    }
+    return 45 * D;
+  }
+  return TOE.has(id) ? 22 * D : 0;
+}
+// Weapon-bay doors. Jets with internal bays (C.bayAt: [x, y|null, z, 'main'|'side', nx, ny, depth]) get main
+// doors spanning the main-bay stations and, for 'side' stations, a door on the lower intake side hinged
+// at its upper edge. Doors sit just inside the skin when closed. Older configs: doors over 'bay' pylons.
+export function rigBayDoors(R, C, bot) {
+  const bayAt = C.bayAt ?? C.pylonsAt.filter(p => p[3] === 'bay').map(p => [p[0], p[1], p[2], 'main']);
+  const main = bayAt.filter(p => p[3] === 'main'), side = bayAt.filter(p => p[3] === 'side');
+  if (!main.length && !side.length) return { main: false, side: false };
+  if (main.length) {
+    const zs = main.map(p => p[2]), ext = C.bayAt ? 2.0 : 1.1, zf = Math.max(...zs) + ext, za = Math.min(...zs) - ext, L = zf - za, zc = (zf + za) / 2;
+    const hy = bot(zc) + .14, xi = .04, xo = C.bayAt ? Math.max(...main.map(p => Math.abs(p[0]))) + .26 : .74, w = xo - xi;
+    for (const sx of [1, -1]) {
+      const p = box(w, .025, L); p.translate(sx * (xi + w / 2), hy, zc);
+      R.add('skin', p, [RIG.BAY, V3(sx * xo, hy, zc), V3(0, 0, sx)]);
+    }
+  }
+  for (const q of side) for (const sx of [1, -1]) {
+    const { S, n, u } = sideFrame(q, sx), w = .5, Ls = 3.1;
+    const P0 = S.clone().addScaledVector(n, q[6] - .05);
+    const p = box(w, .025, Ls); p.rotateZ(Math.atan2(u.y, u.x)); p.translate(P0.x, P0.y, P0.z);
+    R.add('skin', p, [RIG.SDOOR + (sx > 0 ? 0 : 1), P0.clone().addScaledVector(u, w / 2), V3(0, 0, Math.sign(n.x))]);
+  }
+  return { main: main.length > 0, side: side.length > 0 };
+}
+// side-bay station frame: stowed missile centre S, outward skin normal n, up-the-wall tangent u
+function sideFrame(q, sx) {
+  const S = V3(sx * Math.abs(q[0]), q[1], q[2]), n = V3(sx * Math.abs(q[4]), q[5], 0).normalize();
+  const t = V3(-n.y, n.x, 0); return { S, n, u: t.y >= 0 ? t : t.negate() };
+}
+// A missile stored in a bay: hidden (collapsed) except during its own launch, then moved out along n by
+// dist (main bay: ejector stroke straight down; side bay: trapeze rail, which is drawn too). The travel is a
+// tiny rotation about a hinge 30 m away, i.e. a near-pure translation. Returns the release point.
+export function rigBayMissile(R, i, q, sx, len, r, bot) {
+  const kind = q[3], side = kind === 'side';
+  let S, n;
+  if (side) ({ S, n } = sideFrame(q, sx));
+  else { S = V3(sx * Math.abs(q[0]), q[1] ?? bot(q[2]) + r * .2, q[2]); n = V3(0, -1, 0); }
+  const dist = side ? q[6] + .2 : .38, Lh = 30, a = 2 * Math.asin(dist / (2 * Lh));
+  const H = S.clone().addScaledVector(V3(-n.y, n.x, 0), Lh), ax = V3(0, 0, 1);
+  // tangent t = z x (-n): rotating S about H by +a moves it along +n
+  const rel = S.clone().sub(H), c = Math.cos(a), s = Math.sin(a);
+  const out = V3(rel.x * c - rel.y * s, rel.x * s + rel.y * c, rel.z).add(H);
+  const hide = i < 8 ? [RIG.MSL + i, S, null] : null, mv = i < 8 ? [RIG.EJ + i, H, ax] : null;
+  const m = missileGeo(len, r).map(g => g.translate(S.x, S.y, S.z));
+  R.add('chrome', m[0], hide, mv); R.add('metal', m.slice(1), hide, mv);
+  R.add('accent', cyl(r * 1.01, r * 1.01, .12, 10).translate(S.x, S.y, S.z + len * .2), hide, mv);
+  if (side) { // LAU-141-style trapeze: launch rail on the missile's back plus two struts reaching into the bay
+    const ang = Math.atan2(-n.x, n.y), rc = S.clone().addScaledVector(n, -(r + .035));
+    R.add('metal', box(.06, .06, len * .55).rotateZ(ang).translate(rc.x, rc.y, rc.z + len * .05), mv);
+    const sl = dist + .1, ac = rc.clone().addScaledVector(n, -(.03 + sl / 2));
+    for (const dz of [-.45, .55]) R.add('metal', box(.05, sl, .08).rotateZ(ang).translate(ac.x, ac.y, ac.z + dz), mv);
+  }
+  return { pos: out, t: kind, a };
+}
+export function rigConsts(id) { return { vec: (VEC[id] ?? 0) * D, toe: TOE.has(id) }; }
+
+// ---------- runtime ----------
+const clamp = THREE.MathUtils.clamp;
+const approach = (x, t, r) => x + clamp(t - x, -r, r);
+const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const SD_OPEN = 105 * D, BAY_OPEN = 100 * D;
+const T_END = Math.max(BAY_T.ejSpawn + BAY_T.close, BAY_T.sideSpawn + BAY_T.railHold + BAY_T.railIn) + BAY_T.closeT + .15;
+// Bay station at time tl since the trigger -> [missile shown, travel 0..1]
+function bayPhase(kind, tl) {
+  const T = BAY_T;
+  if (tl < 0) return [false, 0];
+  if (kind === 'side') {
+    const out = tl < T.sideOpen ? 0 : tl < T.sideSpawn + T.railHold ? smooth((tl - T.sideOpen) / T.trap) : 1 - smooth((tl - T.sideSpawn - T.railHold) / T.railIn);
+    return [tl < T.sideSpawn, out];
+  }
+  return [tl >= T.show && tl < T.ejSpawn, smooth((tl - (T.ejSpawn - T.stroke)) / T.stroke)];
+}
+// Drive one plane's rig from its plain state. full=false only keeps the rails (missiles) in sync.
+export function animateRig(p, dt, full) {
+  const r = p.mesh.userData.rig, A = p.info.anim;
+  if (!r || !A) return;
+  const u = r.u, s = r.st, c = p.ctl;
+  const set = (k, v) => u[k >> 2].setComponent(k & 3, v);
+  const nP = Math.min(8, p.info.pylons.length), slots = A.slots;
+  // rails: jets fire SRMs from slots 0-1 and MRMs from 2+ (battle.js fireOrdnance), props in order
+  const jet = p.mr != null && p.ac?.era === 'jet', sr = p.ord - (p.mr || 0);
+  let mainOpen = false; const sideOpen = [false, false];
+  for (let i = 0; i < nP; i++) {
+    const b = slots?.[i];
+    if (!b) { set(RIG.MSL + i, (jet ? (i < 2 ? i < sr : i - 2 < p.mr) : i < p.ord) ? 0 : 1); continue; }
+    // internal bay: the missile is only drawn during its own launch sequence (logic: p.ev 'bay' event)
+    let tl = s.sl[i];
+    if (tl >= 0 && dt > 0) { tl += dt; s.sl[i] = tl = tl > T_END ? -1 : tl; }
+    const [show, out] = bayPhase(b.t, tl);
+    set(RIG.MSL + i, show ? 0 : 1); set(RIG.EJ + i, out * b.a);
+    if (tl >= 0) {
+      if (b.t === 'side') sideOpen[b.sx > 0 ? 0 : 1] ||= tl < BAY_T.sideSpawn + BAY_T.railHold + BAY_T.railIn;
+      else mainOpen ||= tl < BAY_T.ejSpawn + BAY_T.close;
+    }
+  }
+  if (A.bay && dt > 0) { // doors: open to the sequence's timing, close after the missile is clear
+    s.bay = approach(s.bay, mainOpen ? BAY_OPEN : 0, (mainOpen ? BAY_OPEN / BAY_T.open : BAY_OPEN / BAY_T.closeT) * dt); set(RIG.BAY, s.bay);
+  }
+  if (A.side && dt > 0) for (const k of [0, 1]) {
+    s.sd[k] = approach(s.sd[k], sideOpen[k] ? SD_OPEN : 0, (sideOpen[k] ? SD_OPEN / BAY_T.sideOpen : SD_OPEN / BAY_T.closeT) * dt); set(RIG.SDOOR + k, s.sd[k]);
+  }
+  if (!full || dt <= 0) return;
+  // variable nozzle: a slightly under-damped spring opens it in ~0.5 s; it closes more slowly
+  const want = p.alive && p.boosting ? 1 : 0;
+  if (want > 0) { const w = 10, z = .5; s.ov += (w * w * (want - s.open) - 2 * z * w * s.ov) * dt; s.open += s.ov * dt; }
+  else { s.ov = 0; s.open += (0 - s.open) * Math.min(1, dt * 2.4); }
+  set(RIG.OPEN, s.open * A.open);
+  const rate = 3.2 * dt; // surface actuator rate, rad/s
+  const P = clamp(c.p, -1, 1), Rl = clamp(c.r, -1, 1), Y = clamp(c.y, -1, 1), brk = c.brake ? 1 : 0;
+  s.vec = approach(s.vec, P * A.vec * (p.boosting ? 1 : .6), rate * .6); set(RIG.VEC, s.vec);
+  s.stabL = approach(s.stabL, clamp(P * 16 - Rl * 8, -25, 25) * D, rate); set(RIG.STAB_L, s.stabL);
+  s.stabR = approach(s.stabR, clamp(P * 16 + Rl * 8, -25, 25) * D, rate); set(RIG.STAB_R, s.stabR);
+  s.can = approach(s.can, -P * 14 * D, rate); set(RIG.CANARD, s.can);
+  const el = A.delta ? P * 12 : 0;
+  s.ailL = approach(s.ailL, (el - Rl * 15) * D, rate); set(RIG.AIL_L, s.ailL);
+  s.ailR = approach(s.ailR, (el + Rl * 15) * D, rate); set(RIG.AIL_R, s.ailR);
+  const toe = A.toe ? brk * A.brake : 0;
+  s.rudL = approach(s.rudL, Y * 12 * D + toe, rate); set(RIG.RUD_L, s.rudL);
+  s.rudR = approach(s.rudR, Y * 12 * D - toe, rate); set(RIG.RUD_R, s.rudR);
+  if (!A.toe) { s.brake = approach(s.brake, brk * A.brake, dt * 2.2); set(RIG.BRAKE, s.brake); }
+  if (A.sweep) { // wings follow speed like the real auto schedule: fully spread when slow (about 450 km/h and
+    // below on most jets), sweeping smoothly back to full sweep at about 800 km/h; ~15 deg/s of travel
+    const f = p.alive ? clamp((p.speed / (p.stats?.speed ?? 300) - .36) / .28, 0, 1) : s.sw / A.sweep;
+    s.sw = approach(s.sw, f * A.sweep, dt * 15 * D); set(RIG.SWEEP, s.sw);
+  }
+  // the plume follows a vectoring nozzle (all engines share the hinge plane)
+  if (A.vec && p.flame && A.pivot) {
+    const F = p.flame, a = s.vec, py = A.pivot.y, pz = A.pivot.z, cs = Math.cos(a), sn = Math.sin(a);
+    F.rotation.x = a; F.position.set(0, py - (py * cs - pz * sn), pz - (py * sn + pz * cs));
+  }
+}
+// Game event 'bay': an internal-bay launch sequence started on this slot (release follows per BAY_T).
+export function rigBayStart(p, e) { const r = p.mesh.userData.rig; if (r && p.info.anim?.slots?.[e.slot]) r.st.sl[e.slot] = 0; }
+// Hangar preview: open/close the nozzle of a model built by buildAircraft/buildPart.
+export function rigSetOpen(group, f, info) {
+  let m = group.userData.rigMat;
+  if (m === undefined) { m = null; group.traverse(o => { if (o.userData.rig) m = o.material; }); group.userData.rigMat = m; }
+  if (m && info?.anim) m.userData.rigU.value[0].x = f * info.anim.open;
+}
+// Hangar preview of variable-sweep wings: f 0 = spread, 1 = fully swept.
+export function rigSetSweep(group, f, info) {
+  if (!info?.anim?.sweep) return;
+  let m = group.userData.rigMat;
+  if (m === undefined) { m = null; group.traverse(o => { if (o.userData.rig) m = o.material; }); group.userData.rigMat = m; }
+  if (m) m.userData.rigU.value[RIG.SWEEP >> 2].setComponent(RIG.SWEEP & 3, f * info.anim.sweep);
+}
+// Hangar preview of the missile stack on a bay jet: f 0..1 opens the doors, shows the stored missiles and
+// runs the side-bay trapezes out. With f = 0 the stores stay hidden (they are inside the closed bays).
+export function rigSetBay(group, f, info) {
+  const A = info?.anim; if (!A?.slots) return;
+  let m = group.userData.rigMat;
+  if (m === undefined) { m = null; group.traverse(o => { if (o.userData.rig) m = o.material; }); group.userData.rigMat = m; }
+  if (!m) return;
+  const u = m.userData.rigU.value, set = (k, v) => u[k >> 2].setComponent(k & 3, v);
+  const fd = smooth(f / .5), fo = smooth((f - .5) / .5);
+  set(RIG.BAY, fd * BAY_OPEN); set(RIG.SDOOR, fd * SD_OPEN); set(RIG.SDOOR + 1, fd * SD_OPEN);
+  for (let i = 0; i < 8; i++) { const b = A.slots[i]; set(RIG.MSL + i, fd > .6 ? 0 : 1); set(RIG.EJ + i, b?.t === 'side' ? fo * b.a : 0); } // (all slots of a bay jet are internal)
+}

@@ -1,0 +1,185 @@
+// Painted markings: one shared 1024x512 white-ink atlas, tinted per decal by
+// vertex colour, projected onto the airframe surfaces with DecalGeometry.
+// All emblems are original designs (no national insignia or real unit marks).
+import * as THREE from 'three';
+import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
+
+const AW = 1024, AH = 512;
+const GLYPHS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/.';
+const cells = {};
+let _atlas;
+
+function drawAtlas() {
+  const c = document.createElement('canvas'); c.width = AW; c.height = AH;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, AW, AH);
+  g.fillStyle = '#fff'; g.strokeStyle = '#fff';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const cell = (name, x, y, w, h) => { cells[name] = { u0: x / AW, v0: 1 - (y + h) / AH, u1: (x + w) / AW, v1: 1 - y / AH, aspect: w / h }; };
+  // Row 0-1: stencil glyphs, 32 x 64 px each (with a 2px gutter for mip bleed)
+  g.font = 'bold 56px "Arial Narrow", "Roboto Condensed", Arial, sans-serif';
+  [...GLYPHS].forEach((ch, i) => {
+    const x = (i % 32) * 32, y = Math.floor(i / 32) * 64;
+    g.save(); g.translate(x + 16, y + 34); g.scale('MW'.includes(ch) ? .56 : .78, 1); g.fillText(ch, 0, 0); g.restore();
+    // stencil bridges: thin horizontal cut through the middle of round letters
+    if ('0689ABDOPQR'.includes(ch)) { g.save(); g.globalCompositeOperation = 'destination-out'; g.fillRect(x + 6, y + 32, 20, 2.5); g.restore(); }
+    cell('g' + ch, x + 2, y + 4, 28, 58);
+  });
+  // Row 2: stencil words, 256 x 64
+  const word = (name, txt, i, arrow = 0) => {
+    const x = i * 256, y = 128;
+    g.save(); g.font = 'bold 40px "Arial Narrow", Arial, sans-serif';
+    g.translate(x + 128 + arrow * 18, y + 34); g.scale(.82, 1); g.fillText(txt, 0, 0); g.restore();
+    if (arrow) { // arrow pointing to the release handle
+      const ax = arrow > 0 ? x + 18 : x + 238, d = arrow > 0 ? 1 : -1;
+      g.beginPath(); g.moveTo(ax, y + 32); g.lineTo(ax + d * 22, y + 18); g.lineTo(ax + d * 22, y + 26); g.lineTo(ax + d * 38, y + 26);
+      g.lineTo(ax + d * 38, y + 38); g.lineTo(ax + d * 22, y + 38); g.lineTo(ax + d * 22, y + 46); g.closePath(); g.fill();
+    }
+    g.lineWidth = 3; g.strokeRect(x + 6, y + 8, 244, 50);
+    cell(name, x + 3, y + 4, 250, 58);
+  };
+  word('RESCUE', 'RESCUE', 0, 1);
+  word('NOSTEP', 'NO STEP', 1);
+  word('DANGER', 'DANGER', 2);
+  word('NOPUSH', 'NO PUSH', 3);
+  // Row 3: 128 x 128 symbols
+  const sym = (name, i, fn) => { const x = i * 128, y = 192; g.save(); g.translate(x, y); fn(); g.restore(); cell(name, x + 2, y + 2, 124, 124); };
+  // winged chevron emblem (original): ring, chevron, swept wings
+  sym('emblem', 0, () => {
+    g.lineWidth = 9; g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(64, 26); g.lineTo(96, 84); g.lineTo(64, 68); g.lineTo(32, 84); g.closePath(); g.fill();
+    for (const d of [1, -1]) { g.beginPath(); g.moveTo(64 + d * 14, 70); g.lineTo(64 + d * 62, 58); g.lineTo(64 + d * 58, 70); g.lineTo(64 + d * 20, 80); g.closePath(); g.fill(); }
+    g.beginPath(); g.arc(64, 96, 6, 0, Math.PI * 2); g.fill();
+  });
+  // ejection seat warning triangle
+  sym('eject', 1, () => {
+    g.lineWidth = 10; g.lineJoin = 'round'; g.beginPath(); g.moveTo(64, 12); g.lineTo(118, 110); g.lineTo(10, 110); g.closePath(); g.stroke();
+    g.fillRect(56, 50, 16, 40); g.fillRect(46, 84, 36, 10); g.beginPath(); g.arc(64, 42, 8, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.moveTo(64, 20); g.lineTo(78, 36); g.lineTo(50, 36); g.closePath(); g.fill();
+  });
+  // intake danger chevron
+  sym('chevron', 2, () => {
+    g.beginPath(); g.moveTo(8, 20); g.lineTo(64, 76); g.lineTo(120, 20); g.lineTo(120, 52); g.lineTo(64, 108); g.lineTo(8, 52); g.closePath(); g.fill();
+  });
+  // squadron stripes: three diagonal bars
+  sym('stripes', 3, () => {
+    for (let k = 0; k < 3; k++) { g.beginPath(); const o = k * 40; g.moveTo(o, 128); g.lineTo(o + 24, 128); g.lineTo(o + 64, 0); g.lineTo(o + 40, 0); g.closePath(); g.fill(); }
+  });
+  // checker band
+  sym('checker', 4, () => { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2 === 0) g.fillRect(i * 32, j * 32, 32, 32); });
+  // lightning bolt flash
+  sym('bolt', 5, () => {
+    g.beginPath(); g.moveTo(4, 70); g.lineTo(70, 44); g.lineTo(60, 62); g.lineTo(124, 40); g.lineTo(58, 90); g.lineTo(66, 70); g.closePath(); g.fill();
+  });
+  // low-vis emblem: outline only
+  sym('emblemLo', 6, () => {
+    g.lineWidth = 5; g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(64, 26); g.lineTo(96, 84); g.lineTo(64, 68); g.lineTo(32, 84); g.closePath(); g.stroke();
+    for (const d of [1, -1]) { g.beginPath(); g.moveTo(64 + d * 14, 70); g.lineTo(64 + d * 62, 58); g.lineTo(64 + d * 58, 70); g.lineTo(64 + d * 20, 80); g.closePath(); g.stroke(); }
+  });
+  // walkway corner / refuel marker: open square with a dot
+  sym('mark', 7, () => { g.lineWidth = 10; g.strokeRect(14, 14, 100, 100); g.beginPath(); g.arc(64, 64, 18, 0, Math.PI * 2); g.fill(); });
+  // Row 4: long fin band with chevrons, 512 x 64; and a plain bar 256 x 32
+  { const x = 0, y = 320; g.fillRect(x + 4, y + 8, 504, 10); g.fillRect(x + 4, y + 46, 504, 10);
+    for (let k = 0; k < 9; k++) { const o = x + 14 + k * 56; g.beginPath(); g.moveTo(o, y + 22); g.lineTo(o + 22, y + 22); g.lineTo(o + 36, y + 32); g.lineTo(o + 22, y + 42); g.lineTo(o, y + 42); g.lineTo(o + 14, y + 32); g.closePath(); g.fill(); }
+    cell('band', x + 2, y + 4, 508, 56); }
+  { const x = 512, y = 330; g.fillRect(x, y, 256, 24); cell('bar', x + 4, y + 4, 248, 16); }
+  _atlas = new THREE.CanvasTexture(c);
+  _atlas.colorSpace = THREE.SRGBColorSpace;
+  _atlas.anisotropy = 4;
+  return _atlas;
+}
+
+export function decalAtlas() { return _atlas ?? drawAtlas(); }
+
+export function decalMaterial() {
+  const m = new THREE.MeshStandardMaterial({
+    map: decalAtlas(), vertexColors: true, alphaTest: 0.45, metalness: 0.25, roughness: 0.6,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+  });
+  return m;
+}
+
+// ---------- projection ----------
+const _rc = new THREE.Raycaster();
+const _dummyMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+const _m4 = new THREE.Matrix4(), _e = new THREE.Euler();
+const v3 = () => new THREE.Vector3();
+
+function hitSurface(mesh, origin, dir) {
+  _rc.set(origin, dir); _rc.far = 50;
+  const h = _rc.intersectObject(mesh, false)[0];
+  if (!h) return null;
+  const n = h.face.normal.clone();
+  if (n.dot(dir) > 0) n.negate();
+  return { p: h.point, n };
+}
+
+// Drop triangles that face away from the projector (the far side of thin fins/wings).
+function keepFacing(g, n) {
+  const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
+  if (!P || !P.count) return null;
+  const p = [], q = [], u = [];
+  for (let t = 0; t < P.count; t += 3) {
+    let d = 0;
+    for (let k = 0; k < 3; k++) d += N.getX(t + k) * n.x + N.getY(t + k) * n.y + N.getZ(t + k) * n.z;
+    if (d / 3 < 0.25) continue;
+    for (let k = 0; k < 3; k++) { const i = t + k; p.push(P.getX(i), P.getY(i), P.getZ(i)); q.push(N.getX(i), N.getY(i), N.getZ(i)); u.push(U.getX(i), U.getY(i)); }
+  }
+  g.dispose();
+  if (!p.length) return null;
+  const o = new THREE.BufferGeometry();
+  o.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  o.setAttribute('normal', new THREE.Float32BufferAttribute(q, 3));
+  o.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+  return o;
+}
+
+// Projects atlas cell `name` onto `target` (geometry or mesh) where a ray from
+// `origin` along `dir` meets it. `up` sets the image's up direction on the surface.
+export class Stamper {
+  constructor(B) { this.B = B; this.targets = new Map(); }
+  mesh(geo) {
+    let m = this.targets.get(geo);
+    if (!m) { if (!geo.boundingSphere) geo.computeBoundingSphere(); m = new THREE.Mesh(geo, _dummyMat); this.targets.set(geo, m); }
+    return m;
+  }
+  stamp(geo, name, origin, dir, up, h, color, { w, depth = 0.35, rot = 0 } = {}) {
+    const c = cells[name] ?? (decalAtlas(), cells[name]);
+    if (!c) return null;
+    const mesh = this.mesh(geo);
+    const hit = hitSurface(mesh, origin, dir.clone().normalize());
+    if (!hit) return null;
+    const n = hit.n, u = up.clone().addScaledVector(n, -n.dot(up)).normalize();
+    if (rot) u.applyAxisAngle(n, rot);
+    const r = v3().crossVectors(u, n).normalize();
+    _m4.makeBasis(r, u, n); _e.setFromRotationMatrix(_m4);
+    const ww = w ?? h * c.aspect;
+    const g = keepFacing(new DecalGeometry(mesh, hit.p, _e, v3().set(ww, h, depth)), n);
+    if (!g) return null;
+    const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      pos.setXYZ(i, pos.getX(i) + nor.getX(i) * .012, pos.getY(i) + nor.getY(i) * .012, pos.getZ(i) + nor.getZ(i) * .012);
+      uv.setXY(i, c.u0 + uv.getX(i) * (c.u1 - c.u0), c.v0 + uv.getY(i) * (c.v1 - c.v0));
+      col[i * 3] = color.r; col[i * 3 + 1] = color.g; col[i * 3 + 2] = color.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.B.add('decal', g);
+    return { p: hit.p, n, r, u };
+  }
+  // Text string, one glyph per projection so it wraps around curved skin.
+  text(geo, str, origin, dir, up, h, color, { spacing = .58, align = 0 } = {}) {
+    dir = dir.clone().normalize();
+    const n = dir.clone().negate();
+    const u = up.clone().addScaledVector(n, -n.dot(up)).normalize();
+    const r = v3().crossVectors(u, n).normalize();
+    const adv = h * spacing, len = str.length;
+    const start = -(len - 1) / 2 * adv + align * (len - 1) / 2 * adv;
+    [...str].forEach((ch, i) => {
+      if (ch === ' ') return;
+      const o = origin.clone().addScaledVector(r, start + i * adv);
+      this.stamp(geo, 'g' + ch, o, dir, up, h, color, { w: h * .5 });
+    });
+  }
+}

@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>Aetherwing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Saira+Condensed:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: brash, bright anime air-combat hangar; confident callouts, short labels.
+IDEA: a squadron ready room console: glass instrument panels docked around a live 3D hangar.
+PICTURE: the aircraft itself on a lit turntable, parts flying on and off.
+COLOUR and TYPE: deep hangar navy, electric cyan accent, warning amber; Saira Condensed for titles, Chakra Petch for UI.
+LAYOUT: top status bar, left part slots, right upgrade panel, launch button bottom centre; panels stack on narrow screens.
+*/
+:root{color-scheme:dark;--bg:#070b12;--ink:#e8f3ff;--mute:#8fa6bf;--glass:rgba(10,20,34,.72);--line:rgba(120,200,255,.22);--cy:#4fd2ff;--am:#ffc23d;--rd:#ff4d5e;--gr:#7dffb0}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 "Chakra Petch",system-ui,sans-serif;overflow:hidden;user-select:none}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hudc{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:none}
+.screen{position:fixed;inset:0;display:none;pointer-events:none}
+.screen.on{display:block}
+.screen .pe,.screen.pe{pointer-events:auto}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+.panel{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+.title{font-family:"Saira Condensed",sans-serif;font-weight:800;letter-spacing:.02em;line-height:1.05}
+/* top bar */
+#top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:20px;padding:14px 22px;background:linear-gradient(180deg,rgba(4,8,14,.9),rgba(4,8,14,0))}
+#logo{font-size:34px;font-style:italic;background:linear-gradient(90deg,#fff,#9fe6ff 60%,#4fd2ff);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 12px rgba(79,210,255,.45))}
+#top .grow{flex:1}
+.chip{display:flex;align-items:center;gap:10px;padding:8px 14px}
+.chip b{font-size:18px}
+.xpbar{width:150px;height:6px;background:rgba(255,255,255,.12)}
+.xpbar i{display:block;height:100%;background:linear-gradient(90deg,var(--cy),#b5f0ff)}
+.cred b{color:var(--am)}
+.iconbtn{width:44px;height:44px;display:grid;place-items:center;font-size:18px}
+/* left: slot list */
+#left{position:absolute;left:22px;top:92px;width:300px;max-height:calc(100% - 210px);overflow:auto;padding:14px}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;padding:10px 0;font-weight:700;background:rgba(255,255,255,.05);border-bottom:2px solid transparent}
+.tabs button.on{border-color:var(--cy);background:rgba(79,210,255,.12);color:#fff}
+.slot{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;text-align:left;padding:10px 12px;margin-bottom:6px;background:rgba(255,255,255,.04);border-left:3px solid transparent;min-height:44px}
+.slot:hover{background:rgba(79,210,255,.08)}
+.slot.on{border-color:var(--cy);background:rgba(79,210,255,.14)}
+.slot .n{font-weight:700}
+.slot .t{color:var(--cy);font-weight:700}
+.slot .d{grid-column:1/3;color:var(--mute);font-size:12.5px}
+.pips{display:flex;gap:3px;margin-top:4px;grid-column:1/3}
+.pips i{width:26px;height:4px;background:rgba(255,255,255,.12)}
+.pips i.f{background:var(--cy)}
+.fleet{display:grid;gap:8px}
+.ac{width:100%;text-align:left;padding:10px 12px;background:rgba(255,255,255,.04);border-left:3px solid transparent}
+.ac.on{border-color:var(--am);background:rgba(255,194,61,.1)}
+.ac .row{display:flex;justify-content:space-between;gap:8px}
+.ac .era{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.08em}
+.ac .p{color:var(--am);font-weight:700;white-space:nowrap}
+.ac .own{color:var(--gr);font-weight:700}
+.sec-h{font-size:12px;color:var(--mute);margin:12px 0 6px}
+/* right: details */
+#right{position:absolute;right:22px;top:92px;width:330px;max-height:calc(100% - 210px);overflow:auto;padding:16px}
+#right h2{margin:0 0 2px;font-size:30px}
+#right .sub{color:var(--mute);font-size:13px;margin-bottom:12px}
+.stat{display:grid;grid-template-columns:92px 1fr 46px;align-items:center;gap:8px;font-size:13px;margin:5px 0}
+.stat .bar{height:6px;background:rgba(255,255,255,.1);position:relative}
+.stat .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--cy)}
+.stat .bar u{position:absolute;top:0;bottom:0;background:var(--gr);opacity:.85}
+.stat span{text-align:right;font-variant-numeric:tabular-nums}
+.tiers{display:grid;gap:8px;margin-top:12px}
+.tier{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:12px;background:rgba(255,255,255,.04);border:1px solid transparent;text-align:left;min-height:52px}
+.tier.eq{border-color:var(--cy)}
+.tier.pv{background:rgba(79,210,255,.1)}
+.tier .mk{font-family:"Saira Condensed";font-size:22px;font-weight:800;color:var(--cy);min-width:52px;white-space:nowrap}
+.tier .ds{font-size:12.5px;color:var(--mute)}
+.tier .pr{font-weight:700;color:var(--am);white-space:nowrap}
+.tier .ok{font-weight:700;color:var(--gr)}
+.cta{display:block;width:100%;margin-top:12px;padding:12px;font-weight:700;background:linear-gradient(90deg,#0f7fb0,#19b6e8);color:#fff;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%);min-height:44px}
+.cta.alt{background:rgba(255,255,255,.08)}
+.cta.gold{background:linear-gradient(90deg,#b07a0f,#e8a919);color:#1a1200}
+.cta:disabled{opacity:.45;cursor:not-allowed}
+.note{font-size:12px;color:var(--mute);margin-top:10px}
+.spec{font-size:12.5px;color:#cfe3f5;border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.spec div{display:flex;justify-content:space-between;gap:8px}
+.spec div span:first-child{color:var(--mute)}
+/* bottom */
+#bottom{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px}
+#acname{font-size:44px;font-style:italic;text-shadow:0 0 24px rgba(79,210,255,.35)}
+#launch{font-family:"Saira Condensed";font-size:30px;font-weight:800;font-style:italic;letter-spacing:.04em;padding:14px 64px;color:#08111c;background:linear-gradient(90deg,#ffd34d,#ffb000);clip-path:polygon(18px 0,100% 0,calc(100% - 18px) 100%,0 100%);box-shadow:0 0 30px rgba(255,190,40,.4);min-height:56px}
+#launch:hover{filter:brightness(1.1)}
+#hint{font-size:12.5px;color:var(--mute);text-align:center}
+/* lobby */
+#lobby{background:radial-gradient(ellipse at center,rgba(6,16,30,.82),rgba(3,6,12,.96))}
+#lobby .wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px}
+#lobby h1{margin:0;font-size:46px;font-style:italic}
+#lobby .teams{display:grid;grid-template-columns:1fr 1fr;gap:18px;width:min(1100px,100%)}
+.team{padding:14px}
+.team h3{margin:0 0 8px;font-size:22px}
+.team.b h3{color:#7cc6ff}.team.r h3{color:#ff7c8a}
+.squads{display:grid;gap:6px}
+.sq{display:grid;grid-template-columns:120px repeat(4,1fr);gap:4px;align-items:center;font-size:12px}
+.sq .lab{color:var(--mute);font-size:11.5px;line-height:1.2}
+.sq .lab b{color:#fff;font-size:12.5px;display:block}
+.seat{padding:5px 6px;background:rgba(255,255,255,.05);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.25;transition:opacity .2s,background .2s}
+.seat.in{opacity:1}
+.team.b .seat.in{background:rgba(47,139,255,.22)}.team.r .seat.in{background:rgba(255,59,59,.2)}
+.seat.me{background:rgba(255,194,61,.35)!important;color:#fff;font-weight:700}
+#lobbyStatus{font-size:16px;color:#cfe8ff}
+/* results */
+#results .wrap{position:absolute;inset:0;display:grid;place-items:center;background:rgba(3,6,12,.75)}
+#results .card{width:min(560px,calc(92*var(--vw,1vw)));padding:24px 28px}
+#results h1{margin:0;font-size:52px;font-style:italic}
+.rrow{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:16px;opacity:0;transform:translateX(-12px);transition:.35s}
+.rrow.in{opacity:1;transform:none}
+.rrow b{font-variant-numeric:tabular-nums}
+.rrow.tot{font-size:20px;color:var(--cy)}
+.rrow.money{font-size:20px;color:var(--am);border:0}
+.formula{font-size:13px;color:var(--mute);text-align:right}
+/* battle help */
+#help{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);padding:12px 18px;font-size:13px;text-align:center;max-width:min(860px,calc(94*var(--vw,1vw)))}
+#help kbd{display:inline-block;padding:1px 6px;margin:0 2px;border:1px solid var(--line);background:rgba(255,255,255,.06);font:600 12px "Chakra Petch"}
+#help .cap{font-size:15px;font-weight:700;color:var(--am);margin-bottom:4px}
+#help .row{margin-top:8px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+#help button{padding:8px 16px;background:rgba(255,255,255,.08);min-height:40px}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:10;font-size:18px;color:var(--mute)}
+.toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);padding:10px 18px;font-weight:700;z-index:5;transition:opacity .3s}
+/* @media(max-width:900px) → class w900 (set from the logical, possibly rotated, viewport) */
+  html.w900 #left{top:auto;bottom:150px;left:10px;right:10px;width:auto;max-height:calc(28*var(--vh,1vh))}
+  html.w900 #right{top:76px;right:10px;left:10px;width:auto;max-height:calc(30*var(--vh,1vh))}
+  html.w900 #acname{font-size:30px}
+  html.w900 #launch{font-size:24px;padding:10px 40px}
+  html.w900 #top{padding:10px 12px;gap:10px}
+  html.w900 #logo{font-size:24px}
+  html.w900 .xpbar{width:80px}
+  html.w900 #lobby .teams{grid-template-columns:1fr}
+  html.w900 .sq{grid-template-columns:90px repeat(4,1fr)}
+/* touch flight controls */
+#touch{position:absolute;inset:0;pointer-events:none}
+.tz{position:absolute;left:0;bottom:0;width:46%;height:64%;pointer-events:auto;touch-action:none}
+.tlook{position:absolute;right:0;top:0;width:54%;height:100%;pointer-events:auto;touch-action:none}
+.tlook .tlab{left:auto;bottom:auto;right:calc(20px + env(safe-area-inset-right));top:calc(46% - 20px);color:rgba(255,255,255,.35)}
+.tbase{position:absolute;width:128px;height:128px;margin:-64px 0 0 -64px;border-radius:50%;border:2px solid rgba(160,220,255,.35);background:rgba(10,30,50,.25);left:calc(96px + env(safe-area-inset-left));top:calc(100% - 104px - env(safe-area-inset-bottom));opacity:.5;pointer-events:none}
+.tbase.on{opacity:1}
+.tknob{position:absolute;left:50%;top:50%;width:56px;height:56px;border-radius:50%;background:rgba(120,210,255,.55);box-shadow:0 0 18px rgba(79,210,255,.5);transform:translate(-50%,-50%)}
+.tlab{position:absolute;left:calc(20px + env(safe-area-inset-left));bottom:calc(8px + env(safe-area-inset-bottom));font-size:11px;color:rgba(255,255,255,.55)}
+.tbtns{position:absolute;right:calc(10px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));width:230px;height:230px;pointer-events:none}
+.tb{pointer-events:auto;position:absolute;border-radius:50%;background:rgba(10,25,40,.55);border:2px solid rgba(160,220,255,.45);color:#e8f3ff;font:700 13px "Chakra Petch",sans-serif;width:62px;height:62px;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.tb.dn{background:rgba(79,210,255,.5);transform:scale(.94)}
+.tb.fire{right:0;bottom:0;width:96px;height:96px;border-color:#ffc23d;color:#ffd34d;font-size:16px}
+.tb.msl{right:104px;bottom:6px}
+.tb.boost{right:14px;bottom:104px;border-color:#ff9a3d;color:#ffb36b;font-size:11px}
+.tb.cm{right:94px;bottom:84px;width:52px;height:52px;font-size:12px}
+.tb.brake{right:172px;bottom:6px;width:52px;height:52px;font-size:10px}
+.tb.yl{right:160px;bottom:96px;width:44px;height:44px}.tb.yr{right:110px;bottom:146px;width:44px;height:44px}
+.ttop{position:absolute;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%);display:flex;gap:8px;pointer-events:none}
+.tb.sm{position:static;width:46px;height:40px;border-radius:10px;font-size:12px}
+#help .touchhelp{display:none}
+#menuBtn{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;padding:8px 14px;background:rgba(10,18,30,.78);border:1px solid var(--line);color:#e8f2ff;font:600 13px "Chakra Petch",system-ui;cursor:pointer;z-index:5}
+#menuBtn:hover{border-color:#5cd0ff}
+#help.touchmode .keyhelp{display:none}#help.touchmode .touchhelp{display:block}
+#help.touchmode{bottom:auto;top:50%;transform:translate(-50%,-50%);z-index:6}
+.sheetx,#statsBtn{display:none}
+/* phones, portrait */
+/* @media(max-width:760px) → class w760 (set from the logical, possibly rotated, viewport) */
+  html.w760 #top{padding:calc(8px + env(safe-area-inset-top)) 10px 8px;gap:8px}
+  html.w760 #logo{font-size:16px;white-space:nowrap;flex-shrink:0}
+  html.w760 .chip{padding:6px 8px;gap:6px;font-size:12px}
+  html.w760 .chip b{font-size:15px}
+  html.w760 .xpbar{width:46px}
+  html.w760 #xptext{display:none}
+  html.w760 .iconbtn{width:40px;height:40px}
+  html.w760 #left{top:auto;left:8px;right:8px;width:auto;bottom:calc(98px + env(safe-area-inset-bottom));max-height:calc(32*var(--vh,1vh));padding:10px}
+  html.w760 .slot{padding:8px 10px;margin-bottom:4px}
+  html.w760 #right{position:fixed;top:auto;left:0;right:0;bottom:0;width:auto;max-height:calc(72*var(--vh,1vh));z-index:4;padding:16px 16px calc(16px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s ease;clip-path:none}
+  html.w760 #right.open{transform:none}
+  html.w760 #right h2{font-size:24px;padding-right:44px}
+  html.w760 .sheetx{display:grid;place-items:center;position:sticky;top:0;float:right;width:44px;height:44px;margin:-8px -6px 0 0;font-size:22px;background:rgba(255,255,255,.08);z-index:1}
+  html.w760 #statsBtn{display:block;padding:8px 14px;font-weight:700;background:rgba(255,255,255,.1);min-height:40px}
+  html.w760 #bottom{bottom:calc(8px + env(safe-area-inset-bottom));gap:6px;width:calc(100% - 16px)}
+  html.w760 #bottom .row{display:flex;gap:8px;align-items:center;justify-content:center}
+  html.w760 #acname{font-size:20px;line-height:1}
+  html.w760 #launch{font-size:20px;padding:9px 26px;min-height:46px}
+  html.w760 #hint{display:none}
+  html.w760 #lobby .wrap{justify-content:flex-start;overflow:auto;padding:calc(16px + env(safe-area-inset-top)) 8px 16px}
+  html.w760 #lobby h1{font-size:26px}
+  html.w760 #lobby .teams{grid-template-columns:1fr;gap:8px}
+  html.w760 .team{padding:8px}
+  html.w760 .team h3{font-size:18px}
+  html.w760 .sq{grid-template-columns:64px repeat(4,1fr);gap:3px;font-size:10px}
+  html.w760 .sq .lab{font-size:9.5px}
+  html.w760 .sq .lab b{font-size:11px}
+  html.w760 .seat{padding:4px 3px}
+  html.w760 #results .card{padding:16px 18px}
+  html.w760 #results h1{font-size:34px}
+  html.w760 .rrow{font-size:14px}
+  html.w760 .rrow.tot,html.w760 .rrow.money{font-size:17px}
+  html.w760 #help{font-size:12px;width:calc(92*var(--vw,1vw))}
+/* phones, landscape */
+/* @media(max-height:500px) and (orientation:landscape) → class land (set from the logical, possibly rotated, viewport) */
+  html.land #top{padding:calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px calc(10px + env(safe-area-inset-left));gap:8px}
+  html.land #logo{font-size:20px}
+  html.land .chip{padding:5px 8px}
+  html.land #xptext{display:none}
+  html.land .xpbar{width:60px}
+  html.land .iconbtn{width:38px;height:38px}
+  html.land #left{top:52px;left:calc(8px + env(safe-area-inset-left));bottom:10px;width:230px;max-height:none;padding:8px}
+  html.land .slot{padding:6px 10px;margin-bottom:4px}
+  html.land .slot .d{font-size:11.5px}
+  html.land #right{position:fixed;top:0;bottom:0;right:0;left:auto;width:min(340px,calc(48*var(--vw,1vw)));max-height:none;z-index:4;padding:14px 14px 14px 14px;padding-right:calc(14px + env(safe-area-inset-right));transform:translateX(105%);transition:transform .25s ease;clip-path:none}
+  html.land #right.open{transform:none}
+  html.land #right h2{font-size:22px;padding-right:44px}
+  html.land .sheetx{display:grid;place-items:center;position:sticky;top:0;float:right;width:44px;height:44px;margin:-6px -4px 0 0;font-size:22px;background:rgba(255,255,255,.08);z-index:1}
+  html.land #statsBtn{display:block;padding:8px 14px;font-weight:700;background:rgba(255,255,255,.1);min-height:40px}
+  html.land #bottom{left:auto;right:calc(12px + env(safe-area-inset-right));transform:none;bottom:10px;align-items:flex-end}
+  html.land #bottom .row{display:flex;gap:8px;align-items:center}
+  html.land #acname{font-size:20px}
+  html.land #launch{font-size:18px;padding:8px 24px;min-height:44px}
+  html.land #hint{display:none}
+  html.land #lobby .wrap{justify-content:flex-start;overflow:auto;padding:10px}
+  html.land #lobby h1{font-size:24px}
+  html.land .sq{grid-template-columns:80px repeat(4,1fr);font-size:10px}
+  html.land .seat{padding:3px}
+  html.land .team{padding:8px}
+  html.land .squads{gap:3px}
+  html.land #results .wrap{overflow:auto}
+  html.land #results .card{padding:12px 18px}
+  html.land #results h1{font-size:30px}
+  html.land .rrow{padding:4px 0;font-size:13px}
+  html.land #help.touchmode{max-height:calc(90*var(--vh,1vh));overflow:auto}
+@media(prefers-reduced-motion:reduce){.rrow,#right{transition:none}}
+/* forced landscape: when a touch device shows a tall viewport, the whole page is turned sideways */
+html.rot body{position:fixed;left:0;top:0;transform-origin:0 0}
+#stageBtn{display:flex;align-items:center;gap:10px;padding:7px 14px;background:rgba(10,18,30,.72);border:1px solid var(--line);color:#e8f2ff;font:600 14px "Chakra Petch",system-ui;cursor:pointer;letter-spacing:.02em}
+#stageBtn:hover{border-color:#5cd0ff}
+.sw{display:inline-block;width:46px;height:16px;border-radius:2px;flex-shrink:0}
+#stages{z-index:60}
+#stages .stwrap{position:absolute;inset:0;background:rgba(4,8,15,.95);overflow:auto;padding:calc(22px + env(safe-area-inset-top)) 22px 22px}
+.sthead{max-width:1100px;margin:0 auto 14px;position:relative}
+.sthead h2{margin:0;font-size:32px}.sthead .sub{opacity:.75}
+.sheetx2{position:absolute;right:0;top:0;width:44px;height:44px;font-size:24px;background:rgba(255,255,255,.08);border:0;color:#fff;cursor:pointer}
+#modeList{max-width:1100px;margin:0 auto 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.mcard{display:flex;flex-direction:column;gap:4px;text-align:left;padding:10px 12px;background:rgba(12,20,34,.9);border:1px solid var(--line);color:#e8f2ff;font:500 12px "Chakra Petch",system-ui;cursor:pointer}
+.mcard b{font-size:16px;letter-spacing:.03em}.mcard span{opacity:.75;line-height:1.35}
+.mcard.sel{border-color:#ffc42e;box-shadow:0 0 0 1px #ffc42e}.mcard:hover{border-color:#5cd0ff}
+.tierh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.tierh .tc{font-size:11px;opacity:.75;letter-spacing:.02em;text-transform:none}
+.ac.locked{opacity:.55}
+.mslrow{margin:6px 0 10px}.mslrow .mn{font:600 12px "Chakra Petch",system-ui;opacity:.8;margin-bottom:4px}
+.mopts{display:flex;flex-wrap:wrap;gap:6px}
+.mopt{padding:6px 10px;background:rgba(255,255,255,.06);border:1px solid var(--line);color:#e8f2ff;font:600 12px "Chakra Petch",system-ui;cursor:pointer}
+.mopt.on{border-color:#ffc42e;background:rgba(255,196,46,.16)}.mopt:disabled{opacity:.4;cursor:default}.mopt i{font-style:normal;font-size:10px;opacity:.8}
+.mslrow .mnote{font-size:11px;opacity:.65;margin-top:4px;line-height:1.35}
+#stList{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.stcard{background:rgba(12,20,34,.9);border:1px solid var(--line);cursor:pointer;display:flex;flex-direction:column;transition:transform .15s,border-color .15s}
+.stcard:hover{transform:translateY(-2px);border-color:#5cd0ff}
+.stcard.sel{border-color:#ffc42e;box-shadow:0 0 0 1px #ffc42e}
+.stcard.lock{cursor:default;opacity:.55}.stcard.lock:hover{transform:none;border-color:var(--line)}
+.stcard .art{height:92px;position:relative}
+.stcard .art b{position:absolute;left:12px;bottom:8px;font:700 13px "Chakra Petch";letter-spacing:.12em;color:#fff;text-shadow:0 1px 3px #000}
+.stcard .bd{padding:10px 12px 12px;display:flex;flex-direction:column;gap:4px;flex:1}
+.stcard h3{margin:0;font-size:19px}.stcard .pl{font-size:12px;opacity:.7}.stcard p{margin:2px 0 6px;font-size:13px;line-height:1.35;opacity:.85}
+.stcard .st{margin-top:auto;font-weight:700;font-size:13px;color:#5cd0ff}.stcard.sel .st{color:#ffc42e}.stcard.lock .st{color:#aab}
+html.land #stageBtn{padding:5px 10px;font-size:12px}html.land .sw{width:30px;height:12px}
+html.land #stList{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}html.land .stcard .art{height:58px}html.land .stcard p{display:none}
+html.land .sthead h2{font-size:24px}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hudc"></canvas>
+<div id="loading">Rolling out the hangar…</div>
+
+<div id="home" class="screen">
+  <div id="top" class="pe">
+    <div id="logo" class="title">AETHERWING</div>
+    <div class="grow"></div>
+    <div class="chip panel"><span>Pilot <b id="lvl">1</b></span><div class="xpbar"><i id="xpfill" style="width:0"></i></div><span id="xptext" style="font-size:12px;color:var(--mute)"></span></div>
+    <div class="chip panel cred"><span>Credits</span><b id="credits">0</b></div>
+    <button class="iconbtn panel" id="muteBtn" aria-label="Toggle sound">♪</button>
+    <button class="iconbtn panel" id="setBtn" aria-label="Settings">⚙</button>
+  </div>
+  <div id="left" class="panel pe">
+    <div class="tabs"><button id="tabParts" class="on">Parts</button><button id="tabFleet">Fleet</button></div>
+    <div id="leftBody"></div>
+  </div>
+  <div id="right" class="panel pe"></div>
+  <div id="bottom" class="pe">
+    <div id="acname" class="title">KESTREL P-1</div>
+    <button id="stageBtn"><span class="sw" id="stageSw"></span><span id="stageLbl">Stage 1</span></button>
+    <div class="row"><button id="statsBtn">Stats</button><button id="launch">LAUNCH SORTIE</button></div>
+    <div id="hint">Drag to orbit the aircraft · scroll to zoom · pick a part to inspect and upgrade it</div>
+  </div>
+</div>
+
+<div id="lobby" class="screen pe">
+  <div class="wrap">
+    <h1 class="title" id="lobbyTitle">PUBLIC MATCH · 20 v 20</h1>
+    <div id="lobbyStatus">Finding a lobby…</div>
+    <div class="teams">
+      <div class="team b panel"><h3 class="title">Azure Wing</h3><div class="squads" id="teamB"></div></div>
+      <div class="team r panel"><h3 class="title">Crimson Talon</h3><div class="squads" id="teamR"></div></div>
+    </div>
+    <div class="note">Open seats are filled by AI pilots. Each squadron of four holds one sector.</div>
+  </div>
+</div>
+
+<div id="battleUI" class="screen">
+  <button id="menuBtn" class="pe">☰ Menu · Esc</button>
+  <div id="help" class="panel pe">
+    <div class="cap keyhelp">Paused · press Resume or click the sky to fly · Esc opens this menu</div><div class="cap touchhelp">Touch controls</div>
+    <div class="keyhelp" id="keyList"></div>
+    <div class="touchhelp">Drag anywhere on the left half to fly: down pulls the nose up, sideways rolls.<br>Hold <b>GUN</b> to fire, tap <b>MSL</b> for missiles or rockets, hold <b>BOOST</b> or <b>BRAKE</b>, tap <b>CM</b> for countermeasures, ◀ ▶ for rudder.<br>Drag on the empty right side of the screen to look around; let go to snap back behind the jet.<br>Top buttons: next target, camera, fullscreen, this menu. Landscape works best.</div>
+    <div class="row"><button id="resumeBtn" style="background:rgba(79,210,255,.3)">Resume</button><button id="leaveBtn">Leave sortie (no completion XP)</button></div>
+  </div>
+</div>
+
+<div id="results" class="screen pe">
+  <div class="wrap"><div class="card panel">
+    <h1 class="title" id="resTitle">MISSION COMPLETE</h1>
+    <div id="resSub" class="note" style="margin-bottom:12px"></div>
+    <div id="resRows"></div>
+    <button class="cta gold" id="resBack" style="margin-top:18px">Return to hangar</button>
+  </div></div>
+</div>
+
+<div id="stages" class="screen pe">
+  <div class="stwrap">
+    <div class="sthead"><h2 class="title">Choose a mode and stage</h2><div class="sub">Every mode plays on every stage. Win a match on your newest stage to unlock the next one.</div><button id="stClose" class="sheetx2">×</button></div>
+    <div id="modeList"></div>
+    <div id="stList"></div>
+  </div>
+</div>
+
+<div id="settings" class="screen pe">
+  <div style="position:absolute;inset:0;display:grid;place-items:center;background:rgba(3,6,12,.6)">
+    <div class="panel" style="width:min(420px,92vw);padding:22px;max-height:calc(var(--vh,1vh)*94);overflow:auto">
+      <h2 class="title" style="margin:0 0 12px;font-size:30px">Settings</h2>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Callsign <input id="callsign" maxlength="12" style="font:16px 'Chakra Petch';background:rgba(255,255,255,.08);border:1px solid var(--line);color:#fff;padding:6px 10px;width:160px"></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Invert pitch (W pulls up) <input type="checkbox" id="invert" style="width:22px;height:22px"></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Graphics quality <select id="quality" style="font:15px 'Chakra Petch';background:#0c1622;border:1px solid var(--line);color:#fff;padding:6px 8px;width:160px"><option value="auto">Auto (this device)</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Show performance stats (` key) <input type="checkbox" id="perfOn" style="width:22px;height:22px"></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Anime style (ink lines, cel shading, impact frames) <input type="checkbox" id="styleOn" style="width:22px;height:22px"></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Control style <select id="ctlMode" style="font:15px 'Chakra Petch';background:#0c1622;border:1px solid var(--line);color:#fff;padding:6px 8px;width:190px"><option value="aim">War Thunder style (mouse aim)</option><option value="classic">Classic (keys fly the jet)</option></select></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Classic: mouse looks around <input type="checkbox" id="mouseLook" style="width:22px;height:22px"></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Arcade handling (snappier turns) <input type="checkbox" id="arcade" style="width:22px;height:22px"></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Mouse sensitivity <input type="range" id="sens" min="0.3" max="2.5" step="0.1" style="width:160px"></label>
+      <button class="cta" id="ctlBtn">Controls (keyboard and mouse)</button>
+      <button class="cta" id="maxCr">Max credits</button>
+      <button class="cta" id="unlockSt">Unlock all stages</button>
+      <button class="cta alt" id="resetBtn">Reset progress</button>
+      <button class="cta" id="setClose">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="controls" class="screen pe">
+  <div style="position:absolute;inset:0;display:grid;place-items:center;background:rgba(3,6,12,.85)">
+    <div class="panel" style="width:min(640px,96vw);max-height:92vh;max-height:calc(var(--vh,1vh)*92);display:flex;flex-direction:column;padding:18px 20px">
+      <h2 class="title" style="margin:0 0 4px;font-size:28px">Controls</h2>
+      <div class="note" id="ctlNote" style="margin-bottom:8px;min-height:20px">Click a box, then press a key, mouse button (side buttons too) or scroll the wheel. Delete clears it, Esc cancels.</div>
+      <div id="ctlList" style="overflow:auto;flex:1"></div>
+      <div style="display:flex;gap:10px"><button class="cta alt" id="ctlReset">Reset to defaults</button><button class="cta" id="ctlClose">Done</button></div>
+    </div>
+  </div>
+</div>
+<style>
+#ctlList .cr{display:grid;grid-template-columns:1fr 130px 130px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+#ctlList .cb{min-height:36px;padding:4px 8px;background:rgba(255,255,255,.07);border:1px solid var(--line);color:#fff;font:600 13px "Chakra Petch";cursor:pointer}
+#ctlList .cb.wait{background:rgba(255,194,61,.25);border-color:#ffc23d}
+#ctlList .cb.dup{border-color:#ff8a8a}
+#controls{z-index:70}
+</style>
+
+<script type="module" src="./js/main.js?v=34"></script>
+</body>
+</html>

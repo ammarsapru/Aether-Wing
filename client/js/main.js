@@ -1,0 +1,661 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GradePass, gradeU } from './grade.js?v=34';
+import { setStyle, inkU } from './materials.js?v=34';
+import { Hangar } from './hangar.js?v=34';
+import { Battle } from './battle.js?v=34';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool, MSL_SLOTS, mslOpts, mslFit } from './data.js?v=34';
+import { MODES, modeInfo } from './modes.js?v=34';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=34';
+import { STAGES } from './stages.js?v=34';
+import { view, updateView } from './view.js?v=34';
+import { TouchControls, isTouch } from './touch.js?v=34';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=34';
+import { Q, setQuality, probeQuality } from './quality.js?v=34';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- save ----------
+const SAVE_KEY = 'aetherwing-save-v1';
+const fresh = () => ({
+  xp: 0, credits: 0, current: 'kestrel', callsign: 'Ace', invert: false, hiq: true, style: true, gfx: 2, stageSel: 'valley', stageMax: 0, matches: 0, wins: 0, kills: 0,
+  fleet: { kestrel: newKit('kestrel') },
+});
+function newKit(id) { const eq = defaultParts(byId(id)), own = {}; for (const k in eq) own[k] = 1; return { eq, own }; }
+// Older saves had five broad slots; spread them over the new subsystems.
+function migrate(sv) {
+  const MAP = { prop: { armament: ['guns', 'ordnance'], airframe: ['armor', 'fuel'], avionics: ['sight', 'radar'], engine: ['propeller'] },
+    jet: { armament: ['missiles', 'gun'], airframe: ['fuel'], avionics: ['sensors', 'radar', 'cm'], engine: ['nozzle'] } };
+  for (const id in sv.fleet) {
+    const ac = byId(id), f = sv.fleet[id];
+    for (const [old, news] of Object.entries(MAP[ac.era])) for (const n of news) if (f.eq[n] === undefined && f.eq[old] !== undefined) { f.eq[n] = f.eq[old]; f.own[n] = f.own[old] ?? 1; }
+    for (const k in defaultParts(ac)) { f.eq[k] ??= 0; f.own[k] ??= 1; }
+    for (const k of ['armament', 'avionics']) { delete f.eq[k]; delete f.own[k]; }
+  }
+  return sv;
+}
+let save = fresh();
+try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.fleet) save = migrate({ ...fresh(), ...s }); if (!(save.gfx >= 2)) { save.hiq = true; save.gfx = 2; } } catch { }
+save.qSel ??= save.hiq === false ? 'medium' : 'auto';
+save.modeSel ??= 'sector'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= true; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.binds = bindsFrom(save.binds);
+// War Thunder style mouse aim becomes the default control style (once); Classic stays in Settings
+if (!save.wtMig) { save.wtMig = 1; save.ctlMode = 'aim'; save.binds = defaultBinds('aim'); }
+save.ctlMode ??= 'aim';
+setStyle(save.style);
+if (!save.valleyMig) { save.valleyMig = 1; if (save.matches > 0 || save.stageMax > 0) save.stageMax = Math.min(STAGES.length - 1, save.stageMax + 1); }
+const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { } };
+// One-time grant so every aircraft and part can be bought and flown; Settings › Max credits refills it.
+const MAX_CREDITS = 9999999;
+if (!save.grant1) { save.credits = Math.max(save.credits, MAX_CREDITS); save.grant1 = 1; persist(); }
+
+const levelOf = xp => { let l = 1, need = 300, acc = 0; while (xp >= acc + need) { acc += need; l++; need = Math.round(need * 1.18); } return { l, into: xp - acc, need }; };
+
+// ---------- renderer ----------
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Quality preset (quality.js): probed once on first launch, then Settings › Graphics quality overrides it.
+if (!save.qProbe) { try { const r = probeQuality(renderer); save.qProbe = r.quality; save.qProbeInfo = r; } catch { save.qProbe = 'high'; } persist(); }
+const qualityName = () => save.qSel === 'auto' ? save.qProbe : save.qSel;
+setQuality(qualityName()); save.hiq = Q.name === 'high';
+renderer.shadowMap.enabled = Q.shadows;
+// Draw-call / triangle counters cover the whole frame (every pass), reset once per frame in frame().
+renderer.info.autoReset = false;
+// Render into a multisampled HDR target so post-processing keeps MSAA (the canvas antialias flag is ignored once a composer is used).
+const msaaRT = new THREE.WebGLRenderTarget(view.w, view.h, { type: THREE.HalfFloatType, samples: renderer.capabilities.isWebGL2 ? Q.msaa : 0 });
+const composer = new EffectComposer(renderer, msaaRT);
+const rp = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
+const bloom = new UnrealBloomPass(new THREE.Vector2(view.w, view.h), 0.45, 0.45, 0.92);
+// GradePass replaces OutputPass (tone mapping + sRGB + the anime grade), so the pass count is unchanged on every device.
+const grade = new GradePass();
+composer.addPass(rp); composer.addPass(bloom); composer.addPass(grade);
+// scene-only counters for the performance overlay (the scene pass is the first draw after the reset)
+const sceneInfo = { calls: 0, tris: 0 };
+rp.render = function (...a) { RenderPass.prototype.render.apply(this, a); sceneInfo.calls = renderer.info.render.calls; sceneInfo.tris = renderer.info.render.triangles; };
+function applyQuality() {
+  setQuality(qualityName()); save.hiq = Q.name === 'high';
+  const n = renderer.capabilities.isWebGL2 ? Math.min(Q.msaa, renderer.capabilities.maxSamples) : 0;
+  for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); }
+  if (mode !== 'battle') renderer.shadowMap.enabled = Q.shadows;
+  resize();
+}
+
+// Adaptive resolution: start at full sharpness (DPR up to 2), and only drop the render scale if the frame rate actually sags.
+let dynScale = 1, fpsAcc = 0, fpsN = 0, fpsT = 0, fpsCool = 0;
+function adapt(rawDt) {
+  fpsAcc += rawDt; fpsN++; fpsT += rawDt; fpsCool -= rawDt;
+  if (fpsT < 1.5) return;
+  const fps = fpsN / fpsAcc; fpsAcc = fpsN = fpsT = 0;
+  if (fpsCool > 0 || document.hidden) return;
+  let next = dynScale;
+  if (fps < 45 && dynScale > 0.55) next = Math.max(0.55, dynScale - (fps < 30 ? 0.2 : 0.1));
+  // (the pixel ratio is floored at Q.dprMin in resize(), so on 1x screens the scale only bites on Low)
+  else if (fps > 57 && dynScale < 1) next = Math.min(1, dynScale + 0.05);
+  if (next !== dynScale) { dynScale = next; fpsCool = 2.5; resize(); }
+}
+function resize() {
+  updateView();
+  const pr = Math.max(Q.dprMin, Math.min(devicePixelRatio, Q.dprCap) * dynScale);
+  renderer.setPixelRatio(pr); renderer.setSize(view.w, view.h, false);
+  composer.setPixelRatio(pr); composer.setSize(view.w, view.h);
+  inkU.uRes.value.set(Math.round(view.w * pr), Math.round(view.h * pr)); inkU.uPx.value = Math.max(1, 1.35 * pr);
+  hangar?.resize(view.w, view.h); battle?.resize(view.w, view.h);
+}
+
+let hangar = null, battle = null, mode = 'home';
+let ui = { tab: 'parts', slot: null, preview: null, fleetSel: save.current };
+
+function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); }
+
+// ---------- home UI ----------
+function myAc() { return save.fleet[save.current]; }
+function viewingId() { return ui.tab === 'fleet' ? ui.fleetSel : save.current; }
+
+function renderTop() {
+  const L = levelOf(save.xp);
+  $('lvl').textContent = L.l;
+  $('xpfill').style.width = (L.into / L.need * 100).toFixed(1) + '%';
+  $('xptext').textContent = `${L.into} / ${L.need} XP`;
+  $('credits').textContent = save.credits.toLocaleString();
+  $('muteBtn').textContent = muted ? '✕' : '♪';
+}
+
+function statRows(ac, parts, previewParts) {
+  const s = effectiveStats(ac, parts), p = previewParts ? effectiveStats(ac, previewParts) : null;
+  const rows = [
+    ['Top speed', s => s.speed * 3.6, 1500, v => Math.round(v) + ''],
+    ['Acceleration', s => s.accel, 120, v => Math.round(v) + ''],
+    ['Turn rate', s => s.turn, 2.2, v => v.toFixed(2)],
+    ['Roll rate', s => s.roll, 6, v => v.toFixed(1)],
+    ['Hull', s => s.hp, 240, v => Math.round(v) + ''],
+    ['Gun damage', s => s.gun, 40, v => v.toFixed(1)],
+    ['Ordnance', s => s.ordnanceCount, 6, v => v + (ac.era === 'jet' ? ' msl' : ' rkt')],
+    ['Radar', s => s.radar, 7000, v => (v / 1000).toFixed(1) + 'k'],
+    ['Boost time', s => s.boostTime, 20, v => v.toFixed(1) + 's'],
+    ['Armour', s => 1 - s.armor, .3, v => Math.round(v * 100) + '%'],
+    ['Counter-meas.', s => s.cmCount, 5, v => v + (s.ecm ? '+ECM' : '')],
+    ...(ac.era === 'jet' ? [['Lock speed', s => 1 / s.lock, 1.4, v => (1 / v).toFixed(2) + 's'], ['Lock cone', s => s.lockCone, 45, v => v + '°']]
+      : [['Lead sight', s => s.pipRange, 1600, v => (v / 1000).toFixed(1) + 'k']]),
+  ];
+  return rows.map(([n, f, max, fmt]) => {
+    const a = f(s), b = p ? f(p) : a;
+    const w = Math.min(Math.min(a, b) / max * 100, 100), gw = Math.min(Math.abs(b - a) / max * 100, 100 - w);
+    return `<div class="stat"><div>${n}</div><div class="bar"><i style="width:${w.toFixed(1)}%"></i>${b !== a ? `<u style="left:${w.toFixed(1)}%;width:${gw.toFixed(1)}%;background:${b > a ? 'var(--gr)' : 'var(--rd)'}"></u>` : ''}</div><span>${fmt(b)}</span></div>`;
+  }).join('');
+}
+
+function renderLeft() {
+  $('tabParts').classList.toggle('on', ui.tab === 'parts');
+  $('tabFleet').classList.toggle('on', ui.tab === 'fleet');
+  const body = $('leftBody');
+  if (ui.tab === 'parts') {
+    const ac = byId(save.current), f = myAc();
+    let lastG = '';
+    body.innerHTML = slotsFor(ac).map(s => {
+      const t = f.eq[s.id] ?? 0;
+      const head = s.group !== lastG ? `<div class="sec-h">${s.group}</div>` : ''; lastG = s.group;
+      return head + `<button class="slot ${ui.slot === s.id ? 'on' : ''}" data-slot="${s.id}"><span class="n">${s.name}</span><span class="t">${TIERS[t]}</span><span class="d">${esc(s.opts[t])}</span><span class="pips">${[0, 1, 2].map(i => `<i class="${i <= t ? 'f' : ''}"></i>`).join('')}</span></button>`;
+    }).join('') + (ac.era === 'jet' ? (() => {
+      const F = mslFit(ac, f.msl), nm = (cls, sl) => mslOpts(ac, cls, sl).find(o => o.id === F[cls][sl])?.name ?? '';
+      return `<div class="sec-h">Missile build</div><button class="slot ${ui.slot === 'msl' ? 'on' : ''}" data-slot="msl"><span class="n">Missiles</span><span class="t">Fit</span><span class="d">SRM: ${esc(nm('SR', 'seeker'))} · MRM: ${esc(nm('MR', 'seeker'))}, ${esc(nm('MR', 'motor').toLowerCase())}</span></button>`;
+    })() : '');
+  } else {
+    // generation ladder: own UNLOCK_N aircraft in a tier to open the next one
+    body.innerHTML = tierState(save.fleet).map(T => {
+      const list = T.acs.map(a => {
+        const own = !!save.fleet[a.id];
+        return `<button class="ac ${ui.fleetSel === a.id ? 'on' : ''} ${!T.open && !own ? 'locked' : ''}" data-ac="${a.id}"><div class="row"><b>${esc(a.name)}</b>${own ? `<span class="own">${a.id === save.current ? 'Flying' : 'Owned'}</span>` : T.open ? `<span class="p">${a.price.toLocaleString()} cr</span>` : '<span class="p">🔒</span>'}</div><div class="era">${esc(T.name)} · ${esc(T.blurb)}</div></button>`;
+      }).join('');
+      const head = `<div class="sec-h tierh"><span>${esc(T.name)}</span><span class="tc">${T.open ? `${Math.min(T.owned, T.acs.length)} / ${T.acs.length} owned` : `🔒 Own ${UNLOCK_N} ${esc(T.from)} aircraft (${UNLOCK_N - T.need}/${UNLOCK_N})`}</span></div>`;
+      return head + `<div class="fleet">${list}</div>`;
+    }).join('') + `<div class="note">Each tier holds up to 10 aircraft. Owning ${UNLOCK_N} in a tier opens the next. Gen 1 to Gen 3.5 open as their aircraft arrive.</div>`;
+  }
+}
+
+function launchHint() {
+  const viewing = ui.tab === 'fleet' && ui.fleetSel !== save.current;
+  $('hint').innerHTML = viewing ? `You don't own this aircraft yet. Launch Sortie takes it on a test flight with no rewards.` : 'Drag to orbit the aircraft · scroll to zoom · pick a part to inspect and upgrade it';
+  $('hint').style.color = viewing ? 'var(--am)' : '';
+}
+
+const isSheet = () => { const c = document.documentElement.classList; return c.contains('w760') || c.contains('land'); };
+function openSheet(on) { $('right').classList.toggle('open', !!on); }
+function renderRight() {
+  launchHint();
+  const R = $('right');
+  queueMicrotask(() => { if (!R.querySelector('.sheetx')) { const x = document.createElement('button'); x.className = 'sheetx'; x.setAttribute('aria-label', 'Close'); x.textContent = '×'; x.onclick = () => { openSheet(false); if (ui.slot) selectSlot(null); }; R.prepend(x); } });
+  if (ui.tab === 'fleet') {
+    const ac = byId(ui.fleetSel), own = save.fleet[ac.id];
+    const parts = own ? own.eq : defaultParts(ac);
+    R.innerHTML = `<h2 class="title">${esc(ac.name)}</h2><div class="sub">${esc(ac.inspired)}</div>${statRows(ac, parts)}
+      <div class="spec"><div><span>Real-class top speed</span><span>${ac.real.speed}</span></div><div><span>Service ceiling</span><span>${ac.real.ceiling}</span></div><div><span>Guns</span><span>${ac.real.guns}</span></div></div>
+      ${own ? (ac.id === save.current ? `<button class="cta alt" disabled>Currently flying</button>` : `<button class="cta" id="flyBtn">Fly this aircraft</button>`)
+        : !tierOpen(ac) ? `<button class="cta gold" disabled>🔒 ${esc(genOf(ac).name)} is locked</button><div class="note">${esc(lockNote(ac))}</div><button class="cta" id="testBtn">Test fly in a match (no rewards)</button>`
+        : `<button class="cta gold" id="buyAc" ${save.credits < ac.price ? 'disabled' : ''}>Buy for ${ac.price.toLocaleString()} cr</button>${save.credits < ac.price ? `<div class="note">You have ${save.credits.toLocaleString()} cr and need ${(ac.price - save.credits).toLocaleString()} more. Win sorties to earn them, or take it for a test flight.</div>` : ''}<button class="cta" id="testBtn">Test fly in a match (no rewards)</button>`}
+      <div class="note">Figures in the bars are game-scaled. Real-class specs are public data for the aircraft type that inspired this design.</div>`;
+    $('flyBtn')?.addEventListener('click', () => { save.current = ac.id; persist(); sfx('click'); ui.slot = null; refreshHome(); });
+    $('buyAc')?.addEventListener('click', () => buyAircraft(ac));
+    $('testBtn')?.addEventListener('click', () => { initAudio(); sfx('buy'); startLobby(ac.id); });
+    return;
+  }
+  const ac = byId(save.current), f = myAc();
+  if (!ui.slot) {
+    const SL = slotsFor(ac);
+    const nextTier = Math.min(...SL.map(s => f.eq[s.id] ?? 0)) + 1;
+    let kitCost = 0;
+    if (nextTier <= 2) for (const s of SL) for (let t = f.eq[s.id] + 1; t <= nextTier; t++) if (!f.own[s.id] || f.own[s.id] <= t) kitCost += partPrice(ac, t, s.id);
+    kitCost = Math.round(kitCost * .85 / 50) * 50;
+    R.innerHTML = `<h2 class="title">${esc(ac.name)}</h2><div class="sub">${esc(ac.inspired)}</div>${statRows(ac, f.eq)}
+      ${nextTier <= 2 ? `<button class="cta gold" id="kitBtn" ${save.credits < kitCost ? 'disabled' : ''}>Upgrade whole aircraft to ${TIERS[nextTier]} · ${kitCost.toLocaleString()} cr</button><div class="note">Full kit is 15% cheaper than buying the parts one by one.</div>` : `<div class="note">Every part is at Mk III. This airframe is maxed out.</div>`}
+      <div class="note">Pick a part on the left to inspect it. Part upgrades are fitted with an animated swap.</div>`;
+    $('kitBtn')?.addEventListener('click', () => buyKit(ac, nextTier, kitCost));
+    return;
+  }
+  if (ui.slot === 'msl') { renderMissiles(R, ac, f); return; }
+  const slot = slotsFor(ac).find(s => s.id === ui.slot), cur = f.eq[slot.id] ?? 0;
+  const pv = ui.preview ?? cur;
+  const pvParts = { ...f.eq, [slot.id]: pv };
+  R.innerHTML = `<h2 class="title">${slot.name}</h2><div class="sub">${slot.group} · affects ${slot.fx.toLowerCase()} · ${esc(ac.name)}</div>${statRows(ac, f.eq, pv !== cur ? pvParts : null)}
+    <div class="tiers">${[0, 1, 2].map(t => {
+    const owned = (f.own[slot.id] ?? 1) > t, price = t ? partPrice(ac, t, slot.id) : 0;
+    return `<button class="tier ${t === cur ? 'eq' : ''} ${t === pv && t !== cur ? 'pv' : ''}" data-tier="${t}"><span class="mk">${TIERS[t]}</span><span><div>${esc(slot.opts[t])}</div><div class="ds">${t === cur ? 'Fitted' : owned ? 'Owned · tap to fit' : 'Tap to preview'}</div></span>${owned ? '<span class="ok">✓</span>' : `<span class="pr">${price.toLocaleString()}</span>`}</button>`;
+  }).join('')}</div>
+    ${pv !== cur ? ((f.own[slot.id] ?? 1) > pv ? `<button class="cta" id="fitBtn">Fit ${TIERS[pv]}</button>` : `<button class="cta gold" id="buyPart" ${save.credits < partPrice(ac, pv, slot.id) ? 'disabled' : ''}>Buy and fit ${TIERS[pv]} · ${partPrice(ac, pv, slot.id).toLocaleString()} cr</button>${save.credits < partPrice(ac, pv, slot.id) ? `<div class="note">You need ${(partPrice(ac, pv, slot.id) - save.credits).toLocaleString()} more credits. Win sorties to earn them.</div>` : ''}`) : ''}
+    <button class="cta alt" id="backSlots">Back to aircraft overview</button>`;
+  R.querySelectorAll('.tier').forEach(b => b.addEventListener('click', () => {
+    const t = +b.dataset.tier;
+    sfx('click');
+    const owned = (f.own[slot.id] ?? 1) > t;
+    if (owned && t !== cur) { fit(slot.id, t); return; }
+    ui.preview = t === cur ? null : t;
+    hangar.swap(slot.id, { ...f.eq, [slot.id]: t });
+    renderRight();
+  }));
+  $('fitBtn')?.addEventListener('click', () => fit(slot.id, pv));
+  $('buyPart')?.addEventListener('click', () => {
+    const price = partPrice(ac, pv, slot.id);
+    if (save.credits < price) { sfx('deny'); return; }
+    save.credits -= price; f.own[slot.id] = Math.max(f.own[slot.id] ?? 1, pv + 1); f.eq[slot.id] = pv; ui.preview = null;
+    persist(); sfx('buy'); toast(`${slot.name} ${TIERS[pv]} fitted`); renderAll();
+  });
+  $('backSlots').addEventListener('click', () => selectSlot(null));
+}
+
+// Missile build: pick seeker, motor, warhead, flight profile and smoke for each missile class.
+// Parts newer than the aircraft's generation are shown locked. Free to change; saved per aircraft.
+function renderMissiles(R, ac, f) {
+  const F = mslFit(ac, f.msl);
+  const cls = (c, title, sub) => `<div class="sec-h">${title}</div><div class="note" style="margin:-2px 0 6px">${sub}</div>` + MSL_SLOTS.map(([sl, nm]) => {
+    const opts = mslOpts(ac, c, sl); if (opts.length < 2) return '';
+    return `<div class="mslrow"><div class="mn">${nm}</div><div class="mopts">${opts.map(o => `<button class="mopt ${F[c][sl] === o.id ? 'on' : ''}" ${o.ok ? '' : 'disabled'} data-c="${c}" data-s="${sl}" data-o="${o.id}" title="${esc(o.note)}">${esc(o.name)}${o.ok ? '' : ` <i>🔒 ${esc(GENS[o.gen].name)}</i>`}</button>`).join('')}</div><div class="mnote">${esc(opts.find(o => o.id === F[c][sl])?.note ?? '')}</div></div>`;
+  }).join('');
+  R.innerHTML = `<h2 class="title">Missiles</h2><div class="sub">${esc(ac.name)} · ${esc(genOf(ac).name)} · changes are free and saved for this aircraft</div>
+    ${cls('SR', 'Short-range missile (SRM)', 'Heat-seeking dogfight missile on the wingtips or side bays.')}
+    ${cls('MR', 'Medium-range missile (MRM)', 'Radar missile for beyond-visual-range shots.')}
+    <button class="cta alt" id="mslReset">Reset to default</button><button class="cta alt" id="backSlots">Back to aircraft overview</button>`;
+  R.querySelectorAll('.mopt').forEach(b => b.addEventListener('click', () => {
+    if (b.disabled) return;
+    f.msl = mslFit(ac, f.msl); f.msl[b.dataset.c][b.dataset.s] = b.dataset.o; persist(); sfx('click'); renderLeft(); renderRight();
+  }));
+  $('mslReset').addEventListener('click', () => { delete f.msl; persist(); sfx('click'); renderLeft(); renderRight(); });
+  $('backSlots').addEventListener('click', () => selectSlot(null));
+}
+
+function fit(slotId, t) {
+  const f = myAc();
+  f.eq[slotId] = t; ui.preview = null; persist();
+  hangar.swap(slotId, f.eq);
+  renderAll();
+}
+
+function tierOpen(ac) { return !!tierState(save.fleet).find(t => t.id === ac.gen)?.open; }
+function lockNote(ac) { const T = tierState(save.fleet).find(t => t.id === ac.gen); return T ? `Own ${UNLOCK_N} ${T.from} aircraft to open ${T.name}. You need ${T.need} more.` : ''; }
+function buyAircraft(ac) {
+  if (save.credits < ac.price || !tierOpen(ac)) { sfx('deny'); return; }
+  const before = tierState(save.fleet).filter(t => t.open).length;
+  save.credits -= ac.price;
+  save.fleet[ac.id] = newKit(ac.id);
+  save.current = ac.id; persist(); sfx('buy');
+  const opened = tierState(save.fleet).filter(t => t.open);
+  toast(opened.length > before ? `${ac.name} added · ${opened[opened.length - 1].name} unlocked!` : `${ac.name} added to your fleet`);
+  ui.tab = 'parts'; ui.slot = null;
+  refreshHome();
+}
+
+function buyKit(ac, tier, cost) {
+  if (save.credits < cost) { sfx('deny'); return; }
+  save.credits -= cost;
+  const f = myAc();
+  slotsFor(ac).forEach((s, i) => {
+    if (f.eq[s.id] < tier) {
+      f.own[s.id] = Math.max(f.own[s.id] ?? 1, tier + 1); f.eq[s.id] = tier;
+      setTimeout(() => hangar.swap(s.id, { ...f.eq }), i * 180);
+    }
+  });
+  persist(); sfx('buy'); toast(`${ac.name} upgraded to ${TIERS[tier]}`);
+  renderLeft(); renderRight(); renderTop();
+}
+
+function selectSlot(id) {
+  // revert any un-bought preview
+  if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq);
+  ui.slot = id; ui.preview = null;
+  hangar.highlight(id === 'msl' ? 'missiles' : id);
+  if (isSheet()) openSheet(!!id);
+  sfx('click');
+  renderLeft(); renderRight();
+}
+
+function renderAll() { renderTop(); renderLeft(); renderRight(); $('acname').textContent = byId(save.current).name.toUpperCase(); }
+
+function refreshHome(assemble = true) {
+  const id = viewingId();
+  const parts = save.fleet[id]?.eq ?? defaultParts(byId(id));
+  if (hangar.id !== id || assemble) hangar.setAircraft(id, parts, { assemble });
+  hangar.highlight(ui.slot);
+  renderAll();
+  if (ui.tab === 'fleet') $('acname').textContent = byId(ui.fleetSel).name.toUpperCase();
+}
+
+let toastT;
+function toast(text) {
+  let el = document.querySelector('.toast');
+  if (!el) { el = document.createElement('div'); el.className = 'toast panel'; document.body.appendChild(el); }
+  el.textContent = text; el.style.opacity = 1;
+  clearTimeout(toastT); toastT = setTimeout(() => el.style.opacity = 0, 2200);
+}
+
+$('leftBody').addEventListener('click', e => {
+  const s = e.target.closest('[data-slot]'); if (s) { selectSlot(ui.slot === s.dataset.slot ? null : s.dataset.slot); return; }
+  const a = e.target.closest('[data-ac]'); if (a) { ui.fleetSel = a.dataset.ac; if (save.fleet[a.dataset.ac]) { save.current = a.dataset.ac; persist(); } sfx('click'); if (isSheet()) openSheet(true); hangar.setAircraft(a.dataset.ac, save.fleet[a.dataset.ac]?.eq ?? {}, { assemble: true }); renderLeft(); renderRight(); $('acname').textContent = byId(a.dataset.ac).name.toUpperCase(); }
+});
+$('tabParts').addEventListener('click', () => { if (ui.tab === 'parts') return; ui.tab = 'parts'; sfx('click'); refreshHome(hangar.id !== save.current); });
+$('tabFleet').addEventListener('click', () => { if (ui.tab === 'fleet') return; if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq); ui.tab = 'fleet'; ui.slot = null; ui.preview = null; ui.fleetSel = save.current; sfx('click'); hangar.highlight(null); renderAll(); });
+$('muteBtn').addEventListener('click', () => { initAudio(); setMuted(!muted); renderTop(); });
+$('setBtn').addEventListener('click', () => { $('callsign').value = save.callsign; $('invert').checked = save.invert; $('quality').value = save.qSel; $('perfOn').checked = !!save.perfHud; $('styleOn').checked = save.style; $('sens').value = save.sens; $('mouseLook').checked = save.mouseLook; $('ctlMode').value = save.ctlMode; $('arcade').checked = save.arcade; $('settings').classList.add('on'); });
+$('setClose').addEventListener('click', () => {
+  save.callsign = ($('callsign').value.trim() || 'Ace').slice(0, 12); save.invert = $('invert').checked; save.qSel = $('quality').value; save.perfHud = $('perfOn').checked; showPerf(save.perfHud); save.style = $('styleOn').checked; save.sens = +$('sens').value || 1; if ($('ctlMode').value !== save.ctlMode) { save.ctlMode = $('ctlMode').value; save.binds = defaultBinds(save.ctlMode); }
+  save.mouseLook = $('mouseLook').checked; save.arcade = $('arcade').checked; setStyle(save.style);
+  persist(); $('settings').classList.remove('on'); applyQuality();
+});
+let resetArm = false;
+$('maxCr').addEventListener('click', () => { save.credits = MAX_CREDITS; persist(); sfx('buy'); $('settings').classList.remove('on'); refreshHome(false); toast('Credits set to ' + MAX_CREDITS.toLocaleString()); });
+$('resetBtn').addEventListener('click', () => {
+  if (!resetArm) { resetArm = true; $('resetBtn').textContent = 'Tap again to wipe all progress'; return; }
+  save = fresh(); save.grant1 = 1; save.sens = 1; save.binds = bindsFrom(); persist(); setStyle(save.style); resetArm = false; $('resetBtn').textContent = 'Reset progress'; $('settings').classList.remove('on'); ui = { tab: 'parts', slot: null, preview: null, fleetSel: 'kestrel' }; refreshHome();
+});
+document.addEventListener('pointerdown', () => initAudio(), { once: true });
+
+// ---------- lobby ----------
+$('statsBtn').addEventListener('click', () => { sfx('click'); openSheet(!$('right').classList.contains('open')); });
+$('launch').addEventListener('click', () => {
+  openSheet(false);
+  initAudio(); sfx('buy');
+  if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq);
+  ui.slot = null; ui.preview = null; hangar.highlight(null);
+  // Always fly the aircraft shown in the hangar
+  const shown = hangar.id || save.current;
+  if (save.fleet[shown]) { save.current = shown; persist(); startLobby(); }
+  else { toast(`${byId(shown).name} isn't owned yet: launching a test flight (no rewards)`); startLobby(shown); }
+});
+let testId = null;
+
+function startLobby(test = null) {
+  testId = test;
+  mode = 'lobby'; show('lobby');
+  const names = [...CALLSIGNS].sort(() => Math.random() - .5);
+  const build = (team) => SQUAD_NAMES.map((sq, i) => `<div class="sq"><div class="lab"><b>${sq}</b>${STAGES[stageIdx(save.stageSel)].sectors[i]}</div>${[0, 1, 2, 3].map(m => `<div class="seat" data-k="${team}${i}${m}">Open seat</div>`).join('')}</div>`).join('');
+  $('teamB').innerHTML = build('b'); $('teamR').innerHTML = build('r');
+  const seats = [...document.querySelectorAll('#lobby .seat')];
+  const me = document.querySelector('[data-k="b20"]');
+  me.textContent = `${save.callsign} (you)`; me.classList.add('in', 'me');
+  const others = seats.filter(s => s !== me).sort(() => Math.random() - .5);
+  const myAcT = byId(test || save.current), M = modeInfo(save.modeSel);
+  const pool = matchPool(myAcT);
+  let i = 0;
+  $('lobbyTitle').textContent = `${M.name.toUpperCase()} · ${STAGES[stageIdx(save.stageSel)].name.toUpperCase()} · 20 v 20`;
+  $('lobbyStatus').textContent = `Matching ${[...new Set(pool.map(a => genOf(a).name))].join(' / ')} pilots…`;
+  const iv = setInterval(() => {
+    for (let k = 0; k < 2 && i < others.length; k++, i++) {
+      others[i].textContent = `${names[i % names.length]} · ${pool[i % pool.length].name}`;
+      others[i].classList.add('in'); sfx('hover', .5);
+    }
+    $('lobbyStatus').textContent = `Lobby ${i + 1} / 40 · AI pilots filling open seats`;
+    if (i >= others.length) {
+      clearInterval(iv);
+      let n = 3;
+      const cd = setInterval(() => {
+        $('lobbyStatus').textContent = `Squadrons set. Launching in ${n}…`;
+        if (n-- <= 0) { clearInterval(cd); startBattle(); }
+      }, 700);
+    }
+  }, 55);
+}
+
+// ---------- battle ----------
+let touch = null;
+function fullscreen() {
+  const d = document.documentElement;
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  else (d.requestFullscreen?.() ?? d.webkitRequestFullscreen?.())?.then?.(() => screen.orientation?.lock?.('landscape').catch(() => { })).catch?.(() => toast('Fullscreen is not available here'));
+}
+function startBattle() {
+  mode = 'battle'; show('battleUI');
+  $('hudc').style.display = 'block';
+  touch?.dispose(); touch = null;
+  $('help').classList.toggle('touchmode', isTouch());
+  $('menuBtn').style.display = isTouch() ? 'none' : 'block';
+  renderKeyList(); $('gl').style.cursor = isTouch() ? '' : 'crosshair';
+  if (isTouch()) {
+    touch = new TouchControls($('battleUI'), {
+      missile: () => battle?.fireOrdnance(battle.player), cm: () => battle?.dropFlares(battle.player), target: () => battle?.cycleTarget(),
+      camera: () => { if (battle) battle.camMode = (battle.camMode + 1) % 2; }, full: fullscreen,
+      menu: () => setMenu($('help').style.display === 'none'),
+    });
+    $('help').style.display = 'block';
+  }
+  battle = new Battle(renderer, { aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, stage: save.stageSel, style: !!save.style, mode: save.modeSel, msl: (testId ? save.fleet[testId]?.msl : myAc().msl) || null }, endBattle);
+  battle.resize(view.w, view.h);
+  renderer.shadowMap.enabled = false;
+}
+// Pause-menu cheat sheet, built from the player's current bindings.
+function renderKeyList() {
+  const k = id => save.binds[id].filter(Boolean).map(c => `<kbd>${esc(codeLabel(c))}</kbd>`).join('/') || '<kbd>—</kbd>';
+  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} missiles · ${k('boost')} boost · ${k('brake')} air brake<br>`
+    + `${k('push')} ${k('pull')} pitch · ${k('rollL')} ${k('rollR')} roll · ${k('yawL')} ${k('yawR')} rudder · ${k('flares')} flares · ${k('target')} next target · ${k('camera')} view · <kbd>Esc</kbd> ${k('pause')} pause<br>`
+    + (save.ctlMode === 'aim' && !isTouch() ? `Mouse aim: point the mouse and the jet flies there · ${k('boost')} afterburner · ${k('brake')} slow down · hold ${k('freelook')} to look around · ${k('zoom')} zoom · ${k('target')} lock target<br>`
+      : save.mouseLook ? `Mouse looks around (the jet flies on the keys) · hold ${k('freelook')} to fly with the mouse instead · ${k('recenter')} puts the camera back behind the jet<br>`
+      : `Mouse flies the jet · hold ${k('freelook')} and move the mouse to look around · ${k('recenter')} puts the camera back behind the jet<br>`)
+    + (save.ctlMode === 'aim' && !isTouch() ? 'Change keys or switch to Classic controls in Settings' : `Quick look: ${k('lookL')} left · ${k('lookR')} right · ${k('lookU')} up · ${k('lookD')} down · change keys in Settings › Controls`);
+}
+let ctlWait = null, ctlIgnore = 0; // [actionId, slot] waiting for an input
+function renderControls() {
+  const used = {};
+  for (const [id] of ACTIONS) for (const c of save.binds[id]) if (c) (used[c] ||= []).push(id);
+  $('ctlList').innerHTML = ACTIONS.map(([id, label]) => `<div class="cr"><span>${esc(label)}</span>${[0, 1].map(i => {
+    const c = save.binds[id][i], w = ctlWait && ctlWait[0] === id && ctlWait[1] === i;
+    return `<button class="cb${w ? ' wait' : ''}${c && used[c].length > 1 ? ' dup' : ''}" data-a="${id}" data-i="${i}">${w ? 'Press…' : esc(codeLabel(c))}</button>`;
+  }).join('')}</div>`).join('');
+}
+function setBind(code) {
+  const [id, i] = ctlWait; ctlWait = null;
+  if (code !== null) {
+    const kind = ACTIONS.find(a => a[0] === id)[3];
+    if (code && code.startsWith('Wheel') && kind !== 'tap') { $('ctlNote').textContent = 'The wheel can only be used for one-press actions (missile, flares, target, view, pause).'; renderControls(); return; }
+    save.binds[id][i] = code; persist();
+    const clash = code && ACTIONS.filter(a => a[0] !== id && save.binds[a[0]].includes(code)).map(a => a[1]);
+    $('ctlNote').textContent = clash && clash.length ? `${codeLabel(code)} is also used for: ${clash.join(', ')} (shown in red).` : 'Saved.';
+  }
+  renderControls();
+}
+$('ctlBtn').addEventListener('click', () => { ctlWait = null; renderControls(); $('controls').classList.add('on'); });
+$('ctlClose').addEventListener('click', () => { ctlWait = null; $('controls').classList.remove('on'); });
+$('ctlReset').addEventListener('click', () => { save.binds = bindsFrom(); persist(); ctlWait = null; $('ctlNote').textContent = 'Defaults restored.'; renderControls(); });
+$('ctlList').addEventListener('click', e => {
+  const b = e.target.closest('.cb'); if (!b || ctlWait || performance.now() < ctlIgnore) return;
+  ctlWait = [b.dataset.a, +b.dataset.i]; renderControls();
+});
+addEventListener('keydown', e => {
+  if (!ctlWait) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.code === 'Escape') setBind(null); else if (e.code === 'Delete' || e.code === 'Backspace') setBind(''); else setBind(e.code);
+}, true);
+addEventListener('mousedown', e => {
+  if (!ctlWait) return;
+  ctlIgnore = performance.now() + 400; // the click that follows must not start a new rebind
+  if (e.button === 0 && !e.target.closest?.('.cb.wait')) { setBind(null); ctlIgnore = 0; return; } // left click elsewhere cancels
+  e.preventDefault(); e.stopPropagation(); setBind(mouseCode(e));
+}, true);
+addEventListener('mouseup', e => { if (e.button >= 3) e.preventDefault(); }, true); // side buttons never trigger browser Back here
+addEventListener('wheel', e => { if (!ctlWait) return; e.preventDefault(); setBind(e.deltaY < 0 ? 'WheelUp' : 'WheelDown'); }, { capture: true, passive: false });
+
+// Pause menu: Esc/P, the Menu button, or losing the mouse opens it; the match freezes while it is up.
+function setMenu(on) {
+  if (mode !== 'battle' || !battle) return;
+  $('help').style.display = on ? 'block' : 'none';
+  battle.paused = on;
+  if (on && document.pointerLockElement) document.exitPointerLock?.();
+}
+let plT = 0;
+document.addEventListener('pointerlockchange', () => { plT = performance.now(); if (mode === 'battle' && !touch) setMenu(!document.pointerLockElement); });
+addEventListener('keydown', e => {
+  if (mode !== 'battle' || !battle) return;
+  if (e.code === 'Escape' && performance.now() - plT < 400) return; // the browser already handled Esc by releasing the mouse
+  if (e.target?.tagName === 'INPUT') return;
+  if (e.code === 'Escape' || (!e.repeat && save.binds.pause.includes(e.code))) { e.preventDefault(); setMenu(!battle.paused); }
+});
+$('menuBtn').addEventListener('click', () => setMenu(true));
+// Clicking the sky while paused resumes, even where the page can't capture the mouse.
+$('gl').addEventListener('mousedown', e => { if (mode === 'battle' && battle?.paused && !touch && e.button === 0) { setMenu(false); initAudio(); } });
+$('resumeBtn').addEventListener('click', () => {
+  setMenu(false); initAudio(); window.focus?.(); $('gl').focus?.({ preventScroll: true });
+  if (!touch) document.getElementById('gl').requestPointerLock?.()?.catch?.(() => { });
+});
+$('leaveBtn').addEventListener('click', () => { if (battle) endBattle(battle.results(true)); });
+
+function endBattle(res) {
+  if (mode !== 'battle') return;
+  battle.dispose(); battle = null; $('gl').style.cursor = '';
+  touch?.dispose(); touch = null;
+  if (document.fullscreenElement) document.exitFullscreen?.().catch?.(() => { });
+  $('hudc').style.display = 'none';
+  renderer.shadowMap.enabled = Q.shadows;
+  const before = levelOf(save.xp).l;
+  const test = !!testId; testId = null;
+  if (test) { res.xp = { complete: 0, kills: 0, assists: 0, total: 0 }; res.money = 0; }
+  if (!test) save.xp += res.xp.total; save.credits += res.money; save.matches++; if (res.win) save.wins++; save.kills += res.kills;
+  let unlocked = null;
+  if (!test && res.win && !res.abandoned) {
+    const i = stageIdx(save.stageSel);
+    if (i === save.stageMax && i < STAGES.length - 1) { save.stageMax = i + 1; unlocked = STAGES[i + 1]; save.stageSel = unlocked.id; }
+  }
+  persist();
+  const after = levelOf(save.xp).l;
+  mode = 'results'; show('results');
+  $('resTitle').textContent = res.abandoned ? 'SORTIE ABANDONED' : res.win ? 'MISSION COMPLETE' : 'MISSION FAILED';
+  $('resTitle').style.color = res.abandoned ? '#ffc23d' : res.win ? '#9fe6ff' : '#ff8a8a';
+  $('resSub').textContent = (test ? 'Test flight, no rewards · ' : '') + `${modeInfo(res.mode).name} · ${res.modeLine} · ${res.kills} kills · ${res.assists} assists · ${res.deaths} times shot down`;
+  const rows = [
+    ['Match completed', res.abandoned ? 'left early' : '', res.xp.complete + ' XP'],
+    [`Kills × ${res.kills}`, '', res.xp.kills + ' XP'],
+    [`Assists × ${res.assists}`, '', res.xp.assists + ' XP'],
+    ...(res.xp.caps ? [[`Zones captured × ${res.caps}`, '', res.xp.caps + ' XP']] : []),
+    ['Total XP', '', res.xp.total + ' XP', 'tot'],
+    ['Credits earned', `${res.win ? 'Win' : 'Loss'} base ${res.base} × ${res.xp.total} XP ÷ 100`, '+' + res.money.toLocaleString() + ' cr', 'money'],
+  ];
+  if (after > before) rows.push([`Pilot level ${after}!`, '', '▲', 'tot']);
+  if (unlocked) rows.push([`New stage unlocked: ${unlocked.name}`, unlocked.place, '★', 'tot']);
+  $('resRows').innerHTML = rows.map(r => `<div class="rrow ${r[3] || ''}"><span>${r[0]}${r[1] ? `<div class="formula" style="text-align:left">${r[1]}</div>` : ''}</span><b>${r[2]}</b></div>`).join('');
+  [...document.querySelectorAll('.rrow')].forEach((el, i) => setTimeout(() => { el.classList.add('in'); sfx('xp'); }, 300 + i * 320));
+}
+$('resBack').addEventListener('click', () => { renderStageBtn(); mode = 'home'; show('home'); sfx('click'); refreshHome(true); });
+
+// ---------- always landscape ----------
+// Rotation is handled in view.js; re-measure whenever the viewport or device orientation changes.
+let lastVW = 0, lastVH = 0;
+function checkView() { updateView(); if (view.w !== lastVW || view.h !== lastVH) { lastVW = view.w; lastVH = view.h; resize(); } }
+addEventListener('orientationchange', () => setTimeout(checkView, 250));
+screen.orientation?.addEventListener?.('change', () => setTimeout(checkView, 250));
+setInterval(checkView, 1000);
+
+// ---------- stages ----------
+const stageIdx = id => Math.max(0, STAGES.findIndex(s => s.id === id));
+const swatch = s => `linear-gradient(180deg, ${s.swatch[0]} 0%, ${s.swatch[1]} 55%, ${s.swatch[2]} 56%, ${s.swatch[2]} 100%)`;
+function renderStageBtn() {
+  const i = stageIdx(save.stageSel), s = STAGES[i];
+  $('stageLbl').textContent = `${modeInfo(save.modeSel).short} · ${s.name}`;
+  $('stageSw').style.background = swatch(s);
+}
+function renderStages() {
+  $('modeList').innerHTML = MODES.map(m => `<button class="mcard ${m.id === save.modeSel ? 'sel' : ''}" data-mode="${m.id}"><b>${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`).join('');
+  $('stList').innerHTML = STAGES.map((s, i) => {
+    const lock = i > save.stageMax, sel = s.id === save.stageSel;
+    return `<div class="stcard ${lock ? 'lock' : ''} ${sel ? 'sel' : ''}" data-st="${s.id}">
+      <div class="art" style="background:${swatch(s)}"><b>STAGE ${i + 1}</b></div>
+      <div class="bd"><h3 class="title">${s.name}</h3><div class="pl">${s.place}</div><p>${s.blurb}</p>
+      <div class="st">${lock ? `🔒 Win on Stage ${i} to unlock` : sel ? 'Selected' : 'Fly this stage'}</div></div></div>`;
+  }).join('');
+}
+$('stageBtn').addEventListener('click', () => { initAudio(); sfx('click'); renderStages(); $('stages').classList.add('on'); });
+$('modeList').addEventListener('click', e => {
+  const c = e.target.closest('[data-mode]'); if (!c) return;
+  save.modeSel = c.dataset.mode; persist(); sfx('click'); renderStages(); renderStageBtn();
+});
+$('stClose').addEventListener('click', () => { $('stages').classList.remove('on'); sfx('click'); });
+$('stList').addEventListener('click', e => {
+  const c = e.target.closest('[data-st]'); if (!c || c.classList.contains('lock')) return;
+  save.stageSel = c.dataset.st; persist(); sfx('buy'); renderStageBtn(); $('stages').classList.remove('on');
+});
+$('unlockSt').addEventListener('click', () => { save.stageMax = STAGES.length - 1; persist(); sfx('buy'); toast('All stages unlocked'); renderStageBtn(); });
+renderStageBtn();
+
+// ---------- loop ----------
+let last = performance.now(), T = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const raw = (now - last) / 1000, dt = Math.min(raw, .1); last = now; T += dt;
+  if (raw < 0.5) adapt(raw);
+  renderer.info.reset();
+  const c0 = perf.on ? performance.now() : 0;
+  if (mode === 'battle' && battle) {
+    battle.update(dt);
+    rp.scene = battle.scene; rp.camera = battle.camera;
+  } else {
+    hangar.active = mode === 'home';
+    hangar.update(dt, T);
+    rp.scene = hangar.scene; rp.camera = hangar.camera;
+  }
+  bloom.enabled = Q.bloom && (Q.name === 'high' || dynScale > 0.7);
+  const inBattle = mode === 'battle';
+  bloom.strength = inBattle ? .22 : .45; bloom.threshold = inBattle ? .97 : .92;
+  renderer.toneMappingExposure = inBattle ? (battle?.world?.pal.exposure ?? .9) : 1.0;
+  updateGrade(inBattle, T);
+  composer.render(dt);
+  if (perf.on) perfFrame(raw, performance.now() - c0);
+}
+
+// ---------- performance overlay (` key or Settings › Show performance stats) ----------
+const perf = { on: false, el: null, n: 0, ms: 0, cpu: 0, worst: 0, t: 0 };
+function showPerf(on) {
+  perf.on = !!on;
+  if (on && !perf.el) {
+    perf.el = document.createElement('div'); perf.el.id = 'perfHud';
+    perf.el.style.cssText = 'position:fixed;right:6px;top:36%;z-index:60;pointer-events:none;font:11px/1.35 ui-monospace,Menlo,Consolas,monospace;color:#cfe;background:rgba(0,8,16,.72);padding:5px 8px;border-radius:4px;white-space:pre';
+    document.body.appendChild(perf.el);
+  }
+  if (perf.el) perf.el.style.display = on ? 'block' : 'none';
+}
+function perfFrame(raw, cpu) {
+  perf.n++; perf.ms += raw; perf.cpu += cpu; perf.worst = Math.max(perf.worst, raw); perf.t += raw;
+  if (perf.t < .5) return;
+  const I = renderer.info, f = battle?.fx, L = battle?.lod?.stats;
+  perf.el.textContent = `${(perf.n / perf.ms).toFixed(0)} fps  ${(perf.ms / perf.n * 1000).toFixed(1)} ms (worst ${(perf.worst * 1000).toFixed(0)})  cpu ${(perf.cpu / perf.n).toFixed(1)} ms\n`
+    + `draws ${I.render.calls} (scene ${sceneInfo.calls})  tris ${(I.render.triangles / 1000).toFixed(0)}k (scene ${(sceneInfo.tris / 1000).toFixed(0)}k)\n`
+    + (f ? `particles ${f.liveCount?.() ?? '-'}` : 'hangar') + (L ? `  planes near ${L.near} mid ${L.mid} far ${L.far} off ${L.off}` : '') + '\n'
+    + `${Q.name}  dynScale ${dynScale.toFixed(2)}  px ${renderer.getPixelRatio().toFixed(2)}  ${renderer.domElement.width}×${renderer.domElement.height}  bloom ${bloom.enabled ? 'on' : 'off'}  msaa ${composer.renderTarget1.samples}`;
+  perf.n = perf.ms = perf.cpu = perf.worst = perf.t = 0;
+}
+addEventListener('keydown', e => {
+  if (e.code !== 'Backquote' || e.repeat || e.target?.tagName === 'INPUT' || ctlWait) return;
+  save.perfHud = !perf.on; persist(); showPerf(save.perfHud);
+});
+showPerf(save.perfHud);
+
+// Anime grade: per-stage strength (dusk/night stages get more contrast and split), impact frames
+// (frame-counted: 2 frames, then off) and boost speed lines, all fed from the battle.
+const impactSeq = [];
+let lastStyle = null;
+function updateGrade(inBattle, t) {
+  const U = gradeU, on = !!save.style;
+  if (on !== lastStyle) { lastStyle = on; setStyle(on); }
+  U.uStyle.value = on ? 1 : 0; U.uTime.value = t; U.uAspect.value = view.w / view.h;
+  U.uGlowLift.value = bloom.enabled ? 0 : 1;
+  const night = inBattle ? (battle?.world?.pal.night ?? 0) : 0;
+  U.uContrast.value = inBattle ? 1.12 + night * .14 : 1.08; U.uSplit.value = inBattle ? .15 + night * .15 : .12;
+  U.uVig.value = inBattle ? .34 : .26;
+  const ps = inBattle && battle ? battle.post : null;
+  if (ps?.impact) {
+    if (on) { impactSeq.length = 0; impactSeq.push([1, 0], [.75, 1]); U.uImpactPos.value.set(ps.impact.x, ps.impact.y); }
+    ps.impact = null;
+  }
+  const f = impactSeq.shift();
+  U.uImpact.value = f ? f[0] : 0; U.uImpactMode.value = f ? f[1] : 0;
+  U.uSpeed.value = on && ps ? ps.speed : 0;
+}
+
+function boot() {
+  hangar = new Hangar(renderer);
+  resize();
+  addEventListener('resize', resize);
+  show('home');
+  refreshHome(true);
+  $('loading').remove();
+  requestAnimationFrame(frame);
+  window.__game = { get battle() { return battle; }, get hangar() { return hangar; }, save, startLobby, startBattle, selectSlot, endBattle, Q, renderer, get dynScale() { return dynScale; }, setQuality: q => { save.qSel = q; applyQuality(); } };
+}
+try { boot(); } catch (e) { $('loading').textContent = 'Could not start WebGL: ' + e.message; console.error(e); }

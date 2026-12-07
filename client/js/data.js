@@ -1,0 +1,430 @@
+// Aircraft and part catalogue. Figures are loosely based on public specs of real
+// aircraft classes, scaled for arcade play. Names, liveries and art are original.
+
+// Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
+// a real-world-style name, a visible model change and a gameplay effect.
+export const SLOT_DEFS = {
+  prop: [
+    { id: 'engine', name: 'Engine', group: 'Propulsion', fx: 'Top speed, acceleration',
+      opts: ['V12 inline · 1,200 hp', 'V12, two-stage supercharger · 1,600 hp', 'V12, water-methanol boost · 2,000 hp'] },
+    { id: 'propeller', name: 'Propeller', group: 'Propulsion', fx: 'Acceleration, low-speed turning',
+      opts: ['3-blade constant-speed', '4-blade wide-chord', '5-blade paddle'] },
+    { id: 'wings', name: 'Wings', group: 'Airframe', fx: 'Turn rate, roll rate',
+      opts: ['Standard wing', 'Clipped tips, landing light', 'Wing fences, leading-edge cuffs'] },
+    { id: 'airframe', name: 'Tail and frame', group: 'Airframe', fx: 'Hull strength, stability',
+      opts: ['Standard tail', 'Reinforced fin leading edges', 'Stressed-skin frame, tail plates'] },
+    { id: 'armor', name: 'Armour', group: 'Airframe', fx: 'Damage taken',
+      opts: ['No armour', 'Pilot plate, dorsal fillet', 'Armoured cowl, self-sealing tanks'] },
+    { id: 'fuel', name: 'Fuel tanks', group: 'Airframe', fx: 'Boost (WEP) duration',
+      opts: ['Internal tanks only', '1 × centreline drop tank', '2 × underwing drop tanks'] },
+    { id: 'guns', name: 'Guns', group: 'Weapons', fx: 'Gun damage, rate of fire',
+      opts: ['4 × 12.7 mm MG', '6 × 12.7 mm MG', '2 × 20 mm cannon + 6 × 12.7 mm'] },
+    { id: 'ordnance', name: 'Rockets', group: 'Weapons', fx: 'Rocket count',
+      opts: ['2 × unguided rockets', '4 × rockets on rails', '6 × rockets, zero-length rails'] },
+    { id: 'sight', name: 'Gunsight', group: 'Sensors', fx: 'Lead indicator range, accuracy',
+      opts: ['Fixed ring-and-bead sight', 'Reflector gunsight', 'Gyro lead-computing sight'] },
+    { id: 'radar', name: 'Radar', group: 'Sensors', fx: 'Detection range',
+      opts: ['Visual spotting only', 'Tail-warning receiver', 'Airborne intercept radar pod'] },
+    { id: 'cm', name: 'Countermeasures', group: 'Defence', fx: 'Break enemy pursuit (V)',
+      opts: ['None fitted', 'Window chaff bundles × 2', 'Chaff × 3 + smoke canisters'] },
+  ],
+  jet: [
+    { id: 'engine', name: 'Engine', group: 'Propulsion', fx: 'Top speed, acceleration, burner colour',
+      opts: ['Low-bypass turbofan · 105 kN', 'Uprated turbofan · 129 kN', 'Supercruise turbofan · 156 kN'] },
+    { id: 'nozzle', name: 'Nozzle', group: 'Propulsion', fx: 'Turn rate, burner thrust',
+      opts: ['Fixed convergent nozzle', 'Variable petal nozzle', 'Thrust-vectoring nozzle'] },
+    { id: 'wings', name: 'Wings', group: 'Airframe', fx: 'Turn rate, roll rate',
+      opts: ['Standard wing and LERX', 'Leading-edge flaps, painted tips', 'Vortex fences, high-AoA strakes'] },
+    { id: 'airframe', name: 'Airframe', group: 'Airframe', fx: 'Hull strength',
+      opts: ['Standard airframe', 'Reinforced tails', 'Composite dorsal armour'] },
+    { id: 'fuel', name: 'Fuel', group: 'Airframe', fx: 'Afterburner duration',
+      opts: ['Internal fuel', 'Conformal fuel tanks', 'CFTs + centreline tank'] },
+    { id: 'radar', name: 'Radar', group: 'Sensors', fx: 'Detection range, lock time',
+      opts: ['Pulse-Doppler, mechanical scan', 'Passive ESA (PESA)', 'Active ESA (AESA)'] },
+    { id: 'sensors', name: 'IR sensors', group: 'Sensors', fx: 'Lock cone width',
+      opts: ['Radar warning receiver only', 'IRST sensor ball', 'IRST + targeting pod'] },
+    { id: 'missiles', name: 'Missile stack', group: 'Weapons', fx: 'Missile count and reach',
+      opts: ['2 × short-range IR', '2 × SR IR + 2 × medium-range radar', '2 × SR IR + 4 × medium-range radar'] },
+    { id: 'gun', name: 'Gun', group: 'Weapons', fx: 'Gun damage, rate of fire',
+      opts: ['20 mm rotary cannon', '25 mm five-barrel rotary', '30 mm high-velocity cannon'] },
+    { id: 'cm', name: 'Countermeasures', group: 'Defence', fx: 'Decoys and enemy lock time',
+      opts: ['Flares × 3', 'Flares + chaff × 5', 'Flares, chaff + ECM jammer pod'] },
+  ],
+};
+// Radial-engine airframes get their own engine names
+const RADIAL = ['14-cyl radial · 950 hp', '14-cyl radial, two-speed blower · 1,130 hp', '18-cyl radial · 1,900 hp'];
+
+export function slotsFor(ac) {
+  return SLOT_DEFS[ac.era].map(sl => sl.id === 'engine' && ac.id === 'reisen' ? { ...sl, opts: RADIAL } : sl);
+}
+export function defaultParts(ac) { const o = {}; for (const sl of SLOT_DEFS[ac.era]) o[sl.id] = 0; return o; }
+export const SLOTS = SLOT_DEFS.prop; // legacy
+
+export const TIERS = ['Mk I', 'Mk II', 'Mk III'];
+
+// Base stats are at Mk I; every part tier adds a fixed share.
+export const AIRCRAFT = [
+  {
+    id: 'kestrel', gen: 'props', name: 'Kestrel P-1', era: 'prop', price: 0,
+    inspired: 'Late-war long-range escort fighter (P-51 class): laminar-flow wing, belly radiator scoop, bubble canopy.',
+    real: { speed: '703 km/h', ceiling: '12,800 m', guns: '6 × 12.7 mm' },
+    stats: { speed: 175, accel: 30, turn: 1.15, roll: 3.2, hp: 100, gun: 9, ordnance: 'rockets', lock: 0, radar: 2200 },
+    paint: { base: 0xb9c2c9, trim: 0x1f6fd6, accent: 0xf2c230, metal: 0.75, rough: 0.35 },
+  },
+  {
+    id: 'gale', gen: 'props', name: 'Gale Mk IX', era: 'prop', price: 3200,
+    inspired: 'Elliptical-wing interceptor (Spitfire class): thin elliptical wing, inline V12, tight turning circle.',
+    real: { speed: '650 km/h', ceiling: '13,100 m', guns: '2 × 20 mm, 2 × 12.7 mm' },
+    stats: { speed: 168, accel: 32, turn: 1.4, roll: 3.0, hp: 90, gun: 11, ordnance: 'rockets', lock: 0, radar: 2200 },
+    paint: { base: 0x5d6b4a, trim: 0x8c7a5b, accent: 0xd8423a, metal: 0.2, rough: 0.6 },
+  },
+  {
+    id: 'reisen', gen: 'props', name: 'Hayate R-0', era: 'prop', price: 2600,
+    inspired: 'Carrier-based lightweight fighter (A6M class): radial engine, long greenhouse canopy, very light airframe.',
+    real: { speed: '533 km/h', ceiling: '10,000 m', guns: '2 × 20 mm, 2 × 7.7 mm' },
+    stats: { speed: 158, accel: 34, turn: 1.6, roll: 3.4, hp: 75, gun: 10, ordnance: 'rockets', lock: 0, radar: 2200 },
+    paint: { base: 0xd9d4c0, trim: 0x2b2b2b, accent: 0xc0392b, metal: 0.15, rough: 0.55 },
+  },
+  {
+    id: 'lance', gen: 'g4', name: 'F-16C Viper', era: 'jet', price: 9000,
+    inspired: 'Lightweight multirole jet (F-16 type): chin intake, blended wing-body, frameless bubble canopy, fly-by-wire.',
+    real: { speed: 'Mach 2.0', ceiling: '15,240 m', guns: '1 × 20 mm rotary' },
+    stats: { speed: 330, accel: 70, turn: 1.55, roll: 4.6, hp: 140, gun: 14, ordnance: 'missiles', lock: 1.6, radar: 4200 },
+    paint: { base: 0x8d98a3, trim: 0x5b6670, accent: 0x29b6f6, metal: 0.35, rough: 0.45 },
+  },
+  {
+    id: 'thunder', gen: 'g45', name: 'JF-17 Thunder', era: 'jet', price: 7000,
+    inspired: 'Light multirole jet (JF-17 type): diverterless side intakes, LERX, single tall fin, nimble and cheap to run.',
+    real: { speed: 'Mach 1.6', ceiling: '16,900 m', guns: '1 × 23 mm twin-barrel' },
+    stats: { speed: 320, accel: 66, turn: 1.52, roll: 4.5, hp: 130, gun: 15, ordnance: 'missiles', lock: 1.6, radar: 4000 },
+    paint: { base: 0x9aa6a8, trim: 0x6e7b6a, accent: 0x2ecc71, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'borei', gen: 'g4', name: 'Borei S-27', era: 'jet', price: 15000,
+    inspired: 'Heavy air-superiority jet (Su-27 class): twin engines in widely spaced nacelles, twin tails, large LERX.',
+    real: { speed: 'Mach 2.35', ceiling: '19,000 m', guns: '1 × 30 mm' },
+    stats: { speed: 350, accel: 72, turn: 1.6, roll: 4.0, hp: 180, gun: 18, ordnance: 'missiles', lock: 1.4, radar: 4800 },
+    paint: { base: 0x9fb8c8, trim: 0x3f6b8a, accent: 0xe0e6ea, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'rafale', gen: 'g45', name: 'Rafale C', era: 'jet', price: 18000,
+    inspired: 'Omnirole delta-canard jet (Rafale type): close-coupled canards, cranked delta wing, twin engines side by side.',
+    real: { speed: 'Mach 1.8', ceiling: '15,800 m', guns: '1 × 30 mm' },
+    stats: { speed: 345, accel: 76, turn: 1.72, roll: 4.9, hp: 155, gun: 17, ordnance: 'missiles', lock: 1.35, radar: 5000 },
+    paint: { base: 0x6f7a85, trim: 0x3c4652, accent: 0x4fc3f7, metal: 0.35, rough: 0.45 },
+  },
+  {
+    id: 'f35', gen: 'g5', name: 'F-35A Lightning', era: 'jet', price: 22000,
+    inspired: 'Stealth multirole jet (F-35 type): one large engine, diverterless intakes, canted twin tails, internal weapon bays.',
+    real: { speed: 'Mach 1.6', ceiling: '15,240 m', guns: '1 × 25 mm four-barrel' },
+    stats: { speed: 335, accel: 74, turn: 1.6, roll: 4.5, hp: 165, gun: 16, ordnance: 'missiles', lock: 1.15, radar: 5800 },
+    paint: { base: 0x6d7378, trim: 0x50565b, accent: 0xff9800, metal: 0.4, rough: 0.55 },
+  },
+  {
+    id: 'j35', gen: 'g5', name: 'J-35', era: 'jet', price: 23000,
+    inspired: 'Twin-engine medium stealth fighter (J-35 type): diverterless intakes, canted tails, internal bays. Figures are public estimates.',
+    real: { speed: 'Mach 1.8 (est.)', ceiling: '16,000 m (est.)', guns: '1 × 30 mm (est.)' },
+    stats: { speed: 355, accel: 78, turn: 1.66, roll: 4.6, hp: 165, gun: 17, ordnance: 'missiles', lock: 1.15, radar: 5600 },
+    paint: { base: 0x7b858c, trim: 0x4a545b, accent: 0xffd54f, metal: 0.4, rough: 0.5 },
+  },
+  {
+    id: 'wraith', gen: 'g5', name: 'F-22A Raptor', era: 'jet', price: 24000,
+    inspired: 'Stealth air-dominance jet (F-22 type): diamond wing, canted twin tails, 2D thrust-vectoring nozzles, supercruise.',
+    real: { speed: 'Mach 2.25', ceiling: '19,800 m', guns: '1 × 20 mm rotary' },
+    stats: { speed: 370, accel: 80, turn: 1.75, roll: 4.8, hp: 170, gun: 15, ordnance: 'missiles', lock: 1.1, radar: 5600 },
+    paint: { base: 0x5c6268, trim: 0x474c52, accent: 0xffb300, metal: 0.4, rough: 0.5 },
+  },
+  {
+    id: 'f15', gen: 'g4', name: 'F-15C Eagle', era: 'jet', price: 17000,
+    inspired: 'Heavy air-superiority jet (F-15 type): big raked box intakes, tall bubble canopy, broad flat body, twin fins on tail booms, huge thrust.',
+    real: { speed: 'Mach 2.5', ceiling: '20,000 m', guns: '1 × 20 mm rotary' },
+    stats: { speed: 365, accel: 80, turn: 1.56, roll: 4.3, hp: 185, gun: 14, ordnance: 'missiles', lock: 1.35, radar: 5400 },
+    paint: { base: 0x8f9aa6, trim: 0x6f7c8a, accent: 0xe53935, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'mig29', gen: 'g4', name: 'MiG-29 Fulcrum', era: 'jet', price: 12000,
+    inspired: 'Light twin-engine fighter (MiG-29 type): drooped nose, ogival LERX, underslung wedge intakes, nacelles apart on a lifting body, twin fins.',
+    real: { speed: 'Mach 2.25', ceiling: '18,000 m', guns: '1 × 30 mm' },
+    stats: { speed: 340, accel: 74, turn: 1.68, roll: 4.6, hp: 150, gun: 18, ordnance: 'missiles', lock: 1.45, radar: 4400 },
+    paint: { base: 0xa3adb3, trim: 0x77898a, accent: 0xd84a3a, metal: 0.25, rough: 0.55 },
+  },
+  {
+    id: 'typhoon', gen: 'g45', name: 'Eurofighter Typhoon', era: 'jet', price: 21000,
+    inspired: 'Agile delta-canard fighter (Typhoon type): canards on the nose, chin "smiling" intake, cropped delta wing, single fin, twin engines.',
+    real: { speed: 'Mach 2.0', ceiling: '16,765 m', guns: '1 × 27 mm' },
+    stats: { speed: 360, accel: 82, turn: 1.74, roll: 5.0, hp: 160, gun: 16, ordnance: 'missiles', lock: 1.2, radar: 5400 },
+    paint: { base: 0x9aa2a9, trim: 0x7c848b, accent: 0x29b6f6, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'f14', gen: 'g4', name: 'F-14B Tomcat', era: 'jet', price: 16000,
+    inspired: 'Carrier fleet-defence fighter (F-14 type): wings that spread for slow flight and sweep back at speed, two-seat cockpit, wide-set engines with a flat "pancake" between them, twin fins, long-range radar.',
+    real: { speed: 'Mach 2.34', ceiling: '16,150 m', guns: '1 × 20 mm rotary' },
+    stats: { speed: 360, accel: 76, turn: 1.52, roll: 4.0, hp: 190, gun: 14, ordnance: 'missiles', lock: 1.4, radar: 6200 },
+    paint: { base: 0x9aa3ab, trim: 0x78828c, accent: 0xffc107, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'j20', gen: 'g5', name: 'J-20 Mighty Dragon', era: 'jet', price: 23500,
+    inspired: 'Long-range heavy stealth fighter (J-20 type): long chined nose, canards over side DSI intakes, delta wing with LERX, canted all-moving fins and ventral fins, internal bays. Figures are public estimates.',
+    real: { speed: 'Mach 2.0 (est.)', ceiling: '20,000 m (est.)', guns: 'none (game fits one)' },
+    stats: { speed: 365, accel: 78, turn: 1.66, roll: 4.5, hp: 175, gun: 14, ordnance: 'missiles', lock: 1.1, radar: 6000 },
+    paint: { base: 0x5f676e, trim: 0x454c53, accent: 0xffca28, metal: 0.4, rough: 0.5 },
+  },
+  {
+    id: 'm2k', gen: 'g4', name: 'Mirage 2000-5', era: 'jet', price: 13000,
+    inspired: 'Light delta-wing interceptor (Mirage 2000 type): big tailless delta, half-cone side intakes, fixed refuelling probe, single engine, superb roll rate.',
+    real: { speed: 'Mach 2.2', ceiling: '17,060 m', guns: '2 × 30 mm' },
+    stats: { speed: 350, accel: 76, turn: 1.64, roll: 5.3, hp: 140, gun: 18, ordnance: 'missiles', lock: 1.3, radar: 4800 },
+    paint: { base: 0x8c9cad, trim: 0x6e7f91, accent: 0x1e88e5, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'f18', gen: 'g4', name: 'F/A-18C Hornet', era: 'jet', price: 14500,
+    inspired: 'Carrier multirole fighter (F/A-18 type): long leading-edge extensions, intakes tucked under them, twin outward-canted fins, very high angle-of-attack handling.',
+    real: { speed: 'Mach 1.8', ceiling: '15,240 m', guns: '1 × 20 mm rotary' },
+    stats: { speed: 340, accel: 76, turn: 1.7, roll: 4.4, hp: 165, gun: 15, ordnance: 'missiles', lock: 1.3, radar: 5000 },
+    paint: { base: 0x8e98a3, trim: 0x6f7a86, accent: 0xff7043, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'gripen', gen: 'g45', name: 'JAS 39 Gripen', era: 'jet', price: 18000,
+    inspired: 'Light delta-canard fighter (Gripen type): small and nimble, close-coupled canards over side intakes, cropped delta wing, single engine, side airbrakes.',
+    real: { speed: 'Mach 2.0', ceiling: '15,240 m', guns: '1 × 27 mm' },
+    stats: { speed: 345, accel: 80, turn: 1.78, roll: 5.0, hp: 135, gun: 17, ordnance: 'missiles', lock: 1.15, radar: 5000 },
+    paint: { base: 0x8d969d, trim: 0x6c757c, accent: 0xfdd835, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'su57', gen: 'g5', name: 'Su-57 Felon', era: 'jet', price: 23000,
+    inspired: 'Heavy stealth fighter (Su-57 type): wide lifting body, engines far apart, all-moving canted fins, leading-edge vortex controllers, 3-D thrust vectoring, internal bays between the nacelles.',
+    real: { speed: 'Mach 2.0', ceiling: '20,000 m', guns: '1 × 30 mm' },
+    stats: { speed: 365, accel: 80, turn: 1.78, roll: 4.7, hp: 175, gun: 16, ordnance: 'missiles', lock: 1.15, radar: 5800 },
+    paint: { base: 0x7d8a96, trim: 0x5b6875, accent: 0x4fc3f7, metal: 0.4, rough: 0.5 },
+  },
+];
+
+export const byId = id => AIRCRAFT.find(a => a.id === id);
+
+// ---------- Generation ladder ----------
+// Owning UNLOCK_N aircraft in a tier opens the next tier that has aircraft in it (empty tiers are
+// skipped until their roster is built). A tier you already own an aircraft in always stays open.
+export const GENS = [
+  { id: 'props', name: 'Props', blurb: 'Piston fighters of the 1940s' },
+  { id: 'g1', name: 'Gen 1', blurb: 'First jets, guns only' },
+  { id: 'g2', name: 'Gen 2', blurb: 'Supersonic, first missiles' },
+  { id: 'g3', name: 'Gen 3', blurb: 'Radar missiles, multirole' },
+  { id: 'g35', name: 'Gen 3.5', blurb: 'Upgraded third generation' },
+  { id: 'g4', name: 'Gen 4', blurb: 'Agile fly-by-wire fighters' },
+  { id: 'g45', name: 'Gen 4.5', blurb: 'Modern avionics, low observability' },
+  { id: 'g5', name: 'Gen 5', blurb: 'Stealth, internal weapons bays' },
+];
+export const UNLOCK_N = 3;
+export const genIdx = id => GENS.findIndex(g => g.id === id);
+export const genOf = ac => GENS[genIdx(ac.gen)];
+// Plain-data view of the ladder for a fleet ({ id: kit }): open flag, owned count and what opens it.
+export function tierState(fleet) {
+  const out = []; let prev = null, prevOpen = true;
+  for (const g of GENS) {
+    const acs = AIRCRAFT.filter(a => a.gen === g.id);
+    if (!acs.length) continue;
+    const owned = acs.filter(a => fleet[a.id]).length;
+    const open = !prev || owned > 0 || (prevOpen && prev.owned >= UNLOCK_N);
+    const st = { ...g, acs, owned, open, need: prev ? Math.max(0, UNLOCK_N - prev.owned) : 0, from: prev?.name ?? null };
+    out.push(st); prev = st; prevOpen = open;
+  }
+  return out;
+}
+// Opponent pool for matchmaking: your tier and the populated tiers next to it on the ladder.
+export function matchPool(ac) {
+  const gi = genIdx(ac.gen);
+  return AIRCRAFT.filter(a => a.era === ac.era && Math.abs(genIdx(a.gen) - gi) <= 1);
+}
+
+// ---------- Missile parts ----------
+// Every missile is built from parts. `gen` is the earliest tier (index into GENS) that can fit the part.
+// Numbers are multipliers on the missile family's base figures (battle.js MSL_BASE).
+export const MSL_PARTS = {
+  seeker: {
+    SR: [
+      { id: 'rear', name: 'Rear-aspect IR', gen: 2, note: 'Locks only from behind the target. Cheap and quick.', lockK: .85, aspect: 60 },
+      { id: 'all', name: 'All-aspect IR', gen: 3, note: 'Locks from any angle inside the cone.' },
+      { id: 'hobs', name: 'High off-boresight IR', gen: 6, note: 'Very wide cone and gimbal, a little slower to lock.', coneK: 1.6, gimbal: 1.4, lockK: 1.2, range: .9 },
+      { id: 'img', name: 'Imaging IR', gen: 7, note: 'Hard to fool with flares, narrower cone.', coneK: .85, lockK: 1.15, flareK: .45 },
+    ],
+    MR: [
+      { id: 'sarh', name: 'Semi-active radar', gen: 3, note: 'Your radar guides it: keep the lock until it hits. Resists chaff, longer reach.', sarh: true, range: 1.15, chaffK: .6 },
+      { id: 'arh', name: 'Active radar', gen: 5, note: 'Fire and forget once it is on its way.' },
+      { id: 'dual', name: 'Dual-mode radar + IR', gen: 6, note: 'Hard to decoy with chaff or flares, slow to lock, one fewer carried.', lockK: 1.3, chaffK: .45, carry: -1 },
+    ],
+  },
+  motor: [
+    { id: 'short', name: 'Short burn', gen: 2, note: 'Hard kick off the rail, short reach.', thrust: 1.45, burn: .55, range: .8 },
+    { id: 'long', name: 'Long burn', gen: 2, note: 'Balanced speed and reach.' },
+    { id: 'pulse', name: 'Dual-pulse', gen: 6, note: 'A second burn near the target keeps it fast at the end.', pulse: true, range: 1.1 },
+    { id: 'ramjet', name: 'Ramjet', gen: 6, cls: 'MR', note: 'Keeps pushing the whole flight: huge reach, slow off the rail, one fewer carried.', ramjet: true, thrust: .45, burn: 3.2, range: 1.5, carry: -1 },
+  ],
+  warhead: [
+    { id: 'frag', name: 'Blast-fragmentation', gen: 2, note: 'Wide hit radius, normal damage.' },
+    { id: 'rod', name: 'Continuous rod', gen: 3, note: 'Smaller radius, more damage.', fuse: .8, dmg: 1.2 },
+    { id: 'htk', name: 'Hit-to-kill', gen: 6, note: 'Must almost touch the target, huge damage.', fuse: .45, dmg: 1.6 },
+  ],
+  profile: [
+    { id: 'direct', name: 'Direct', gen: 2, note: 'Flies straight at the target.' },
+    { id: 'loft', name: 'Lofted', gen: 5, cls: 'MR', note: 'Climbs first for thinner air: more reach, longer minimum range.', loft: true, range: 1.2, rMin: 2 },
+  ],
+  smoke: [
+    { id: 'smoky', name: 'Smoky motor', gen: 2, note: 'Normal thrust, thick trail.' },
+    { id: 'low', name: 'Low-smoke motor', gen: 5, note: 'Faint trail: enemies notice it later. Slightly less thrust.', low: true, thrust: .92 },
+  ],
+};
+export const MSL_SLOTS = [['seeker', 'Seeker'], ['motor', 'Motor'], ['warhead', 'Warhead'], ['profile', 'Flight profile'], ['smoke', 'Motor smoke']];
+// Options for one slot of one missile class on an aircraft (with an `ok` flag for its generation).
+export function mslOpts(ac, cls, slot) {
+  const list = slot === 'seeker' ? MSL_PARTS.seeker[cls] : MSL_PARTS[slot];
+  const gi = genIdx(ac.gen);
+  return list.filter(o => !o.cls || o.cls === cls).map(o => ({ ...o, ok: gi >= o.gen }));
+}
+// Default fit: the best-rounded option the generation allows.
+const MSL_DEF = { seeker: { SR: ['all', 'rear'], MR: ['arh', 'sarh'] }, motor: ['long'], warhead: ['frag'], profile: ['direct'], smoke: ['smoky'] };
+export function mslFit(ac, fit = {}) {
+  const out = {};
+  for (const cls of ['SR', 'MR']) {
+    out[cls] = {};
+    for (const [slot] of MSL_SLOTS) {
+      const opts = mslOpts(ac, cls, slot), want = fit?.[cls]?.[slot];
+      const def = (slot === 'seeker' ? MSL_DEF.seeker[cls] : MSL_DEF[slot]).find(id => opts.find(o => o.id === id && o.ok)) ?? opts.find(o => o.ok)?.id;
+      out[cls][slot] = opts.find(o => o.id === want && o.ok) ? want : def;
+    }
+  }
+  return out;
+}
+// A random legal fit for AI pilots.
+export function mslRandom(ac) {
+  const f = { SR: {}, MR: {} };
+  for (const cls of ['SR', 'MR']) for (const [slot] of MSL_SLOTS) {
+    let ok = mslOpts(ac, cls, slot).filter(o => o.ok);
+    if (ok.length > 2) ok = ok.filter(o => o.id !== 'rear'); // bots in all-aspect eras skip the rear-aspect seeker
+    f[cls][slot] = ok[Math.floor(Math.random() * ok.length)].id;
+  }
+  return mslFit(ac, f);
+}
+// Combined part modifiers for one missile class (plain data, used by battle.js to build the weapon).
+export function mslMods(ac, fit, cls) {
+  const F = mslFit(ac, fit)[cls], m = { thrust: 1, burn: 1, range: 1, lockK: 1, coneK: 1, gimbal: 1, fuse: 1, dmg: 1, flareK: 1, chaffK: 1, rMin: 1, carry: 0 };
+  const flags = {};
+  for (const [slot] of MSL_SLOTS) {
+    const o = mslOpts(ac, cls, slot).find(x => x.id === F[slot]);
+    for (const [k, v] of Object.entries(o)) {
+      if (['id', 'name', 'gen', 'note', 'ok', 'cls'].includes(k)) continue;
+      if (typeof v === 'number' && k in m) m[k] = k === 'carry' ? m[k] + v : m[k] * v; else flags[k] = v;
+    }
+  }
+  return { ...m, ...flags, fit: F };
+}
+
+// Internal weapons-bay launch sequence (stealth jets), seconds after the trigger. Shared by the game
+// logic (when the missile is released) and the render side (doors, ejector, trapeze rail), so both stay
+// in step from plain data. main: doors open -> missile shown in the bay -> ejector stroke -> release
+// (falls clear, motor lights after the weapon's drop time). side (F-22 SRM): door opens -> trapeze swings
+// the missile out -> motor lights on the rail and it leaves -> rail retracts -> door closes.
+// (While the doors are open the jet would show a short burst of extra radar signature; not modelled.)
+export const BAY_T = {
+  open: .28,      // main-bay doors fully open
+  show: .14,      // missile visible in the open bay
+  stroke: .07,    // ejector stroke, ends at release
+  ejSpawn: .32,   // main-bay release (logic missile spawned)
+  sideOpen: .2,   // side-bay door fully open
+  trap: .12,      // trapeze swing-out after the door is open
+  sideSpawn: .34, // SRM leaves the rail (motor lit)
+  railHold: .1,   // rail stays out after the missile left
+  railIn: .25,    // rail retract time
+  close: .4,      // doors start closing this long after the missile is clear
+  closeT: .45,    // door closing time
+};
+
+// Price of upgrading a slot to a tier (tier index 1 or 2), scales with the airframe and slot weight.
+const SLOT_WEIGHT = { engine: 1.3, nozzle: 1, propeller: .8, wings: 1.1, airframe: .9, armor: .8, fuel: .6, guns: 1, gun: .9, ordnance: .8, missiles: 1.3, sight: .6, radar: 1.1, sensors: .9, cm: .8 };
+export function partPrice(ac, tier, slot = 'engine') {
+  const scale = ac.era === 'jet' ? 2.5 : 1;
+  const mult = 1 + AIRCRAFT.indexOf(ac) * 0.15;
+  return Math.round((tier === 1 ? 600 : 1600) * scale * mult * (SLOT_WEIGHT[slot] ?? 1) / 50) * 50;
+}
+
+// Effective stats from airframe and part tiers.
+export function effectiveStats(ac, parts) {
+  const s = { ...ac.stats };
+  const t = k => parts?.[k] ?? 0;
+  const jet = ac.era === 'jet';
+  s.speed *= 1 + 0.07 * t('engine');
+  s.accel *= 1 + 0.14 * t('engine') + (jet ? 0.06 * t('nozzle') : 0.12 * t('propeller'));
+  s.turn *= 1 + 0.08 * t('wings') + (jet ? 0.06 * t('nozzle') : 0.03 * t('propeller'));
+  s.roll *= 1 + 0.1 * t('wings');
+  s.hp *= 1 + 0.12 * t('airframe') + (jet ? 0 : 0.15 * t('armor'));
+  s.armor = jet ? 1 - 0.06 * t('airframe') : 1 - 0.1 * t('armor'); // damage multiplier
+  s.boostTime = 7 * (1 + 0.4 * t('fuel'));
+  if (jet) {
+    s.gun *= 1 + 0.2 * t('gun');
+    s.gunRate = [22, 26, 17][t('gun')];
+    if (t('gun') === 2) s.gun *= 1.5;
+    s.ordnanceCount = 2 + 2 * t('missiles');
+    s.mrCount = 2 * t('missiles');
+    s.radar *= 1 + 0.2 * t('radar');
+    s.lock *= 1 - 0.15 * t('radar');
+    s.lockCone = 26 + 7 * t('sensors');
+    s.cmCount = [3, 5, 5][t('cm')];
+    s.decoy = [.6, .75, .8][t('cm')];
+    s.ecm = t('cm') >= 2;
+    s.pipRange = 1500;
+    s.spread = .012;
+  } else {
+    s.gun *= 1 + 0.2 * t('guns');
+    s.gunRate = 16 + 2 * t('guns');
+    s.ordnanceCount = 2 + 2 * t('ordnance');
+    s.radar *= 1 + 0.3 * t('radar');
+    s.lock = 0; s.lockCone = 0; s.mrCount = 0;
+    s.cmCount = [0, 2, 3][t('cm')];
+    s.decoy = 0; s.ecm = false;
+    s.pipRange = [700, 1100, 1500][t('sight')];
+    s.spread = [.016, .011, .007][t('sight')];
+  }
+  s.fm = flightModel(ac, s);
+  return s;
+}
+
+// Flight-model constants derived from the stats (used by Battle.fly). Accelerations are per unit mass (m/s²),
+// densities are relative to the reference combat altitude FM_HREF.
+//   lift  a_L = rho·v²·Lk·CL,   CL = CLa·alpha (falls off past alphaS = CLmax/CLa)
+//   drag  a_D = rho·v²·Lk·(CD0 + Ki·CL²)  (+ speedbrake)
+//   thrust a_T = T0·shape(v)·rho^0.7 (× ab when boosting)
+// Lk is the airframe's wing loading (from base stats, so upgrades don't move it): corner speed of the
+// unmodified airframe = cornerF·base speed. CD0 is solved so 1-G level top speed at FM_HREF is dryF·speed and
+// ab so it is abF·speed with the burner. speed → drag/thrust calibration, accel → thrust-to-weight,
+// turn → G limit and CLmax, roll → roll authority.
+export const FM_G = 9.81, FM_H = 8500, FM_HREF = 1500;
+export function flightModel(ac, s) {
+  const jet = ac.era === 'jet', b = ac.stats;
+  const tRef = jet ? 1.6 : 1.4;
+  const CLa = jet ? 4.2 : 5.0;
+  const cl0 = jet ? 1.25 : 1.45, n0 = jet ? 9 : 7.5;
+  const gmax = Math.min(jet ? 9.9 : 8.2, n0 * Math.pow(s.turn / tRef, .3));
+  const CLmax = cl0 * Math.pow(s.turn / tRef, .55);
+  const vc0 = (jet ? .6 : .7) * b.speed * Math.pow(tRef / b.turn, .25);
+  const Lk = n0 * FM_G / (cl0 * Math.pow(b.turn / tRef, .55) * vc0 * vc0);
+  const Ki = jet ? .15 : .085;
+  const dryF = jet ? .9 : .92, abF = jet ? 1.2 : 1.12;
+  const T0 = FM_G * s.accel / (jet ? 110 : 80);
+  const shape = jet ? v => 1 + .15 * v / s.speed : v => Math.max(.35, 1.3 - .6 * v / s.speed);
+  const drag = (v, cd0) => { const qq = v * v * Lk, cl = FM_G / qq; return qq * (cd0 + Ki * cl * cl); };
+  const vd = dryF * s.speed, va = abF * s.speed;
+  const qd = vd * vd * Lk, cld = FM_G / qd;
+  const CD0 = T0 * shape(vd) / qd - Ki * cld * cld;
+  const ab = drag(va, CD0) / (T0 * shape(va));
+  return { jet, CLa, CLmax, alphaS: CLmax / CLa, gmax, gmin: jet ? -3 : -2.5, Lk, Ki, CD0, T0, ab, shape, rollMax: s.roll, vRoll: (jet ? .55 : .6) * b.speed, g: FM_G, H: FM_H, href: FM_HREF };
+}
+
+// Rewards, as specified.
+export const XP_RULES = { complete: 100, kill: 100, assist: 25 };
+export const MONEY_BASE = { win: 200, loss: 100 };
+
+export const SQUAD_NAMES = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'];
+export const SECTOR_NAMES = ['Sector 1 Reef', 'Sector 2 Strait', 'Sector 3 Atoll', 'Sector 4 Cape', 'Sector 5 Shoal'];
+
+export const CALLSIGNS = ['Talon', 'Ember', 'Nimbus', 'Rook', 'Vesper', 'Kite', 'Halo', 'Ronin', 'Flint', 'Sable',
+  'Comet', 'Wisp', 'Brass', 'Jolt', 'Mako', 'Orca', 'Pike', 'Quill', 'Raze', 'Sora', 'Tempest', 'Umbra', 'Vane', 'Wren',
+  'Yuki', 'Zephyr', 'Ash', 'Bolt', 'Cinder', 'Drift', 'Echo', 'Fang', 'Gust', 'Hex', 'Iris', 'Jinx', 'Koi', 'Lark', 'Moth', 'Nova'];

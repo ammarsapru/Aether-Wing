@@ -1,0 +1,766 @@
+import { view, pt, local } from './view.js?v=34';
+// In-flight effects: particles, tracers, flames, explosions.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { softTexture, toonOn } from './materials.js?v=34';
+import { missileGeo } from './geo.js?v=34';
+import { animateRig, rigBayStart } from './anim.js?v=34';
+import { Q } from './quality.js?v=34';
+// missile motor ignition (all styles): flash size/grow (m, m/s) and life (s), smoke puff count and size (m)
+const IGN = { size: 1.6, grow: 5, life: .1, puffs: 3, puff: .8 }, TRAIL_RAMP = 1.6; // trail: thin at launch, full after (1 - .1) / RAMP s
+
+const pVert = `attribute float aSize; attribute vec4 aCol; varying vec4 vCol; uniform float uScale;
+  void main(){ vCol = aCol; vec4 mv = modelViewMatrix * vec4(position,1.); gl_PointSize = min(aSize * uScale / -mv.z, 900.0); gl_Position = projectionMatrix * mv; if (aCol.a <= 0.001) gl_Position = vec4(2.,2.,2.,1.); }`;
+const pFrag = `uniform sampler2D uMap; varying vec4 vCol; void main(){ vec4 t = texture2D(uMap, gl_PointCoord); gl_FragColor = vec4(vCol.rgb, vCol.a * t.a); }`;
+
+// Toon "ink" puffs (anime style): opaque, hard-edged, two flat tones, a dark hue-shifted rim at the
+// eroding edge and a white-hot core while hot. Alpha is an erosion threshold, not opacity, so puffs
+// break up instead of fading; colour/erosion step at 12 fps ("on twos") while positions stay smooth.
+const tVert = `attribute float aSize; attribute vec4 aCol; attribute float aHeat; varying vec4 vCol; varying float vHeat; uniform float uScale;
+  void main(){ vCol = aCol; vHeat = aHeat; vec4 mvPosition = modelViewMatrix * vec4(position,1.); vec4 mv = mvPosition; gl_PointSize = min(aSize * uScale / -mv.z, 700.0); gl_Position = projectionMatrix * mv; if (aCol.a <= 0.001) gl_Position = vec4(2.,2.,2.,1.);
+  #include <fog_vertex>
+  }`;
+const tFrag = `uniform sampler2D uMap; varying vec4 vCol; varying float vHeat;
+  #include <fog_pars_fragment>
+  void main(){
+    vec2 pc = gl_PointCoord;
+    float n = texture2D(uMap, pc).a;
+    float cut = 0.05 + (1.0 - vCol.a) * 0.95;
+    if (n < cut) discard;
+    float rim = smoothstep(cut, cut + 0.07, n);
+    float tone = step(0.52, n * 0.75 + 0.4 * (1.0 - pc.y));
+    vec3 body = mix(vCol.rgb * vec3(0.55, 0.55, 0.68), vCol.rgb, tone);
+    float core = step(0.8 - vHeat * 0.25, n) * step(0.04, vHeat);
+    body = mix(body, vec3(3.2, 2.9, 2.4), core);
+    vec3 line = vCol.rgb * 0.16 + vec3(0.035, 0.01, 0.06);
+    gl_FragColor = vec4(mix(line, body, rim), 1.0);
+    #include <fog_fragment>
+  }`;
+let _puff;
+function puffTexture() {
+  if (_puff) return _puff;
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'), img = g.createImageData(N, N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = x / N - .5, dy = y / N - .5, r = Math.hypot(dx, dy) * 2;
+    const n = .5 + .25 * Math.sin(x * .21 + Math.sin(y * .13) * 3) + .25 * Math.sin(y * .27 + Math.sin(x * .17) * 2.5);
+    const v = Math.max(0, (1 - r * r) * (.62 + .38 * n));
+    const i = (y * N + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = 255; img.data[i + 3] = Math.min(255, v * 290);
+  }
+  g.putImageData(img, 0, 0); _puff = new THREE.CanvasTexture(c);
+  return _puff;
+}
+
+class Particles {
+  constructor(scene, n, additive, toon = false) {
+    this.toon = toon; this.heat = toon ? new Float32Array(n) : null; this.hot = toon ? new Uint8Array(n) : null;
+    this.n = n; this.i = 0; this.live = 0; this.acc = 0;
+    this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3);
+    this.size = new Float32Array(n); this.col = new Float32Array(n * 4);
+    this.life = new Float32Array(n); this.max = new Float32Array(n);
+    this.grow = new Float32Array(n); this.drag = new Float32Array(n); this.grav = new Float32Array(n);
+    this.c0 = new Float32Array(n * 4); this.c1 = new Float32Array(n * 4);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
+    if (toon) {
+      g.setAttribute('aHeat', new THREE.BufferAttribute(this.heat, 1).setUsage(THREE.DynamicDrawUsage));
+      this.mat = new THREE.ShaderMaterial({
+        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: puffTexture() }, uScale: { value: 600 } }]),
+        vertexShader: '#include <fog_pars_vertex>\n' + tVert,
+        fragmentShader: tFrag, fog: true,
+      });
+    } else this.mat = new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: softTexture() }, uScale: { value: 600 } }, vertexShader: pVert, fragmentShader: pFrag,
+      transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    this.points = new THREE.Points(g, this.mat);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = additive ? 3 : 2;
+    scene.add(this.points);
+  }
+  emit(p, v, { life = 1, size = 5, grow = 0, drag = 0, grav = 0, c0 = [1, 1, 1, 1], c1 = [1, 1, 1, 0], hot = 0 }) {
+    // quality preset: keep only Q.particles of the emissions (deterministic thinning, no random draws)
+    if (Q.particles < 1) { this.acc += Q.particles; if (this.acc < 1) return; this.acc -= 1; }
+    const i = this.i = (this.i + 1) % this.n;
+    if (this.toon) this.hot[i] = hot;
+    this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z;
+    this.vel[i * 3] = v.x; this.vel[i * 3 + 1] = v.y; this.vel[i * 3 + 2] = v.z;
+    this.life[i] = this.max[i] = life; this.size[i] = size; this.grow[i] = grow; this.drag[i] = drag; this.grav[i] = grav;
+    this.c0.set(c0, i * 4); this.c1.set(c1, i * 4);
+  }
+  // Only the span of slots that are alive (or died this frame) is simulated, uploaded and drawn.
+  update(dt) {
+    const { pos, vel, life, max, col, c0, c1, size, grow, drag, grav } = this;
+    let lo = this.n, hi = -1, live = 0;
+    for (let i = 0; i < this.n; i++) {
+      if (life[i] <= 0) { if (col[i * 4 + 3] !== 0) { col[i * 4 + 3] = 0; if (i < lo) lo = i; hi = i; } continue; }
+      if (i < lo) lo = i; hi = i; live++;
+      life[i] -= dt;
+      const f = 1 - Math.max(life[i], 0) / max[i];
+      const d = Math.max(0, 1 - drag[i] * dt);
+      vel[i * 3] *= d; vel[i * 3 + 1] = vel[i * 3 + 1] * d - grav[i] * dt; vel[i * 3 + 2] *= d;
+      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+      size[i] += grow[i] * dt;
+      if (this.toon) {
+        // colour and erosion step on twos (12 fps) while motion stays smooth
+        const age = max[i] - Math.max(life[i], 0), fq = Math.min(1, Math.floor(age * 12) / 12 / max[i]);
+        for (let k = 0; k < 3; k++) col[i * 4 + k] = c0[i * 4 + k] + (c1[i * 4 + k] - c0[i * 4 + k]) * Math.min(1, Math.floor(fq * 4 + .5) / 4);
+        col[i * 4 + 3] = c0[i * 4 + 3] + (c1[i * 4 + 3] - c0[i * 4 + 3]) * Math.pow(fq, .6);
+        this.heat[i] = this.hot[i] ? Math.max(0, 1 - fq * 4) : 0;
+        if (life[i] <= 0) col[i * 4 + 3] = 0;
+        continue;
+      }
+      for (let k = 0; k < 4; k++) col[i * 4 + k] = c0[i * 4 + k] + (c1[i * 4 + k] - c0[i * 4 + k]) * f;
+      if (life[i] <= 0) col[i * 4 + 3] = 0;
+    }
+    this.live = live;
+    const g = this.points.geometry, a = g.attributes;
+    this.points.visible = hi >= lo;
+    if (hi < lo) return; // nothing alive: no upload, no draw call
+    g.setDrawRange(lo, hi - lo + 1);
+    for (const [k, w] of [['position', 3], ['aSize', 1], ['aCol', 4], ['aHeat', 1]]) {
+      const at = a[k]; if (!at) continue;
+      at.clearUpdateRanges(); at.addUpdateRange(lo * w, (hi - lo + 1) * w); at.needsUpdate = true;
+    }
+  }
+}
+
+// Engine exhaust: one mesh + one material per aircraft holding every plume
+// (outer cone, inner core), a camera-facing glow card and the hot turbine-face
+// disc for each nozzle. Shells: 0 outer, 1 core, 2 glow card, 3 turbine face.
+const flameVert = `attribute float aShell; attribute vec3 aCtr; attribute float aR;
+  uniform float uLen; uniform float uAB; uniform float uThr; uniform float uOpen; uniform float uPop;
+  varying vec2 vU; varying float vShell; varying float vFace;
+  void main(){
+    vU = uv; vShell = aShell; vFace = 1.0;
+    vec4 mv;
+    if (aShell < 1.5) {
+      vec3 p = position;
+      p.z = aCtr.z + (p.z - aCtr.z) * uLen;
+      p.xy = aCtr.xy + (p.xy - aCtr.xy) * (0.8 + 0.16 * uOpen + 0.12 * uAB + 0.1 * uPop);
+      mv = modelViewMatrix * vec4(p, 1.0);
+      vFace = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
+    } else if (aShell < 2.5) {
+      mv = modelViewMatrix * vec4(aCtr, 1.0);
+      float s = aR * (1.5 + 2.8 * uAB + 1.6 * uPop) * (0.45 + 0.55 * uThr);
+      mv.xyz += normalize(-mv.xyz) * aR * 1.2; // pull toward the viewer so the nozzle lip doesn't clip it
+      mv.xy += uv * s;
+    } else if (aShell > 3.5) { // nozzle liner: flares out with the petals
+      vec3 p = position;
+      p.xy = aCtr.xy + (p.xy - aCtr.xy) * (1.0 + 0.26 * uOpen * uv.y);
+      mv = modelViewMatrix * vec4(p, 1.0);
+    } else {
+      mv = modelViewMatrix * vec4(position, 1.0);
+    }
+    gl_Position = projectionMatrix * mv;
+  }`;
+const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; uniform float uSeed; uniform vec3 uCol; uniform vec3 uCore;
+  uniform float uHeat; uniform float uPop; uniform float uToon;
+  varying vec2 vU; varying float vShell; varying float vFace;
+  float band3(float x){ return x > 0.62 ? 1.0 : x > 0.32 ? 0.6 : x > 0.1 ? 0.28 : 0.0; }
+  void main(){
+    bool toon = uToon > 0.5;
+    float tq = toon ? floor(uT * 12.0) / 12.0 : uT; // anime: flicker on twos
+    float heat = clamp(uHeat, 0.0, 1.5);
+    if (vShell > 3.5) { // heat-tinted nozzle liner: glows with throttle, lingers after the burner cuts
+      float g = (1.0 - vU.y * 0.65) * heat * heat * (0.92 + 0.08 * sin(tq * 41.0 + uSeed + vU.x * 6.28));
+      vec3 c = mix(vec3(1.0, 0.3, 0.07), mix(uCol, uCore, 0.55) * 1.25, clamp(uAB, 0.0, 1.0));
+      if (toon) { g = band3(g); c = mix(c, vec3(1.25, 1.18, 1.05), step(0.99, g) * uAB); }
+      gl_FragColor = vec4(c * g * (toon ? 1.2 : 0.75), g * 0.5); return;
+    }
+    if (vShell > 2.5) { // glowing turbine face
+      float r = length(vU);
+      float a = (1.0 - smoothstep(0.15, 1.0, r)) * (0.25 + 0.75 * min(heat, 1.0)) * (0.9 + 0.1 * sin(tq * 37.0 + uSeed));
+      if (toon) a = band3(a);
+      vec3 c = mix(vec3(1.0, 0.32, 0.06), uCore * 1.2, uAB * 0.55 * (1.0 - r));
+      gl_FragColor = vec4(c * 1.4 * a, a * 0.5); return;
+    }
+    if (vShell > 1.5) { // glow card; flares on afterburner light-up
+      float d = dot(vU, vU);
+      float k = (0.08 + 0.3 * uAB + 0.9 * uPop) * (0.3 + 0.7 * uThr);
+      float a = exp(-d * 5.0) * k;
+      if (toon) a = (step(d, 0.05) * 0.5 + step(d, 0.14) * 0.3) * k;
+      gl_FragColor = vec4(mix(mix(uCol, uCore, 0.35), vec3(1.2, 1.15, 1.1), uPop * 0.6) * a, 0.0); return;
+    }
+    float along = vU.y;
+    float body = pow(vFace, 1.5);
+    float n = sin(along * 23.0 - tq * 47.0 + vU.x * 18.85 + uSeed) * sin(along * 13.0 - tq * 29.0 + vU.x * 31.4 + uSeed * 1.7);
+    float flick = 0.8 + 0.2 * n;
+    float fade = 1.0 - smoothstep(0.04 + 0.22 * uAB, 1.0, along);
+    // standing shock diamonds (Mach discs) close to the nozzle, only in afterburner
+    float knots = pow(1.0 - abs(fract(along * 9.0 - 0.15) - 0.5) * 2.0, 8.0) * smoothstep(0.03, 0.09, along) * (1.0 - smoothstep(0.3, 0.62, along)) * pow(vFace, 3.0);
+    if (toon) { // flat banded plume: white core, burner tone, darker rim, hard white shock discs
+      float S = body * fade * flick * (vShell > 0.5 ? 1.3 : 1.0) + uPop * 0.35 * (1.0 - along);
+      float K = clamp((0.22 + 0.78 * uAB) * (0.4 + 0.6 * uThr) + uPop * 0.6, 0.0, 1.0);
+      vec3 rim = uCol * vec3(0.8, 0.5, 0.6), mid = mix(uCol, uCore, 0.2) * 1.2, wc = vec3(1.3, 1.25, 1.15);
+      vec3 c; float ab;
+      if (S > 0.66) { c = vShell > 0.5 ? wc : mid; ab = 0.95; }
+      else if (S > 0.34) { c = mid; ab = 0.78; }
+      else if (S > 0.12) { c = rim; ab = 0.5; }
+      else discard;
+      float kb = step(0.35, pow(knots, 0.5)) * step(0.5, uAB);
+      c = mix(c, wc, kb); ab = max(ab, kb * 0.95);
+      float at = ab * K;
+      gl_FragColor = vec4(c * at, at * 0.92); return;
+    }
+    // blue-white cone right at the nozzle, saturated flame colour behind it, redder cooling tail
+    vec3 hot = uCol * vec3(1.0, 0.82, 0.62) + vec3(0.0, 0.08, 0.05);
+    vec3 col = mix(uCore * 0.85, hot, smoothstep(0.0, 0.1 + 0.08 * uAB, along));
+    col = mix(col, uCol * vec3(1.0, 0.62, 0.55), smoothstep(0.3, 0.85, along));
+    float a = body * fade * flick * (0.18 + 0.62 * uAB) * (0.35 + 0.65 * uThr);
+    if (vShell > 0.5) { a *= 1.15; col = mix(col, vec3(1.0, 0.86, 0.6), 0.35); }
+    col += mix(uCol, uCore, 0.5) * knots * 1.3 * uAB;
+    a += knots * uAB * 0.7;
+    a += uPop * 0.5 * body * (1.0 - along); col = mix(col, uCore * 1.2, uPop * 0.5);
+    a = clamp(a, 0.0, 1.0);
+    // premultiplied: part additive glow, part occluding so the plume keeps its colour against a bright sky
+    gl_FragColor = vec4(col * a, a * 0.9);
+  }`;
+const FLAME_COLS = [[1, .55, .2], [1, .42, .35], [.55, .5, 1.1]], FLAME_CORES = [[.6, .8, 1], [.8, .85, 1], [.85, .95, 1.2]];
+function flameMaterial(tier) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uT: { value: 0 }, uThr: { value: .5 }, uAB: { value: 0 }, uLen: { value: .5 }, uSeed: { value: Math.random() * 6.28 },
+      uOpen: { value: 0 }, uHeat: { value: .3 }, uPop: { value: 0 }, uToon: toonOn,
+      uCol: { value: new THREE.Color(...FLAME_COLS[tier] ?? FLAME_COLS[0]) }, uCore: { value: new THREE.Color(...FLAME_CORES[tier] ?? FLAME_CORES[0]) } },
+    vertexShader: flameVert, fragmentShader: flameFrag,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  });
+}
+function tagged(geo, shell, ctr, r) {
+  const n = geo.attributes.position.count;
+  geo.setAttribute('aShell', new THREE.BufferAttribute(new Float32Array(n).fill(shell), 1));
+  const c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = ctr.x; c[i * 3 + 1] = ctr.y; c[i * 3 + 2] = ctr.z; }
+  geo.setAttribute('aCtr', new THREE.BufferAttribute(c, 3));
+  geo.setAttribute('aR', new THREE.BufferAttribute(new Float32Array(n).fill(r), 1));
+  return geo.index ? geo.toNonIndexed() : geo;
+}
+// plume cone starting at nozzle exit `pos`, uv.y = distance along / outer length
+function plume(pos, r, len, scale, flat, segs) {
+  const g = new THREE.CylinderGeometry(r * .12 * scale, r * .95 * scale, len * scale, segs, 1, true);
+  g.rotateX(-Math.PI / 2); g.translate(0, 0, -len * scale / 2);
+  if (flat) g.scale(1.35, .42, 1);
+  const p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setY(i, -p.getZ(i) / len);
+  g.translate(pos.x, pos.y, pos.z);
+  return g;
+}
+function glowCard(pos, r) {
+  const g = new THREE.PlaneGeometry(2, 2);
+  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2 - 1, uv.getY(i) * 2 - 1);
+  return tagged(g, 2, pos, r);
+}
+function faceDisc(face, r, flat) {
+  const g = flat ? new THREE.PlaneGeometry(r * 2, r * 1, 1, 1) : new THREE.CircleGeometry(r, 18);
+  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2 - 1, uv.getY(i) * 2 - 1);
+  g.rotateY(Math.PI); g.translate(face.x, face.y, face.z - .015);
+  return tagged(g, 3, face, r);
+}
+
+// inner liner from the turbine face to the nozzle exit; uv.y = 0 at the face, 1 at the exit
+function liner(nz) {
+  const L = nz.face.z - nz.pos.z, g = new THREE.CylinderGeometry(nz.r * .95, nz.fr * 1.0, L, 16, 1, true);
+  g.rotateX(-Math.PI / 2); g.translate(nz.pos.x, nz.pos.y, nz.face.z - L / 2 - .02);
+  const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setY(i, (nz.face.z - p.getZ(i)) / L);
+  return tagged(g, 4, nz.pos, nz.r);
+}
+
+// ---------- brush-ribbon trails (anime style) ----------
+// Every trail lives in one ring-buffer pool drawn with a single draw call. Each slot is a camera-facing
+// strip, u = age along the trail (0 head .. 1 tail), v = across. The fragment shader cuts a dry-brush
+// shape out of a canvas texture (scrolled on twos), erodes it toward the tail, and paints two flat team
+// tones with a dark ink rim and a short white-hot head.
+let _brush;
+function brushTexture() {
+  if (_brush) return _brush;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 90; i++) {
+    const y = 4 + r() * 56, w = .8 + r() * 2.6, x0 = r() * 30, x1 = 200 + r() * 56;
+    g.strokeStyle = `rgba(255,255,255,${.4 + r() * .6})`; g.lineWidth = w;
+    g.beginPath(); g.moveTo(x0, y);
+    for (let x = x0; x < x1; x += 16) g.lineTo(x, y + (r() - .5) * 2);
+    g.stroke();
+  }
+  g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 50; i++) g.fillRect(60 + r() * 196, r() * 64, 8 + r() * 30, 1 + r() * 2);
+  _brush = new THREE.CanvasTexture(c); _brush.wrapS = THREE.RepeatWrapping;
+  return _brush;
+}
+const ribVert = `attribute vec2 aux; varying vec2 vUv; varying vec2 vAux; varying float vZ;
+  #include <fog_pars_vertex>
+  void main(){ vUv = uv; vAux = aux; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vZ = -mvPosition.z; gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+  }`;
+const ribFrag = `uniform sampler2D uBrush; uniform float uT; varying vec2 vUv; varying vec2 vAux; varying float vZ;
+  #include <fog_pars_fragment>
+  void main(){
+    float age = vUv.x;
+    float tq = floor(uT * 12.0) / 12.0;
+    float b = texture2D(uBrush, vec2(age * 1.3 - tq * 0.7, vUv.y)).a;
+    float edge = 1.0 - abs(vUv.y * 2.0 - 1.0);
+    float m = b * (0.4 + 0.6 * edge) + 0.3 * edge;
+    // erodes toward the tail, as the trail dies, and right in front of the camera
+    float cut = 0.12 + age * 0.8 + (1.0 - vAux.y) * 0.6 + (1.0 - smoothstep(3.0, 22.0, vZ)) * 0.9;
+    if (m < cut) discard;
+    float k = vAux.x;
+    vec3 A = k < 0.5 ? vec3(0.62, 0.98, 1.2) : (k < 1.5 ? vec3(0.42, 0.74, 1.05) : vec3(1.15, 0.6, 0.16));
+    vec3 B = k < 0.5 ? vec3(0.08, 0.42, 0.95) : (k < 1.5 ? vec3(0.07, 0.22, 0.66) : vec3(0.82, 0.1, 0.08));
+    vec3 c = edge > 0.55 ? A : B;
+    c = mix(c, vec3(2.2, 2.2, 2.1), step(age, 0.05) * step(0.4, edge));
+    c = mix(B * 0.18 + vec3(0.02, 0.01, 0.05), c, smoothstep(cut, cut + 0.07, m));
+    gl_FragColor = vec4(c, 1.0);
+    #include <fog_fragment>
+  }`;
+class RibbonPool {
+  constructor(scene, slots = 24, pts = 24, life = .65) {
+    this.S = slots; this.N = pts; this.life = life;
+    const V = slots * pts * 2;
+    this.pos = new Float32Array(V * 3); this.uv = new Float32Array(V * 2); this.aux = new Float32Array(V * 2);
+    const idx = [];
+    for (let s = 0; s < slots; s++) for (let i = 0; i < pts - 1; i++) { const a = (s * pts + i) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('uv', new THREE.BufferAttribute(this.uv, 2).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aux', new THREE.BufferAttribute(this.aux, 2).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(idx);
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uBrush: { value: brushTexture() }, uT: { value: 0 } }]),
+      vertexShader: ribVert, fragmentShader: ribFrag, fog: true, side: THREE.DoubleSide,
+    });
+    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 1;
+    scene.add(this.mesh);
+    this.slots = Array.from({ length: slots }, () => ({ key: null, n: 0, head: 0, p: new Float32Array(pts * 3), t: new Float32Array(pts), pal: 0, w: 1, emit: false, fade: 1, lastPush: -1, clean: false, life }));
+    this.byKey = new Map();
+    this.now = 0; this._a = new THREE.Vector3(); this._b = new THREE.Vector3(); this._c = new THREE.Vector3(); this._side = new THREE.Vector3();
+  }
+  // Called every frame per wingtip: grows the trail while `emit`, otherwise lets it erode away.
+  feed(key, p, emit, pal, w, life = this.life) {
+    let s = this.byKey.get(key);
+    if (!s) {
+      if (!emit) return;
+      s = this.slots.find(x => x.key === null); if (!s) return;
+      s.key = key; s.n = 0; s.head = 0; s.lastPush = -1; this.byKey.set(key, s);
+    }
+    s.emit = emit; s.pal = pal; s.w = w; s.life = life;
+    if (!emit) return;
+    s.fade = 1;
+    const N = this.N;
+    if (s.n === 0 || this.now - s.lastPush >= 1 / 30) {
+      s.head = (s.head + 1) % N; s.n = Math.min(N, s.n + 1); s.lastPush = this.now;
+      s.t[s.head] = this.now;
+    }
+    s.p[s.head * 3] = p.x; s.p[s.head * 3 + 1] = p.y; s.p[s.head * 3 + 2] = p.z;
+  }
+  update(dt, cam) {
+    this.now += dt; this.mat.uniforms.uT.value = this.now;
+    const N = this.N, pos = this.pos, uv = this.uv, aux = this.aux, A = this._a, B = this._b, C = this._c, side = this._side;
+    for (let si = 0; si < this.S; si++) {
+      const s = this.slots[si], base = si * N * 2;
+      if (s.key !== null && s.n > 0 && this.now - s.t[s.head] > s.life) { this.byKey.delete(s.key); s.key = null; s.n = 0; }
+      if (s.key === null) {
+        if (!s.clean) { pos.fill(0, base * 3, (base + N * 2) * 3); aux.fill(0, base * 2, (base + N * 2) * 2); s.clean = true; }
+        continue;
+      }
+      s.clean = false;
+      if (!s.emit) s.fade = Math.max(0, s.fade - dt / .5);
+      let last = 0;
+      for (let i = 0; i < N; i++) {
+        const k = (s.head - i + N) % N, v = base + i * 2;
+        const valid = i < s.n;
+        const age = valid ? Math.min(1, (this.now - s.t[k]) / s.life) : 1;
+        if (!valid || age >= 1) {
+          // collapse the unused tail onto the last live point (zero-area triangles)
+          const lv = base + last * 2;
+          for (const o of [0, 1]) { pos[(v + o) * 3] = pos[lv * 3]; pos[(v + o) * 3 + 1] = pos[lv * 3 + 1]; pos[(v + o) * 3 + 2] = pos[lv * 3 + 2]; aux[(v + o) * 2 + 1] = 0; }
+          continue;
+        }
+        last = i;
+        A.set(s.p[k * 3], s.p[k * 3 + 1], s.p[k * 3 + 2]);
+        // tangent = newer neighbour - older neighbour; side faces the camera
+        const kn = i > 0 ? (k + 1) % N : k, ko = i + 1 < s.n ? (k - 1 + N) % N : k;
+        B.set(s.p[kn * 3] - s.p[ko * 3], s.p[kn * 3 + 1] - s.p[ko * 3 + 1], s.p[kn * 3 + 2] - s.p[ko * 3 + 2]);
+        C.copy(cam.position).sub(A);
+        const l = B.lengthSq() > 1e-8 ? side.crossVectors(B, C).length() : 0;
+        if (l > 1e-6) side.multiplyScalar(1 / l); else if (i === 0) side.set(0, 1, 0);
+        const w = s.w * (.3 + .7 * Math.min(1, age * 7)) * Math.pow(1 - age, .7);
+        pos[v * 3] = A.x + side.x * w; pos[v * 3 + 1] = A.y + side.y * w; pos[v * 3 + 2] = A.z + side.z * w;
+        pos[v * 3 + 3] = A.x - side.x * w; pos[v * 3 + 4] = A.y - side.y * w; pos[v * 3 + 5] = A.z - side.z * w;
+        uv[v * 2] = uv[v * 2 + 2] = age; uv[v * 2 + 1] = 0; uv[v * 2 + 3] = 1;
+        aux[v * 2] = aux[v * 2 + 2] = s.pal; aux[v * 2 + 1] = aux[v * 2 + 3] = s.fade;
+      }
+    }
+    const a = this.mesh.geometry.attributes;
+    a.position.needsUpdate = a.uv.needsUpdate = a.aux.needsUpdate = true;
+  }
+}
+
+export class FX {
+  constructor(scene, { anime = false } = {}) {
+    this.scene = scene; this.anime = anime;
+    this.smoke = new Particles(scene, 9000, false);
+    this.glow = new Particles(scene, 7000, true);
+    if (anime) {
+      this.toon = new Particles(scene, 2500, false, true);
+      this.ribbons = new RibbonPool(scene);
+      this.ringGeo = new THREE.RingGeometry(.86, 1, 48);
+    }
+    // tracers
+    this.maxTr = 1600;
+    const tg = new THREE.BoxGeometry(.25, .25, 1); tg.translate(0, 0, -.5);
+    this.tracerMesh = new THREE.InstancedMesh(tg, new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.2, .8), transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthWrite: false }), this.maxTr);
+    this.tracerMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.tracerMesh.frustumCulled = false;
+    this.tracerMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.maxTr * 3).fill(1), 3);
+    scene.add(this.tracerMesh);
+    this.light = new THREE.PointLight(0xffa040, 0, 1500, 1.4);
+    if (Q.ptLight) scene.add(this.light); // (Low: one light fewer in every lit shader)
+    this.shockwaves = [];
+    this.shockGeo = new THREE.SphereGeometry(1, 20, 12);
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3();
+  }
+
+  flameFor(nozzles, tier = 0) {
+    const geos = [];
+    for (const nz of nozzles) {
+      const len = nz.r * 10;
+      geos.push(tagged(plume(nz.pos, nz.r, len, 1, nz.flat, 14), 0, nz.pos, nz.r));
+      geos.push(tagged(plume(nz.pos, nz.r, len, .55, nz.flat, 10), 1, nz.pos, nz.r));
+      geos.push(glowCard(nz.pos.clone().add(new THREE.Vector3(0, 0, -nz.r * .4)), nz.r));
+      if (nz.face) geos.push(faceDisc(nz.face, nz.fr ?? nz.r, nz.flat));
+      if (nz.face && !nz.flat) geos.push(liner(nz));
+    }
+    for (const g of geos) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'aShell', 'aCtr', 'aR'].includes(k)) g.deleteAttribute(k);
+    const mat = flameMaterial(tier);
+    const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
+    mesh.frustumCulled = false; mesh.renderOrder = 4;
+    const g = new THREE.Group(); g.add(mesh);
+    g.userData = { mats: [mat], nozzles, thr: .5, ab: 0, trail: 0, jet: true, heat: .3, pop: 0, abOn: 0, lit: false };
+    return g;
+  }
+
+  // Short flickering flames at piston-engine exhaust stacks.
+  stackFlames(stacks = [], tier = 0) {
+    if (!stacks.length) return null;
+    const geos = stacks.map(p => tagged(plume(p, .05, .5, 1, false, 6), 1, p, .05));
+    for (const g of geos) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'aShell', 'aCtr', 'aR'].includes(k)) g.deleteAttribute(k);
+    const mat = flameMaterial(tier >= 2 ? 1 : 0);
+    const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
+    mesh.frustumCulled = false; mesh.renderOrder = 4;
+    const g = new THREE.Group(); g.add(mesh);
+    g.userData = { mats: [mat], stacks, thr: .5, ab: 0, trail: 0, jet: false };
+    return g;
+  }
+
+  // Per-frame exhaust: smooth throttle/afterburner response, contrails, prop puffs.
+  updateFlame(p, dt, time) {
+    const F = p.flame, u = F.userData, U = u.mats[0].uniforms;
+    const boost = !!p.boosting, brake = !!(p.ctl && p.ctl.brake);
+    const tThr = !p.alive ? 0 : boost ? 1 : brake ? .2 : .55 + .25 * Math.max(0, 1 - p.speed / (p.stats.speed || 1));
+    u.thr += (tThr - u.thr) * Math.min(1, dt * 3);
+    let len;
+    if (u.jet) {
+      // Staged afterburner: the nozzle starts opening at once (anim.js), ~80 ms later the burner lights
+      // with a pop, the plume grows over ~0.3 s with a slight overshoot and flickers; on release it
+      // shrinks over ~0.45 s while the nozzle liner / turbine face stay hot and fade over a few seconds.
+      if (boost) { u.abOn += dt; if (u.abOn >= .08 && !u.lit) { u.lit = true; u.pop = 1; this.abPop(p); } }
+      else { u.abOn = 0; u.lit = false; }
+      u.ab = u.lit ? Math.min(1, u.ab + dt / .3) : Math.max(0, u.ab - dt / .45);
+      u.pop = Math.max(0, u.pop - dt / .18);
+      const hT = .25 + u.thr * .4 + u.ab * .85;
+      u.heat += (hT - u.heat) * Math.min(1, dt * (hT > u.heat ? 5 : .55));
+      const x = u.ab - 1, abL = u.lit ? 1 + 2.70158 * x * x * x + 1.70158 * x * x : u.ab * u.ab * (3 - 2 * u.ab);
+      U.uAB.value = u.ab * u.ab * (3 - 2 * u.ab); U.uPop.value = u.pop; U.uHeat.value = u.heat;
+      U.uOpen.value = p.mesh.userData.rig?.st.open ?? U.uAB.value;
+      const sd = U.uSeed.value;
+      len = .3 + .3 * u.thr + .8 * abL + .3 * u.pop + .04 * Math.sin(time * 23 + sd) + u.ab * (.05 * Math.sin(time * 31 + sd * 2) + .03 * Math.sin(time * 57 + sd));
+    } else {
+      u.ab += ((boost ? 1 : 0) - u.ab) * Math.min(1, dt * (boost ? 6 : 3.5));
+      U.uAB.value = u.ab;
+      len = .35 + .5 * u.thr + .4 * u.ab + .25 * Math.sin(time * 41 + U.uSeed.value);
+    }
+    U.uT.value = time; U.uThr.value = u.thr; U.uLen.value = len;
+    if (!p.alive) return;
+    const q = p.q, P = p.pos, V = this._v;
+    if (u.jet) {
+      // contrails above ~2.4 km, and faint exhaust smoke when pulling hard
+      const g = Math.abs(p.rates?.p ?? 0) / (p.stats.turn || 1);
+      const want = Math.max(Math.min(1, Math.max(0, (P.y - 2400) / 900)), g > .7 ? (g - .7) * 1.5 : 0);
+      if (want > .02) {
+        u.trail += dt * (p.isPlayer ? 24 : 12);
+        while (u.trail >= 1) {
+          u.trail -= 1;
+          for (const nz of u.nozzles) {
+            V.copy(nz.pos).applyQuaternion(q).add(P);
+            this.smoke.emit(V, this._s.copy(p.vel).multiplyScalar(.04), { life: 1.6 + want * 1.4, size: nz.r * 2.2, grow: 5 + want * 4, drag: .6, c0: [.92, .95, 1, .32 * want], c1: [1, 1, 1, 0] });
+          }
+        }
+      } else u.trail = 0;
+    } else {
+      // piston engine: occasional dark puffs, more under boost
+      u.trail += dt * (boost ? 14 : 4);
+      while (u.trail >= 1) {
+        u.trail -= 1;
+        const s = u.stacks[Math.floor(Math.random() * u.stacks.length)];
+        V.copy(s).applyQuaternion(q).add(P);
+        this.smoke.emit(V, this._s.copy(p.vel).multiplyScalar(.15), { life: .5 + Math.random() * .4, size: .7, grow: 3.5, drag: 1.5, c0: [.18, .18, .19, boost ? .45 : .25], c1: [.4, .4, .42, 0] });
+      }
+    }
+  }
+
+  near(pos, d) { return !this._cam || this._cam.distanceToSquared(pos) < d * d; }
+  liveCount() { return this.smoke.live + this.glow.live + (this.toon?.live ?? 0); }
+  // explosions far from the camera (a few px across): the flash and a quarter of the debris / smoke
+  farK(p) { return this.near(p, 4500) ? 1 : .25; }
+
+  // Afterburner light-up: a white flash and a short ring of sparks at each nozzle.
+  abPop(p) {
+    if (!p.alive || !this.near(p.pos, 900)) return;
+    const V = this._v, S = this._s, nzs = p.flame.userData.nozzles;
+    for (const nz of nzs) {
+      V.copy(nz.pos).applyQuaternion(p.q).add(p.pos);
+      this.glow.emit(V, S.copy(p.vel), { life: .1, size: nz.r * 5, grow: nz.r * 14, c0: [3.2, 3, 2.8, 1], c1: [2.4, 1.4, .6, 0] });
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2;
+        S.set(Math.cos(a) * 12, Math.sin(a) * 12, -25).applyQuaternion(p.q).addScaledVector(p.vel, .85);
+        this.glow.emit(V, S, { life: .18, size: nz.r * 3, drag: 4, c0: [3, 2.2, 1.2, 1], c1: [2, .7, .2, 0] });
+      }
+    }
+  }
+
+  // Per plane, every frame (render side): drain the plane's game events (p.ev) into effects and drive
+  // the moving parts. Full animation only for the player and planes near the camera.
+  planeFx(p, dt) {
+    this._dt = dt;
+    const near = this.near(p.pos, 2500);
+    if (p.ev && p.ev.length) {
+      for (const e of p.ev) {
+        if (e.type === 'bay') rigBayStart(p, e); // internal bay: doors open now, the missile is released later ('launch')
+        else if (e.type === 'launch') { if (near) this.launchFx(p, e); }
+        else if (e.type === 'cm' && near) this.cmFx(p, e);
+      }
+      p.ev.length = 0;
+    }
+    const rig = p.mesh.userData.rig;
+    if (rig) rig.mesh.visible = rig.ink.visible = p.isPlayer || this.near(p.pos, 2200); // a couple of px past this: skip 2 draws
+    if (p.alive) animateRig(p, dt, p.isPlayer || this.near(p.pos, 900));
+  }
+  worldOf(p, local, out) { return out.copy(local).applyQuaternion(p.q).add(p.pos); }
+  // Weapon release at the rail / bay. Rail launches light at once (missileFx), a missile pushed clear by a
+  // bay or rack ejector gets a small grey puff and (radar missiles) lights after its drop; rockets a muzzle flash.
+  launchFx(p, e) {
+    const pyl = p.info.pylons[e.slot] ?? p.info.pylons[0]; if (!pyl) return;
+    const V = this.worldOf(p, pyl, new THREE.Vector3()), S = this._s, R = Math.random;
+    const ej = e.kind === 'MR' || p.info.bays?.[e.slot] === 'main';
+    if (ej) {
+      const B = this._v2 ??= new THREE.Vector3(), dt = this._dt || 0; // (emitted one step back: update() advances them once more this frame)
+      for (let i = 0; i < 3; i++) { S.set((R() - .5) * 4, -5 - R() * 4, (R() - .5) * 3).applyQuaternion(p.q).addScaledVector(p.vel, .97); this.ink(B.copy(V).addScaledVector(S, -dt), S, { life: .4 + R() * .25, size: 1.0, grow: 2.2, drag: .8, c0: [.82, .84, .88, .45], c1: [.9, .9, .92, 0] }); }
+    } else if (e.kind === 'RKT') {
+      this.glow.emit(V, S.copy(p.vel), { life: .09, size: 9, grow: 30, c0: [4, 3.2, 2, 1], c1: [3, 1.2, .3, 0] });
+      for (let i = 0; i < 6; i++) { S.set((R() - .5) * 10, (R() - .5) * 10, -20 - R() * 20).applyQuaternion(p.q).addScaledVector(p.vel, .9); this.ink(V, S, { life: .8 + R() * .5, size: 1.8, grow: 5, drag: 2, c0: [.5, .5, .52, .6], c1: [.75, .75, .78, 0] }); }
+    }
+  }
+  // Flares / chaff from the dispensers: ejection pops, a glittering chaff cloud (props: the smoke screen).
+  cmFx(p, e) {
+    const V = new THREE.Vector3(), S = this._s, R = Math.random;
+    const disp = p.info.dispensers?.length ? p.info.dispensers : [V.set(0, -.3, -(p.info.length || 10) * .3).clone()];
+    for (const d of disp.slice(0, 4)) {
+      this.worldOf(p, d, V);
+      this.glow.emit(V, S.copy(p.vel).multiplyScalar(.9), { life: .08, size: 4, c0: [4, 3.5, 2.6, 1], c1: [3, 1.5, .4, 0] });
+      this.ink(V, S.set(0, -6, 0).applyQuaternion(p.q).addScaledVector(p.vel, .85), { life: .6, size: 1.6, grow: 4, drag: 2, c0: [.9, .9, .92, .5], c1: [.95, .95, .97, 0] });
+    }
+    this.worldOf(p, disp[0], V);
+    (this.chaff ??= []).push({ pos: V.clone(), vel: S.set(0, -6, 0).applyQuaternion(p.q).addScaledVector(p.vel, .3).clone(), t: 0, life: e.jet ? 1.3 : 1.8, n: e.jet ? 9 : 14 });
+    if (!e.jet) { // prop: chaff and smoke screen
+      for (let i = 0; i < 40; i++) this.smoke.emit(p.pos, V.randomDirection().multiplyScalar(25).addScaledVector(p.vel, .2), { life: 3, size: 14, grow: 18, drag: 1, c0: [.85, .87, .9, .7], c1: [.9, .9, .92, 0] });
+    }
+  }
+  updateChaff(dt) {
+    if (!this.chaff?.length) return;
+    const V = this._v, S = this._s, R = Math.random;
+    for (const c of this.chaff) {
+      c.t += dt; c.vel.multiplyScalar(Math.max(0, 1 - dt * 1.6)); c.vel.y -= 3 * dt; c.pos.addScaledVector(c.vel, dt);
+      const rad = 1.2 + c.t * 8, k = 1 - c.t / c.life;
+      for (let i = 0; i < c.n; i++) {
+        V.randomDirection().multiplyScalar(rad * Math.cbrt(R())).add(c.pos);
+        const b = 1.6 + R() * 1.6;
+        this.glow.emit(V, S.copy(c.vel), { life: .04 + R() * .09, size: (.35 + R() * .6) * (.5 + .5 * k), c0: [b, b, b * 1.12, 1], c1: [b * .6, b * .62, b * .7, 0] });
+      }
+    }
+    this.chaff = this.chaff.filter(c => c.t < c.life);
+  }
+  // Burning flares (game objects: pos/vel/life): flickering white-hot core and a smoke trail.
+  flareFx(flares, dt) {
+    const ZERO = this._s.set(0, 0, 0), m = this._fl ??= new WeakMap();
+    for (const f of flares) {
+      if (!this.near(f.pos, 5000)) continue;
+      const k = Math.min(1, f.life / .6), fl = .7 + .6 * Math.random();
+      this.glow.emit(f.pos, ZERO, { life: .06, size: (2.6 + 2.4 * fl) * k, c0: [4, 3.8, 3.4, 1], c1: [3.5, 2, .8, 0] }); // white-hot core
+      this.glow.emit(f.pos, ZERO, { life: .06, size: (7 + 3 * fl) * k, c0: [1.5, .95, .45, .55], c1: [1.2, .5, .15, 0] }); // flickering halo
+      let acc = (m.get(f) ?? 0) + dt;
+      while (acc >= 1 / 30) {
+        acc -= 1 / 30;
+        if (this.anime && this.near(f.pos, 2500)) this.toon.emit(f.pos, this._v.set(0, 2, 0), { life: 1.1, size: 2.6, grow: 5, drag: .8, hot: 1, c0: [1, .97, .92, 1], c1: [.78, .8, .9, 0] });
+        else this.smoke.emit(f.pos, this._v.set(0, 2, 0), { life: 1.6, size: 4, grow: 7, c0: [1, 1, 1, .6], c1: [1, 1, 1, 0] });
+      }
+      m.set(f, acc);
+    }
+  }
+  // Missile smoke trail for one logic step (prev -> m.pos): thick while the motor burns, a thin fading wisp
+  // after burnout. The first ~0.4 s of burn start thin and small so the launch does not blot out the jet.
+  missileTrail(m, prev, motor, cd) {
+    const K = m.kind;
+    if (!(cd < 7000 && (motor || cd < 3500)) || (K && m.t < K.drop)) return; // nothing before the motor lights
+    const V = this._tv ??= new THREE.Vector3(), S = this._ts ??= new THREE.Vector3();
+    const seg = prev.distanceTo(m.pos);
+    const n = motor ? Math.min(4, Math.max(1, Math.ceil(seg / 9))) : 1;
+    const ign = Math.min(1, .1 + Math.max(0, m.t - (K?.drop ?? 0)) * TRAIL_RAMP);
+    const lo = K?.low ? .3 : 1; // low-smoke motor: faint, thin trail // plume/trail swell over the first ~0.55 s of burn
+    for (let i = 0; i < n; i++) {
+      V.copy(prev).lerp(m.pos, (i + 1) / n);
+      if (motor) this.smoke.emit(V, S.randomDirection().multiplyScalar(2), { life: m.rocket ? 1.4 : 3.4, size: (m.rocket ? 4 : 5.5) * ign, grow: (m.rocket ? 6 : 8) * ign * ign, drag: .5, c0: [1, 1, 1, (.12 + .63 * ign * ign) * lo], c1: [.86, .89, .93, 0] });
+      else this.smoke.emit(V, S.set(0, 1, 0), { life: 1.2, size: 3, grow: 4, drag: .5, c0: [.95, .96, 1, .25], c1: [.9, .92, .95, 0] });
+    }
+    if (motor) this.glow.emit(m.pos, S.set(0, 0, 0), { life: .06, size: (m.rocket ? 6 : 9) * ign * ign, c0: [3, 2.4, 1.4, 1], c1: [3, 1, .2, 0] });
+  }
+  // In-flight missile bodies (one instanced draw) and the motor-ignition flash/puff.
+  missileFx(missiles, dt) {
+    if (!this.mslMesh) {
+      const g = mergeGeometries(missileGeo(3.2, .1).map(x => { x = x.index ? x.toNonIndexed() : x; for (const k of Object.keys(x.attributes)) if (k !== 'position' && k !== 'normal') x.deleteAttribute(k); if (!x.attributes.normal) x.computeVertexNormals(); return x; }));
+      this.mslMesh = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0xdfe3e8, metalness: .3, roughness: .45 }), 64);
+      this.mslMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mslMesh.frustumCulled = false;
+      this.scene.add(this.mslMesh);
+      this._mr = new WeakMap(); this._mq = new THREE.Quaternion(); this._mq2 = new THREE.Quaternion();
+    }
+    const V = this._v, S = this._s, Q = this._mq, Q2 = this._mq2, M = this._m, R = Math.random, FWD = this._fwd ??= new THREE.Vector3(0, 0, 1);
+    let n = 0;
+    for (const m of missiles) {
+      let r = this._mr.get(m);
+      if (!r) { r = { q: (m.owner?.q ?? Q.identity()).clone(), lit: false }; this._mr.set(m, r); }
+      const K = m.kind, motor = m.motor ?? (m.rocket ? m.t < .45 : K && m.t >= K.drop && m.t < K.drop + K.burn);
+      if (motor && !r.lit) {
+        r.lit = true;
+        if (this.near(m.pos, 2500)) { // motor ignition: a small, short hot flash (~0.1 s) and a thin wisp of smoke
+          const B = this._v2 ??= new THREE.Vector3(); // particles move with the missile: emit one step back (update() advances them this frame)
+          this.glow.emit(B.copy(m.pos).addScaledVector(m.vel, -dt), S.copy(m.vel), { life: IGN.life, size: m.rocket ? 1.8 : IGN.size, grow: IGN.grow, c0: [3.2, 2.7, 1.9, 1], c1: [2.6, 1.1, .3, 0] });
+          for (let i = 0; i < IGN.puffs; i++) { S.randomDirection().multiplyScalar(2.5).addScaledVector(m.vel, .7); this.ink(B.copy(m.pos).addScaledVector(S, -dt), S, { life: .45 + R() * .3, size: IGN.puff, grow: 1.6, drag: 1.5, c0: [.95, .95, .97, .5], c1: [.88, .9, .93, 0] }); }
+        }
+      }
+      if (m.rocket || n >= 64 || !this.near(m.pos, 1800)) continue;
+      const sp = m.vel.length();
+      if (sp > 1) Q2.setFromUnitVectors(FWD, V.copy(m.vel).divideScalar(sp)); else Q2.copy(r.q);
+      Q.copy(r.q).slerp(Q2, Math.min(1, m.t / .6)); // leaves the rail aligned with the launcher, then weathervanes
+      const sc = K?.cls === 'MR' ? 3.6 / 3.2 : 2.9 / 3.2;
+      M.compose(m.pos, Q, S.set(sc, sc, sc));
+      this.mslMesh.setMatrixAt(n++, M);
+    }
+    this.mslMesh.count = n; this.mslMesh.instanceMatrix.needsUpdate = true; this.mslMesh.visible = n > 0;
+  }
+
+  tracers(bullets, camPos) {
+    let n = 0;
+    const m = this._m, q = this._q, s = this._s;
+    const fwd = new THREE.Vector3(0, 0, 1);
+    for (const b of bullets) {
+      if (n >= this.maxTr) break;
+      this._v.copy(b.vel).normalize();
+      q.setFromUnitVectors(fwd, this._v);
+      const d = b.pos.distanceTo(camPos);
+      const w = Math.max(1, d / 300);
+      s.set(w * b.w, w * b.w, b.len);
+      m.compose(b.pos, q, s);
+      this.tracerMesh.setMatrixAt(n, m);
+      this.tracerMesh.instanceColor.setXYZ(n, b.col[0], b.col[1], b.col[2]);
+      n++;
+    }
+    this.tracerMesh.count = n; this.tracerMesh.visible = n > 0; // (an empty instanced draw is still a draw call)
+    this.tracerMesh.instanceMatrix.needsUpdate = true;
+    this.tracerMesh.instanceColor.needsUpdate = true;
+  }
+
+  muzzle(p, v) {
+    this.glow.emit(p, v, { life: .05, size: 6, c0: [3, 2.2, 1, 1], c1: [2, 1, .3, 0] });
+  }
+
+  // Smoke that becomes hard-edged ink puffs in the anime style.
+  ink(p, v, o) { if (this.anime) this.toon.emit(p, v, { ...o, size: o.size * .8, c0: [o.c0[0], o.c0[1], o.c0[2], 1], c1: [o.c1[0], o.c1[1], o.c1[2], 0] }); else this.smoke.emit(p, v, o); }
+
+  // Anime explosion: a white-hot flash card, a crown of banded toon fire that holds (high drag),
+  // charcoal ink smoke that erodes, gold sparks, a few additive cores (the only part that blooms)
+  // and a hard-edged flat ring. About 45% fewer particles than the classic burst.
+  explosionToon(p, v, big) {
+    const V = new THREE.Vector3(), R = Math.random, k = this.farK(p);
+    const nFire = Math.round(16 * big * k), nSmoke = Math.round(12 * big * k), nSpark = Math.round(16 * big * k), nCore = Math.max(1, Math.round(8 * big * k));
+    for (let i = 0; i < nFire; i++) {
+      V.randomDirection().multiplyScalar(25 + R() * 55 * big).addScaledVector(v, .5);
+      this.toon.emit(p, V, { life: .55 + R() * .45, size: 12 * big + R() * 12 * big, grow: 26 * big, drag: 3.5, hot: 1, c0: [1, .8, .28, 1], c1: [.62, .07, .09, 0] });
+    }
+    for (let i = 0; i < nSmoke; i++) {
+      V.randomDirection().multiplyScalar(10 + R() * 35).addScaledVector(v, .4);
+      this.toon.emit(p, V, { life: 1.8 + R() * 1.6, size: 9 * big + R() * 5, grow: 9, drag: 1.3, grav: -2, c0: [.17, .14, .19, 1], c1: [.34, .34, .4, 0] });
+    }
+    for (let i = 0; i < nSpark; i++) {
+      V.randomDirection().multiplyScalar(60 + R() * 90).addScaledVector(v, .6);
+      this.glow.emit(p, V, { life: .8 + R() * .7, size: 2.6, drag: .6, grav: 30, c0: [3.2, 2.3, .7, 1], c1: [1.2, .4, .08, 0] });
+    }
+    for (let i = 0; i < nCore; i++) {
+      V.randomDirection().multiplyScalar(8 + R() * 20 * big).addScaledVector(v, .5);
+      this.glow.emit(p, V, { life: .22 + R() * .2, size: 10 * big + R() * 10, grow: 30 * big, drag: 3, c0: [4, 3.5, 2.6, 1], c1: [2.2, .8, .2, 0] });
+    }
+    this.glow.emit(p, v.clone().multiplyScalar(.3), { life: .1, size: 120 * big, grow: 240, c0: [4.5, 4.2, 3.8, 1], c1: [3, 2, 1, .2] });
+    const sw = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 1.5, 1.15), transparent: true, opacity: .8, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    sw.position.copy(p); sw.userData = { t: 0, big, ring: true }; this.scene.add(sw); this.shockwaves.push(sw);
+    this.light.position.copy(p); this.light.intensity = 4e5 * big;
+  }
+
+  explosion(p, v, big = 1) {
+    if (this.anime) return this.explosionToon(p, v, big);
+    const V = new THREE.Vector3(), k = this.farK(p);
+    for (let i = 0; i < 40 * big * k; i++) {
+      V.randomDirection().multiplyScalar(20 + Math.random() * 60 * big).addScaledVector(v, .5);
+      this.glow.emit(p, V, { life: .5 + Math.random() * .6, size: 18 * big + Math.random() * 20, grow: 40 * big, drag: 2.5, c0: [3, 1.8, .6, 1], c1: [1.2, .25, .05, 0] });
+    }
+    for (let i = 0; i < 30 * big * k; i++) {
+      V.randomDirection().multiplyScalar(10 + Math.random() * 40).addScaledVector(v, .4);
+      this.smoke.emit(p, V, { life: 2.5 + Math.random() * 2.5, size: 20 * big, grow: 22, drag: 1.2, grav: -2, c0: [.18, .16, .15, .85], c1: [.45, .45, .47, 0] });
+    }
+    for (let i = 0; i < 26 * big * k; i++) { // debris with burning trails
+      V.randomDirection().multiplyScalar(60 + Math.random() * 90).addScaledVector(v, .6);
+      this.glow.emit(p, V, { life: 1 + Math.random(), size: 3, drag: .6, grav: 30, c0: [3, 2, 1, 1], c1: [1, .3, .1, 0] });
+    }
+    this.glow.emit(p, v.clone().multiplyScalar(.3), { life: .25, size: 140 * big, grow: 200, c0: [4, 3.5, 3, 1], c1: [2, 1, .4, 0] });
+    const sw = new THREE.Mesh(this.shockGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.3, 1.1), transparent: true, opacity: .5, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sw.position.copy(p); sw.userData = { t: 0, big }; this.scene.add(sw); this.shockwaves.push(sw);
+    this.light.position.copy(p); this.light.intensity = 4e5 * big;
+  }
+
+  hit(p, v) {
+    const V = new THREE.Vector3();
+    for (let i = 0; i < 6; i++) { V.randomDirection().multiplyScalar(30).addScaledVector(v, .8); this.glow.emit(p, V, { life: .25, size: 2.5, c0: [3, 2.6, 1.5, 1], c1: [2, .8, .2, 0] }); }
+    this.glow.emit(p, v, { life: .08, size: 10, c0: [3, 3, 2, 1], c1: [2, 1, .3, 0] });
+  }
+
+  update(dt, cam) {
+    this._cam = cam.position;
+    this.updateChaff(dt);
+    this.smoke.mat.uniforms.uScale.value = this.glow.mat.uniforms.uScale.value = view.h / (2 * Math.tan(cam.fov * Math.PI / 360));
+    this.smoke.update(dt); this.glow.update(dt);
+    if (this.anime) { this.toon.mat.uniforms.uScale.value = this.glow.mat.uniforms.uScale.value; this.toon.update(dt); this.ribbons.update(dt, cam); }
+    this.light.intensity *= Math.pow(0.001, dt);
+    for (const s of this.shockwaves) {
+      s.userData.t += dt; const f = s.userData.t / .7;
+      if (s.userData.ring) { // flat camera-facing ring: ease-out growth, opacity stepped on twos
+        const fq = Math.min(1, Math.floor(s.userData.t * 12) / 12 / .7);
+        s.quaternion.copy(cam.quaternion); s.scale.setScalar(4 + (1 - (1 - f) ** 3) * 75 * s.userData.big); s.material.opacity = .8 * (1 - fq);
+        if (f >= 1) { this.scene.remove(s); s.material.dispose(); }
+        continue;
+      }
+      s.scale.setScalar(5 + f * 160 * s.userData.big); s.material.opacity = .45 * (1 - f) ** 2;
+      if (f >= 1) { this.scene.remove(s); s.material.dispose(); }
+    }
+    this.shockwaves = this.shockwaves.filter(s => s.userData.t < .7);
+  }
+}

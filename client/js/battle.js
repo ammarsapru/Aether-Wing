@@ -1,0 +1,1695 @@
+import { view, pt, local } from './view.js?v=34';
+// 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
+import * as THREE from 'three';
+import { battleModel } from './models.js?v=34';
+import { World, SECTORS, SUN_DIR } from './world.js?v=34';
+import { FX } from './fx.js?v=34';
+import { PlaneLOD } from './lod.js?v=34';
+import { AIRCRAFT, byId, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=34';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=34';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=34';
+import { makeMode } from './modes.js?v=34';
+
+const TEAM_COL = [0x2f8bff, 0xff3b3b];
+const MATCH_TIME = 360, SCORE_TO_WIN = 70, RESPAWN = 6;
+const V = () => new THREE.Vector3();
+const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0);
+const tv1 = V(), tv2 = V(), tv3 = V(), tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion();
+// flight-model scratch vectors (fly() only): body axes, velocity dir, lift/side dirs, accel, path rotation
+const fF = V(), fU = V(), fL = V(), fV = V(), fLd = V(), fSd = V(), fA = V(), fW = V(), fQ = new THREE.Quaternion();
+const clamp = THREE.MathUtils.clamp;
+const wrapPI = a => Math.atan2(Math.sin(a), Math.cos(a));
+const tvA = V(), tvB = V();
+// Chase camera tuning: follow rates (1/s, two-stage so ~critically damped), free-look limits (rad) and rate.
+const CAM = { swing: 9, roll: 7, look: 6, lookYaw: 1.9, lookPitch: 1.05 };
+// Missile families. Ranges in m, accelerations in m/s^2, angles in degrees.
+// SR = short-range IR (tight seeker cone, quick lock, high G). MR = medium-range radar (long lock range, launch drop, long burn).
+const MSL_BASE = {
+  SR: { id: 'SR', name: 'SRM', call: 'FOX TWO', rMin: 200, rMax: 2600, rEff: 1900, coneK: .6, lockK: 1, burn: 2.1, thrust: 300, cd: 1.15e-4, gLim: 800, vRef: 700, N: 3.6, tau: .18, gimbal: 65, fuse: 18, dmg: 90, life: 9, drop: 0, arm: .35 },
+  MR: { id: 'MR', name: 'MRM', call: 'FOX THREE', rMin: 450, rMax: 6000, rEff: 3600, coneK: 1, lockK: 1.3, burn: 3.6, thrust: 210, cd: .8e-4, gLim: 750, vRef: 800, N: 3.2, tau: .28, gimbal: 60, fuse: 22, dmg: 110, life: 16, drop: .45, arm: .8 },
+};
+const MSL = MSL_BASE; // base figures; each jet flies missiles built from its fitted parts (buildMsl)
+// Build one missile type from the base family and the fitted parts (data.js mslMods): plain data, no rendering.
+function buildMsl(cls, mods) {
+  const B = MSL_BASE[cls];
+  return {
+    ...B, cls, base: B,
+    name: cls === 'SR' ? 'SRM' : 'MRM', call: cls === 'SR' ? 'FOX TWO' : mods.sarh ? 'FOX ONE' : 'FOX THREE',
+    thrust: B.thrust * mods.thrust, burn: B.burn * mods.burn, rMax: B.rMax * mods.range, rEff: B.rEff * mods.range, rMin: B.rMin * mods.rMin,
+    lockK: B.lockK * mods.lockK, coneK: B.coneK * mods.coneK, gimbal: Math.min(90, B.gimbal * mods.gimbal), fuse: B.fuse * mods.fuse, dmg: B.dmg * mods.dmg,
+    flareK: mods.flareK, chaffK: mods.chaffK, sarh: !!mods.sarh, pulse: !!mods.pulse, ramjet: !!mods.ramjet, loft: !!mods.loft, low: !!mods.low, aspect: mods.aspect || 0,
+    life: B.life * (mods.ramjet ? 1.45 : mods.loft ? 1.2 : 1) * (mods.burn < .7 ? .85 : 1), fit: mods.fit,
+  };
+}
+const D2R = Math.PI / 180;
+const mv1 = V(), mv2 = V(), mv3 = V(), mv4 = V(), mv5 = V();
+
+export class Battle {
+  constructor(renderer, setup, onEnd) {
+    this.renderer = renderer; this.setup = setup; this.onEnd = onEnd;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(65, view.w / view.h, 1, 80000);
+    this.world = new World(this.scene, setup.stage || 'giza');
+    this.anime = !!setup.style;
+    this.fx = new FX(this.scene, { anime: this.anime });
+    this.lod = new PlaneLOD(this.scene); // render side: aircraft level of detail
+    const pm = new THREE.PMREMGenerator(renderer);
+    const envS = new THREE.Scene(); envS.add(this.world.skyMesh.clone());
+    this.scene.environment = pm.fromScene(envS, 0).texture;
+    this.planes = []; this.bullets = []; this.missiles = []; this.flares = [];
+    this.time = 0; this.clock = MATCH_TIME; this.state = 'intro'; this.introT = 4;
+    this.score = [0, 0]; this.sectorOwn = SECTORS.map(() => 0); this.sectorTick = 0; this.sectorPoint = 0;
+    this.keys = {}; this.mouse = { x: 0, y: 0, locked: false, cx: 0, cy: 0, over: false };
+    this.binds = bindsFrom(setup.binds); this.sens = setup.sens || 1;
+    this.mouseLook = setup.mouseLook !== false; this.arcade = setup.arcade !== false;
+    // mouse aim (War Thunder style): the mouse sets an aim direction, the jet's autopilot flies toward it
+    this.aim = setup.ctlMode === 'aim' && !setup.touch; this.aimYaw = null; this.aimPitch = 0; this.lookOffY = 0; this.lookOffP = 0;
+    this.camMode = 0; this.camShake = 0; this.hitFlash = 0;
+    // anime style: post-process requests read by main.js (impact frame, speed lines), hit-stop timer,
+    // directional camera bump and HUD focus lines
+    this.post = { impact: null, speed: 0 }; this.stopT = 0; this.stopCool = 0; this.flashTimes = []; this.bump = null; this.focus = null;
+    this.feed = []; this.popups = [];
+    this.stats = { kills: 0, assists: 0, deaths: 0 };
+    this.hud = document.getElementById('hudc');
+    this.ctx = this.hud.getContext('2d');
+    this.spawnAll();
+    this.mode = makeMode(setup.mode || 'sector', this); // rules: scoring, respawns, end of match, AI goals
+    this.bind();
+    engineSound(true, byId(setup.aircraft).era);
+  }
+
+  // ---------- setup ----------
+  spawnAll() {
+    const S = this.setup;
+    const me = byId(S.aircraft), mine = AIRCRAFT.filter(a => a.gen === me.gen), near = matchPool(me);
+    const pick = arr => arr[Math.floor(Math.random() * arr.length)], pool = () => pick(Math.random() < .6 ? mine : near);
+    const names = [...CALLSIGNS].sort(() => Math.random() - .5);
+    const pv = slotsFor(byId(S.aircraft)).map(sl => S.parts[sl.id] ?? 0);
+    const avgTier = Math.round(pv.reduce((a, b) => a + b, 0) / pv.length);
+    let ni = 0;
+    for (let team = 0; team < 2; team++) {
+      for (let sq = 0; sq < 5; sq++) {
+        for (let m = 0; m < 4; m++) {
+          const isPlayer = team === 0 && sq === 2 && m === 0;
+          const ac = isPlayer ? me : (S.pool ? byId(S.pool[Math.floor(Math.random() * S.pool.length)]) : null) || pool();
+          const t = () => clamp(avgTier + Math.floor(Math.random() * 3) - 1, 0, 2);
+          const parts = isPlayer ? S.parts : Object.fromEntries(slotsFor(ac).map(sl => [sl.id, t()]));
+          const mesh = battleModel(ac.id, parts, isPlayer ? null : TEAM_COL[team]);
+          const p = {
+            team, sq, m, isPlayer, ac, parts, mesh, name: isPlayer ? (S.callsign || 'You') : names[ni++ % names.length],
+            stats: effectiveStats(ac, parts), pos: V(), q: new THREE.Quaternion(), speed: 0, vel: V(),
+            rates: { p: 0, r: 0, y: 0 }, ctl: { p: 0, r: 0, y: 0, boost: false, brake: false, fire: false },
+            alive: true, hp: 0, dmgBy: new Map(), respawnT: 0, kills: 0, deaths: 0, assists: 0,
+            gunT: 0, gunIdx: 0, ord: 0, ordT: 0, lockT: 0, locked: false, target: null, flareT: 0, flares: 3, boost: 1,
+            ai: { think: Math.random() * .3, mode: 'patrol', phase: Math.random() * 6.28, skill: .55 + Math.random() * .4, jink: 0 },
+            invuln: 0, dying: 0, info: mesh.userData.info,
+            ev: [], // game events for the render side (weapon launch, countermeasures); drained by fx.planeFx
+          };
+          if (ac.era === 'jet') { // missile loadout from parts; carry penalties come off the medium-range stack
+            const fit = isPlayer ? S.msl : mslRandom(ac);
+            p.wpn = { SR: buildMsl('SR', mslMods(ac, fit, 'SR')), MR: buildMsl('MR', mslMods(ac, fit, 'MR')) };
+            const cut = Math.min(p.stats.mrCount, -mslMods(ac, fit, 'MR').carry || 0);
+            if (cut > 0) { p.stats.mrCount -= cut; p.stats.ordnanceCount -= cut; }
+          }
+          p.flame = ac.era === 'jet' ? this.fx.flameFor(p.info.nozzles, parts.engine ?? 0) : this.fx.stackFlames(p.info.stacks, parts.engine ?? 0);
+          if (p.flame) mesh.add(p.flame);
+          this.scene.add(mesh);
+          this.planes.push(p);
+          this.respawn(p, true);
+          if (isPlayer) this.player = p;
+        }
+      }
+    }
+  }
+
+  respawn(p, initial = false) {
+    const dir = p.team === 0 ? 1 : -1;
+    const sec = SECTORS[p.sq];
+    p.pos.set(sec.x + (p.m - 1.5) * 60 + (initial ? 0 : (Math.random() - .5) * 400), 1400 + p.m * 40 + Math.random() * 100, -dir * (initial ? 7500 : 8200) - dir * p.m * 70);
+    p.q.setFromAxisAngle(UP, dir > 0 ? 0 : Math.PI);
+    p.speed = p.stats.speed * .8;
+    p.vel.copy(FWD).applyQuaternion(p.q).multiplyScalar(p.speed); p.gLoad = 1; p.aoa = 0; p.w = null; p.rates.p = p.rates.r = p.rates.y = 0;
+    p.hp = p.stats.hp; p.alive = true; p.dying = 0; p.dmgBy.clear();
+    p.ord = p.stats.ordnanceCount; p.mr = p.stats.mrCount; p.flares = p.stats.cmCount; p.boost = 1; p.cloakT = 0;
+    p.invuln = initial ? 0 : 3; p.target = null; p.lockT = 0; p.locked = false; p.launchQ = [];
+    p.mesh.visible = true;
+    p.ai.mode = 'patrol';
+  }
+
+  // New round (Kill and shoot): everyone back at their start positions, weapons cleared.
+  resetRound() {
+    for (const m of this.missiles) m.life = 0;
+    this.missiles = []; this.bullets = []; this.flares = [];
+    for (const p of this.planes) { this.respawn(p, true); p.outT = 0; }
+    this.specTarget = null; this._camInit = false;
+  }
+  // Who the camera follows while the player is out with no respawn: a living teammate (cycled with the
+  // next-target key), else the nearest living aircraft.
+  spectate(next = false) {
+    const P = this.player;
+    if (P.alive || P.dying > 0 || this.mode.respawns(P)) { this.specTarget = null; return null; }
+    const list = this.planes.filter(e => e.alive && e.team === P.team);
+    const pool = list.length ? list : this.planes.filter(e => e.alive);
+    if (!pool.length) return this.specTarget = null;
+    let s = this.specTarget;
+    if (!s || !s.alive || next) { const i = pool.indexOf(s); s = pool[(i + 1) % pool.length]; this._camInit = false; }
+    return this.specTarget = s;
+  }
+
+  // ---------- input ----------
+  bind() {
+    const TAPS = {
+      missile: () => this.fireOrdnance(this.player), flares: () => this.dropFlares(this.player),
+      target: () => this.cycleTarget(), camera: () => { this.camMode = (this.camMode + 1) % 2; },
+      recenter: () => { this._recenter = .45; },
+    };
+    const bound = new Set(Object.values(this.binds).flat().filter(Boolean));
+    // run the tap actions bound to this code (keys, mouse buttons or the wheel)
+    const tap = code => {
+      if (this.state === 'over' || this.paused) return;
+      for (const [id, , , kind] of ACTIONS) if (kind === 'tap' && TAPS[id] && this.binds[id].includes(code)) TAPS[id]();
+    };
+    this._kd = e => {
+      if (e.target?.tagName === 'INPUT') return;
+      this.keys[e.code] = true;
+      if (bound.has(e.code) || e.code === 'Space') e.preventDefault();
+      if (!e.repeat) tap(e.code);
+    };
+    this._ku = e => { this.keys[e.code] = false; };
+    this._bl = () => { for (const c in this.keys) this.keys[c] = false; }; // no stuck keys or buttons after alt-tab
+    this._mm = e => {
+      if (this.aim) {
+        const k = .0028 * this.sens, lim = this.mouse.locked ? 400 : 60;
+        const dx = clamp(e.movementX, -lim, lim) * k, dy = clamp(e.movementY, -lim, lim) * k * (this.setup.invert ? -1 : 1);
+        if (this.held('freelook')) { this.lookOffY -= dx; this.lookOffP = clamp(this.lookOffP + dy, -1.4, 1.4); }
+        else if (this.aimYaw != null) { this.aimYaw -= dx; this.aimPitch = clamp(this.aimPitch + dy, -1.45, 1.45); }
+        return;
+      }
+      if ((this.mouseLook !== this.held('freelook')) && this.camMode === 0) {
+        // mouse look (default; F swaps): the mouse swings the camera round the jet and the jet keeps flying as it was
+        const k = .0032 * this.sens, lim = this.mouse.locked ? 400 : 60; // unlocked cursors can jump on entry
+        this.camYaw = (this.camYaw || 0) - clamp(e.movementX, -lim, lim) * k;
+        this.camPitch = clamp((this.camPitch || 0) + clamp(e.movementY, -lim, lim) * k, -1.45, 1.45);
+        return;
+      }
+      if (this.mouse.locked) {
+        const k = .004 * this.sens;
+        this.mouse.x = clamp(this.mouse.x + e.movementX * k, -1, 1); this.mouse.y = clamp(this.mouse.y + e.movementY * k, -1, 1);
+      } else if (!this.setup.touch) {
+        // No pointer lock (some embedded pages block it): the cursor's offset from the screen centre is the stick.
+        const q = pt(e);
+        this.mouse.cx = (q.x - view.w / 2) / (view.h * .32); this.mouse.cy = (q.y - view.h / 2) / (view.h * .32);
+        this.mouse.over = e.target === this.renderer.domElement;
+      }
+    };
+    this._ml = () => { this.mouse.over = false; };
+    this._md = e => {
+      if (this.setup.touch) return;
+      const onGame = e.target === this.renderer.domElement;
+      if (e.button >= 1 || onGame) e.preventDefault(); // middle/side buttons: no autoscroll or browser Back
+      if (onGame) { this.renderer.domElement.focus?.({ preventScroll: true }); window.focus?.(); }
+      if (this.state === 'over') return;
+      if (!this.mouse.locked && onGame && !this._noLock) {
+        const r = this.renderer.domElement.requestPointerLock?.();
+        r?.catch?.(() => { this._noLock = true; });
+      }
+      const code = mouseCode(e);
+      if (!onGame && e.button === 0) return; // clicks on menus and buttons are not gunfire
+      this.keys[code] = true; tap(code);
+    };
+    this._mu = e => { this.keys[mouseCode(e)] = false; if (e.button >= 3) e.preventDefault(); };
+    this._wh = e => {
+      if (this.setup.touch || this.state === 'over') return;
+      const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
+      if (bound.has(code)) e.preventDefault();
+      const now = performance.now();
+      if (now - (this._whT || 0) > 120) { this._whT = now; tap(code); } // one notch = one tap
+    };
+    this._pl = () => { this.mouse.locked = document.pointerLockElement === this.renderer.domElement; this.mouse.x = this.mouse.y = 0; };
+    this._ple = () => { this._noLock = true; };
+    this._cm = e => e.preventDefault();
+    this.renderer.domElement.tabIndex = -1;
+    addEventListener('keydown', this._kd); addEventListener('keyup', this._ku); addEventListener('blur', this._bl);
+    addEventListener('mousemove', this._mm); addEventListener('mousedown', this._md); addEventListener('mouseup', this._mu);
+    addEventListener('wheel', this._wh, { passive: false }); document.addEventListener('mouseleave', this._ml);
+    document.addEventListener('pointerlockchange', this._pl); document.addEventListener('pointerlockerror', this._ple);
+    addEventListener('contextmenu', this._cm);
+    window.focus?.();
+  }
+
+  held(id) { const b = this.binds[id]; return !!(b && (this.keys[b[0]] || this.keys[b[1]])); }
+
+  dispose() {
+    removeEventListener('keydown', this._kd); removeEventListener('keyup', this._ku); removeEventListener('blur', this._bl);
+    removeEventListener('mousemove', this._mm); removeEventListener('mousedown', this._md); removeEventListener('mouseup', this._mu);
+    removeEventListener('wheel', this._wh); document.removeEventListener('mouseleave', this._ml);
+    document.removeEventListener('pointerlockchange', this._pl); document.removeEventListener('pointerlockerror', this._ple);
+    removeEventListener('contextmenu', this._cm);
+    if (document.pointerLockElement) document.exitPointerLock();
+    engineSound(false);
+    this.mode.dispose();
+    this.scene.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose?.(); });
+  }
+
+  playerControls(dt) {
+    const p = this.player, k = this.keys, c = p.ctl;
+    const inv = this.setup.invert ? -1 : 1;
+    const h = id => this.held(id) ? 1 : 0;
+    let pitch = (h('pull') - h('push')) * inv;
+    let roll = h('rollR') - h('rollL');
+    // rudder on , and . (Q/E/Z/X are free look, handled in updateCamera)
+    let yaw = h('yawR') - h('yawL');
+    if (this.aim && this.aimYaw != null) {
+      // instructor: steer toward the aim point; keys override their own axis
+      const cp = Math.cos(this.aimPitch), dir = tv3.set(Math.sin(this.aimYaw) * cp, -Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cp);
+      const ground = this.world.obstacle(p.pos.x, p.pos.z);
+      if (p.pos.y + p.vel.y * 3 < ground + 220 && dir.y < .2) { dir.y = .3; dir.normalize(); } // won't fly you into the ground
+      this.aimSteer(p, dir);
+      if (pitch) c.p = pitch; if (roll) c.r = roll; if (yaw) c.y = clamp(c.y + yaw, -1, 1);
+      c.p = clamp(c.p, -1, 1); c.r = clamp(c.r, -1, 1);
+      c.boost = this.held('boost') || !!k.ShiftRight; c.brake = this.held('brake'); c.fire = this.held('fire');
+      return;
+    }
+    if (this.mouse.locked && this.mouseLook === this.held('freelook')) {
+      pitch += -this.mouse.y * 1.4 * inv; roll += this.mouse.x * 1.3;
+      // virtual stick recenters
+      this.mouse.x *= Math.pow(.04, dt); this.mouse.y *= Math.pow(.04, dt);
+    } else if (this.mouse.over && !this.setup.touch && this.mouseLook === this.held('freelook')) {
+      // cursor stick: small dead zone round the centre, full deflection about a third of the screen out
+      const dz = v => Math.sign(v) * Math.max(0, Math.min(1, (Math.abs(v) - .06) / .94));
+      pitch += -dz(this.mouse.cy) * 1.2 * inv; roll += dz(this.mouse.cx) * 1.2;
+    }
+    c.p = clamp(pitch, -1, 1); c.r = clamp(roll, -1, 1); c.y = clamp(yaw, -1, 1);
+    c.boost = this.held('boost') || !!k.ShiftRight; c.brake = this.held('brake');
+    c.fire = this.held('fire');
+    const T = this.setup.touch;
+    if (T) {
+      c.p = clamp(c.p + T.y * 1.2 * inv, -1, 1); c.r = clamp(c.r + T.x * 1.1, -1, 1); c.y = clamp(c.y + T.yaw, -1, 1);
+      c.fire = c.fire || T.fire; c.boost = c.boost || T.boost; c.brake = c.brake || T.brake;
+    }
+  }
+
+  // ---------- flight ----------
+  // Point-mass flight model with a fly-by-wire style attitude loop (constants in data.js flightModel):
+  //   thrust along the nose, lift ⟂ velocity from angle of attack, parasitic + induced drag, gravity, side force.
+  // Stick pitch commands a load factor (centre = hold the flight path, full = G limit or CLmax, whichever is
+  // lower); the nose leads the velocity by the AoA that needs. Roll authority scales with dynamic pressure.
+  // p.vel is the truth; p.speed = |vel|. p.w = body rates (rad/s); p.rates.p keeps the legacy meaning
+  // "pull intensity × stats.turn" for fx/decoy code; p.gLoad = load factor (G), p.aoa = alpha (rad).
+  fly(p, dt) {
+    const s = p.stats, c = p.ctl, F = s.fm, g = F.g;
+    if (c.boost && p.boost > 0) p.boost = Math.max(0, p.boost - dt / s.boostTime); else if (!c.boost) p.boost = Math.min(1, p.boost + dt / 14);
+    const boosting = c.boost && p.boost > 0;
+    p.boosting = boosting;
+    const w = p.w || (p.w = { p: 0, r: 0, y: 0, qa: 0, qb: 0 });
+    const fwd = fF.copy(FWD).applyQuaternion(p.q), up = fU.copy(UP).applyQuaternion(p.q), lw = fL.copy(LEFT).applyQuaternion(p.q);
+    if (!Number.isFinite(p.vel.x + p.vel.y + p.vel.z)) p.vel.copy(fwd).multiplyScalar(s.speed * .5);
+    const v = p.vel.length();
+    const vh = v > 1e-3 ? fV.copy(p.vel).divideScalar(v) : fV.set(0, -1, 0); // hanging at zero speed: about to fall
+    const vx = vh.dot(lw), vy = vh.dot(up), vz = vh.dot(fwd);
+    const alpha = Math.atan2(-vy, vz), beta = Math.atan2(vx, Math.hypot(vz, vy));
+    const rho = Math.exp(-(p.pos.y - F.href) / F.H);
+    const qd = rho * v * v * F.Lk;                       // lift accel per unit CL (m/s²)
+    const qn = qd * F.CLmax / (g * F.gmax);              // 1 at corner speed
+    // lift / side directions: body up / left made perpendicular to the velocity
+    const ld = fLd.copy(up).addScaledVector(vh, -vh.dot(up)); if (ld.lengthSq() < 1e-6) ld.copy(up); ld.normalize();
+    const sd = fSd.copy(lw).addScaledVector(vh, -vh.dot(lw)); if (sd.lengthSq() < 1e-6) sd.copy(lw); sd.normalize();
+    // --- pitch: stick → load-factor command → AoA command ---
+    const cg2 = 1 - vh.y * vh.y, ly = ld.y;
+    const wl = clamp((ly - .2) / .3, 0, 1);              // banked < ~65°: neutral stick roughly holds altitude
+    const n0 = clamp(ly + wl * (Math.min(cg2 / Math.max(ly, .2), Math.max(ly, 1.3)) - ly), F.gmin * .5, 1.5);
+    const nCmd = c.p >= 0 ? n0 + c.p * (F.gmax - n0) : n0 - c.p * (F.gmin - n0);
+    const aLim = F.alphaS * .97;
+    const thr = F.T0 * F.shape(v) * Math.pow(rho, .7) * (boosting ? F.ab : 1) * (c.brake ? .3 : 1);
+    const aCmd = clamp((nCmd * g - thr * Math.sin(alpha)) / Math.max(qd * F.CLa, 1e-3), -aLim * .6, aLim);
+    // AoA slew authority (rad/s): mushy when slow, but past the stall the nose always falls through to the airflow
+    const auth = Math.abs(alpha) > F.alphaS * 1.15 ? Math.max(1.1, clamp(.4 + 1.3 * qn, .4, 1.6)) : clamp(.4 + 1.3 * qn, .4, 1.6);
+    w.qa += (clamp(5 * (aCmd - alpha), -auth, auth) - w.qa) * Math.min(1, dt * 10);
+    // --- yaw: rudder → small sideslip, otherwise auto-coordinated (beta → 0) ---
+    const bCmd = c.y * .07 * clamp(qn * 2, .3, 1);
+    w.qb += (clamp(4 * (bCmd - beta), -auth * .5, auth * .5) - w.qb) * Math.min(1, dt * 8);
+    // --- roll: authority from dynamic pressure, a little lazier past top speed ---
+    const qr = rho * v * v / (F.vRoll * F.vRoll);
+    const rAuth = F.rollMax * clamp(.12 + .88 * qr, .12, 1) * (1 - .3 * clamp((v / s.speed - 1) / .3, 0, 1));
+    w.r += (c.r * rAuth - w.r) * Math.min(1, dt * 6);
+    // --- aerodynamic coefficients from the actual AoA ---
+    const aa = Math.abs(alpha);
+    let cl = aa <= F.alphaS ? F.CLa * alpha : Math.sign(alpha) * F.CLmax * Math.max(.3, 1 - (aa - F.alphaS) * 1.4);
+    if (aa > Math.PI / 2) cl = 0;
+    const sa = Math.sin(Math.min(aa, Math.PI / 2)), sS = Math.sin(F.alphaS);
+    const cd = F.CD0 * (c.brake ? 3.6 : 1) + F.Ki * cl * cl + .5 * beta * beta + .9 * Math.max(0, sa * sa - sS * sS);
+    // --- forces (accelerations) ---
+    const a = fA.set(0, -g, 0).addScaledVector(fwd, thr).addScaledVector(ld, qd * cl).addScaledVector(sd, -qd * 1.6 * beta).addScaledVector(vh, -qd * cd);
+    const nz = (a.dot(up) + g * up.y) / g;               // accelerometer G (gravity removed)
+    p.gLoad = (p.gLoad ?? 1) + (nz - (p.gLoad ?? 1)) * Math.min(1, dt * 8);
+    p.aoa = alpha; p.beta = beta;
+    p.stalled = qd * F.CLmax < g * .95 && v < s.speed * .5;
+    // the flight path turns at ω = v̂ × a⊥ / v; the nose follows it (weaker when slow) plus the AoA/sideslip loops
+    const om = fW.crossVectors(vh, a).divideScalar(Math.max(v, 25));
+    const follow = clamp(qn * 3, 0, 1);
+    w.p = clamp(-om.dot(lw), -2, 2) * follow + w.qa;
+    w.y = clamp(-om.dot(up), -2, 2) * follow + w.qb;
+    tq.setFromAxisAngle(LEFT, -w.p * dt); p.q.multiply(tq);
+    tq.setFromAxisAngle(UP, -w.y * dt); p.q.multiply(tq);
+    tq.setFromAxisAngle(FWD, w.r * dt); p.q.multiply(tq);
+    if (this.arcade && c.p) {
+      // Arcade handling: an extra pitch rate straight from the stick that turns the nose and the flight path
+      // together (about +25°/s at full stick above corner-ish speed, fading out toward the stall), paid for in drag.
+      const ap = .45 * c.p * clamp(qn * 1.6, 0, 1) * dt;
+      const wq = tq2.copy(p.q).multiply(tq.setFromAxisAngle(LEFT, -ap)).multiply(fQ.copy(p.q).invert());
+      p.vel.applyQuaternion(wq);
+      tq.setFromAxisAngle(LEFT, -ap); p.q.multiply(tq);
+      p.vel.multiplyScalar(1 - .045 * Math.abs(c.p) * clamp(qn, 0, 1.5) * dt);
+    }
+    p.q.normalize();
+    p.vel.addScaledVector(a, dt);
+    p.speed = p.vel.length();
+    const pull = nz >= 1 ? clamp((nz - 1) / (F.gmax - 1), 0, 1) : clamp((1 - nz) / (1 - F.gmin), 0, 1);
+    p.rates.p = Math.sign(nz - 1) * pull * s.turn; p.rates.r = w.r; p.rates.y = w.y;
+    p.pos.addScaledVector(p.vel, dt);
+    if (p.pos.y > 7000) { p.pos.y = 7000; if (p.vel.y > 0) p.vel.y = 0; }
+    // terrain / sea
+    const ground = this.world.height(p.pos.x, p.pos.z);
+    if (p.alive && (p.pos.y < ground + 4 || this.world.collide(p.pos))) { this.kill(p, null, true); }
+    // soft map boundary
+    if (Math.abs(p.pos.x) > 14000 || Math.abs(p.pos.z) > 14000 || this.mode.outside(p)) p.outside = true; else p.outside = false;
+    p.mesh.position.copy(p.pos); p.mesh.quaternion.copy(p.q);
+    // prop / flames
+    for (const pr of p.info.props) {
+      pr.rotation.z += dt * (40 + p.speed * .2);
+      const d = pr.children.find(c => c.userData.disc);
+      if (d) d.material.opacity = .55;
+    }
+    if (p.flame) this.fx.updateFlame(p, dt, this.time);
+  }
+
+  // ---------- AI ----------
+  // Mouse-aim instructor (War Thunder style). Unlike the bot steer() it is a smooth rate controller: the roll
+  // and flight-path rates it asks for are proportional to the error and sized to the jet's own roll authority
+  // and G, so the nose settles on the aim point instead of snapping past it. Small corrections fly with pitch
+  // and rudder from near wings-level (it pushes for a point just below the nose rather than rolling inverted);
+  // big ones bank into the turn and pull.
+  aimSteer(p, dir) {
+    const c = p.ctl, F = p.stats.fm, qi = tq2.copy(p.q).invert();
+    const d = tvA.copy(dir).applyQuaternion(qi).normalize();
+    const u = tvB.set(0, 1, 0).applyQuaternion(qi);
+    const off = Math.acos(clamp(d.z, -1, 1));
+    const toTgt = wrapPI(Math.atan2(d.y, d.x) - Math.PI / 2);
+    const toLevel = wrapPI(Math.atan2(u.y, u.x) - Math.PI / 2);
+    // a point a little below the nose is reached by pushing (bank so it sits under the canopy floor), not by
+    // rolling inverted; anything further off is reached by banking toward it and pulling
+    const push = off < .45 && Math.abs(toTgt) > 2.2, toT = push ? wrapPI(toTgt + Math.PI) : toTgt;
+    // bank only as much as the SIDEWAYS part of the error asks for: a point straight above or below the nose
+    // is reached with pitch alone, a point off to the side tilts the wings in proportion (full bank past ~7 deg)
+    const side = off * Math.abs(Math.sin(wrapPI(toT - toLevel)));
+    const t = off > .5 ? 1 : clamp(side / .12, 0, 1), lat = t * (2 - t);
+    const rollErr = toLevel + wrapPI(toT - toLevel) * lat;
+    // roll: ask for a roll RATE of ~3.5 rad/s per rad of error, as a fraction of what the jet can do right now
+    const v = p.speed, rho = Math.exp(-(p.pos.y - F.href) / F.H);
+    const rAuth = F.rollMax * clamp(.12 + .88 * rho * v * v / (F.vRoll * F.vRoll), .12, 1);
+    c.r = clamp(rollErr * 3.5 / Math.max(rAuth, .5), -1, 1);
+    // pitch: flight-path rate ~2.4 rad/s per rad of error, turned into a load factor and then a stick fraction
+    const pErr = off < 1.2 ? Math.atan2(d.y, Math.max(d.z, .05)) : off * clamp(Math.cos(toTgt) * 1.5 - .3, 0, 1);
+    const dn = 2.4 * pErr * Math.max(v, 60) / F.g;
+    c.p = clamp(dn >= 0 ? dn / (F.gmax - 1) : dn / (1 - F.gmin), -1, 1);
+    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 4, -1, 1) * (off < .3 ? 1 : .4);
+    // energy discipline: below corner speed ease the pull; near the stall unload (same rules as the bots)
+    const vs = Math.sqrt(F.g / (F.Lk * F.CLmax * rho)), e = v / (vs * Math.sqrt(F.gmax));
+    if (e < 1 && c.p > 0) c.p = Math.min(c.p, clamp((e - .3) / .55, .12, 1));
+    if (v < vs * 1.3) c.p = Math.min(c.p, p.vel.y > 0 ? -.15 : .1);
+    return off;
+  }
+
+  steer(p, dir, aggr = 1) {
+    const d = tv2.copy(dir).applyQuaternion(tq2.copy(p.q).invert());
+    const ang = Math.atan2(d.y, d.x);
+    const off = Math.acos(clamp(d.z / (d.length() || 1), -1, 1));
+    let rollErr = wrapPI(ang - Math.PI / 2);
+    // when nearly on target, level wings toward horizon-friendly bank instead of over-rolling
+    if (off < .12) rollErr *= off / .12;
+    p.ctl.r = clamp(rollErr * 2.2, -1, 1);
+    const pitchTo = Math.atan2(d.y, Math.max(d.z, .05));
+    p.ctl.p = clamp(pitchTo * 3 * aggr, -.4, 1) * (Math.abs(rollErr) < 1.2 || off > 1 ? 1 : .3);
+    p.ctl.y = clamp(-d.x / (d.length() || 1) * 4, -1, 1);
+    // energy discipline (flight model): below corner speed ease the pull so the turn doesn't bleed into a stall;
+    // near the stall unload, light the burner and let the nose fall toward the horizon
+    const F = p.stats.fm, rho = Math.exp(-(p.pos.y - F.href) / F.H);
+    const vs = Math.sqrt(F.g / (F.Lk * F.CLmax * rho)), e = p.speed / (vs * Math.sqrt(F.gmax));
+    if (e < 1 && p.ctl.p > 0) p.ctl.p = Math.min(p.ctl.p, clamp((e - .3) / .55, .12, 1) * (aggr > 2 ? 1.3 : 1));
+    if (p.speed < vs * 1.3) {
+      p.ctl.p = Math.min(p.ctl.p, p.vel.y > 0 ? -.15 : .1); p.ctl.boost = p.boost > .05; p.ctl.brake = false;
+    }
+    return off;
+  }
+
+  think(p) {
+    const ai = p.ai;
+    const sec = this.mode.home(p);
+    // pick target: nearest enemy, weighted toward own sector / mode goal
+    let best = null, bestScore = Infinity;
+    for (const e of this.planes) {
+      if (e.team === p.team || !e.alive) continue;
+      const d = e.pos.distanceTo(p.pos);
+      if (d > 5500 || (e.cloakT > 0 && d > 250)) continue;
+      const inSec = e.pos.distanceTo(sec) < 3200 ? .6 : 1;
+      const front = tv1.copy(e.pos).sub(p.pos).normalize().dot(tv2.copy(FWD).applyQuaternion(p.q));
+      const sc = d * inSec * (1.4 - front * .4) * (e.isPlayer ? .9 : 1);
+      if (sc < bestScore) { bestScore = sc; best = e; }
+    }
+    if (p.target?.cloakT > 0 && p.target.pos.distanceTo(p.pos) > 250) p.target = null;
+    if (best && (!p.target || !p.target.alive || Math.random() < .25)) p.target = best;
+    // objective pilots (zone cappers) only fight what comes close and otherwise hold the objective
+    if (this.mode.capper?.(p) && p.target && p.target.pos.distanceTo(p.pos) > 1300) p.target = null;
+    ai.mode = p.target && p.target.alive ? 'engage' : 'patrol';
+    // threats
+    // threats: the incoming missile with the shortest time to impact, else a gun on our tail
+    ai.threat = null; ai.mTTI = Infinity;
+    for (const m of this.missiles) {
+      if (m.target !== p || !m.kind || m.t < 1 - ai.skill * .7 + (m.kind.low ? .6 : 0)) continue; // reaction time before the pilot notices
+      const d = m.pos.distanceTo(p.pos); if (d > 6000) continue;
+      const los = tv1.copy(p.pos).sub(m.pos).divideScalar(Math.max(d, 1));
+      const tti = d / Math.max(80, m.vel.dot(los) - p.vel.dot(los));
+      if (tti < ai.mTTI) { ai.mTTI = tti; ai.threat = m; }
+    }
+    if (ai.threat) {
+      // good pilots wait for the missile to commit, then break across its line of sight and flare inside ~2.5 s
+      const tti = ai.mTTI;
+      if (tti < 1.4 + ai.skill * 1.6 && !(ai.evade > 0) && Math.random() < .3 + ai.skill * .6) { ai.evade = 1.8 + Math.random() * .8; ai.evadeM = ai.threat; }
+      const early = ai.skill < .7 && Math.random() < .5;
+      if (tti > .35 && tti < (early ? 5 : 2.6) && Math.random() < .1 + ai.skill * .45) this.dropFlares(p);
+      return;
+    }
+    for (const e of this.planes) {
+      if (e.team === p.team || !e.alive) continue;
+      if (e.pos.distanceToSquared(p.pos) > 600 * 600) continue;
+      const eFwd = tv1.copy(FWD).applyQuaternion(e.q);
+      const toMe = tv2.copy(p.pos).sub(e.pos).normalize();
+      if (eFwd.dot(toMe) > .93) { ai.threat = e; break; }
+    }
+    if (ai.threat && Math.random() < .5 * ai.skill) { ai.jink = 1.2 + Math.random(); ai.jinkDir = Math.random() < .5 ? 1 : -1; }
+    if (ai.threat && Math.random() < .3 * ai.skill) this.dropFlares(p);
+  }
+
+  aiControl(p, dt) {
+    const ai = p.ai;
+    ai.think -= dt;
+    if (ai.think <= 0) { ai.think = .25 + Math.random() * .2; this.think(p); }
+    const c = p.ctl;
+    c.fire = false; c.boost = false; c.brake = false;
+    // terrain and obstacles under and ahead of the flight path (velocity, not nose: the jet carries momentum)
+    const W = this.world, vx = p.vel.x, vz = p.vel.z, hs = Math.hypot(vx, vz) || 1;
+    // moving obstacles (airships etc.): closest approach along the flight path within 4 s
+    for (const o of W.dyn || []) {
+      const rx = o.x - p.pos.x, ry = o.y - p.pos.y, rz = o.z - p.pos.z;
+      const t = clamp((rx * p.vel.x + ry * p.vel.y + rz * p.vel.z) / Math.max(p.speed * p.speed, 1), 0, 4);
+      const mx = p.pos.x + p.vel.x * t - o.x, my = p.pos.y + p.vel.y * t - o.y, mz = p.pos.z + p.vel.z * t - o.z;
+      if (t > 0 && t < 4 && mx * mx + my * my + mz * mz < (o.hx + 110) ** 2) {
+        const dir = tv3.set(mx, my, mz); if (dir.lengthSq() < 1) dir.set(0, 1, 0);
+        dir.normalize().multiplyScalar(2).add(tv2.copy(p.vel).divideScalar(Math.max(p.speed, 1))).normalize();
+        this.steer(p, dir, 2.5); return;
+      }
+    }
+    // sampled every ~70 m along the track for 5 s (narrow towers), refreshed a few times a second
+    ai.gndT = (ai.gndT || 0) - dt;
+    if (ai.gndT <= 0 || ai.gnd === undefined) {
+      ai.gndT = .12 + Math.random() * .06;
+      const n = clamp(Math.ceil(hs * 5 / 70), 4, 40);
+      let gm = W.obstacle(p.pos.x, p.pos.z); ai.wallT = 0;
+      for (let i = 1; i <= n; i++) {
+        const t = 5 * i / n, h = W.obstacle(p.pos.x + vx * t, p.pos.z + vz * t); gm = Math.max(gm, h);
+        if (!ai.wallT && h > p.pos.y - 120) {
+          // something at our level ahead: is it lower to the left or the right of the track?
+          ai.wallT = t; ai.wallH = h;
+          const px = p.pos.x + vx * t, pz = p.pos.z + vz * t, lx = -vz / hs * 350, lz = vx / hs * 350;
+          ai.wallSide = W.obstacle(px + lx, pz + lz) < W.obstacle(px - lx, pz - lz) ? 1 : -1;
+        }
+      }
+      ai.gnd = gm;
+    }
+    const ground = ai.gnd;
+    // height lost pulling out of the current dive at ~75% of the available G
+    const F = p.stats.fm, rho = Math.exp(-(p.pos.y - F.href) / F.H);
+    const nAv = Math.max(1.6, .75 * Math.min(F.gmax, rho * p.speed * p.speed * F.Lk * F.CLmax / F.g));
+    const sinD = clamp(-p.vel.y / Math.max(p.speed, 1), 0, 1);
+    const pullOut = p.speed * p.speed / (F.g * (nAv - 1)) * (1 - Math.sqrt(1 - sinD * sinD)) + Math.max(0, -p.vel.y) * 1.5;
+    const look = p.pos.y + p.vel.y * 4;
+    if (p.pos.y < ground + 300 + pullOut || look < ground + 200) {
+      const dir = tv3.set(vx / hs * .8, 1, vz / hs * .8);
+      if (ai.wallT && p.vel.y > -.3 * p.speed) {
+        // a tower/ridge ahead we can't zoom over in time (climb ≈ x²/2r at our turn radius): turn round it instead
+        const x = hs * ai.wallT, r = p.speed * p.speed / (F.g * (nAv - 1));
+        if (ai.wallH + 150 - p.pos.y > x * x / (2 * r)) dir.set((-vz * ai.wallSide * 1.2 + vx * .3) / hs, .35, (vx * ai.wallSide * 1.2 + vz * .3) / hs);
+      }
+      this.steer(p, dir.normalize(), 1.5); c.boost = p.boost > .1; return;
+    }
+    if (p.outside) {
+      // head back to the centre, roughly level
+      const dir = tv3.set(-p.pos.x, 0, -p.pos.z).normalize(); dir.y = clamp((1500 - p.pos.y) / 3000, -.3, .3);
+      this.steer(p, dir.normalize(), 1); return;
+    }
+    if (ai.evade > 0) {
+      ai.evade -= dt;
+      const m = ai.evadeM;
+      if (m && m.life > 0 && m.target === p) {
+        // break turn: pull hard perpendicular to the missile's line of sight, on the side we already drift toward
+        const los = tv2.copy(p.pos).sub(m.pos).normalize();
+        const side = tv3.copy(p.vel).addScaledVector(los, -p.vel.dot(los));
+        if (side.lengthSq() < 1) side.crossVectors(los, UP);
+        side.normalize(); side.y = clamp(side.y, -.35, .6);
+        this.steer(p, side.normalize(), 2.5);
+        c.boost = false;
+        return;
+      }
+      ai.evade = 0;
+    }
+    if (ai.jink > 0) {
+      ai.jink -= dt;
+      c.r = ai.jinkDir; c.p = 1; c.y = 0; c.boost = true;
+      if (ai.jink < .5) c.r = 0;
+      return;
+    }
+    if (ai.mode === 'engage' && p.target?.alive) {
+      const t = p.target;
+      const dist = t.pos.distanceTo(p.pos);
+      const tof = dist / (900 + p.speed);
+      const aim = tv3.copy(t.pos).addScaledVector(t.vel, tof * (.6 + ai.skill * .4)).sub(p.pos);
+      if (dist > 900) aim.copy(t.pos).sub(p.pos);
+      const off = this.steer(p, aim.normalize(), 1.2);
+      c.boost = dist > 1500 && p.boost > .3;
+      c.brake = dist < 250 && off < .5;
+      const gunRange = p.ac.era === 'jet' ? 900 : 650;
+      if (dist < gunRange && off < .06 + (1 - ai.skill) * .04) c.fire = true;
+      // ordnance
+      this.updateLock(p, dt);
+      if (p.ord > 0 && p.ordT <= 0 && this.state === 'live') {
+        let shoot = false;
+        if (p.ac.era === 'jet') {
+          const w = p.lockW;
+          if (p.locked && w) {
+            // fire inside effective range only: farther for a head-on target (closing), shorter for a tail chase
+            const head = clamp(tv2.copy(FWD).applyQuaternion(t.q).dot(tv3.copy(p.pos).sub(t.pos).normalize()), 0, 1);
+            const eff = this.wEff(p, w) * (.72 + .38 * head) * (.85 + .15 * ai.skill);
+            const busy = this.missiles.some(m => m.team === p.team && m.target === t && !m.lost && m.life > 1.5);
+            shoot = p.lockIn && dist >= Math.max(w.rMin, 380) && dist < eff && (!busy || Math.random() < .15) && Math.random() < dt * (.6 + 1.4 * ai.skill);
+          }
+        } else shoot = dist < 700 && off < .04 && Math.random() < dt * 1.2 * ai.skill;
+        if (shoot) { this.fireOrdnance(p); p.ordT = Math.max(p.ordT, p.ac.era === 'jet' ? 2.5 + Math.random() * 2.5 : .25); }
+      }
+    } else {
+      ai.phase += dt * .06;
+      const sec = this.mode.home(p);
+      const pr = this.mode.patrolR?.(p) ?? 1600;
+      const goal = tv3.set(sec.x + Math.cos(ai.phase + p.m) * pr, this.mode.patrolY?.(p, sec) ?? 1500 + p.m * 120, sec.z + Math.sin(ai.phase + p.m) * pr).sub(p.pos);
+      this.steer(p, goal.normalize(), .6);
+    }
+  }
+
+  // ---------- weapons ----------
+  // Which missile the seeker is cued for: IR when the target is inside IR range, radar beyond it.
+  pickWeapon(p, d) {
+    const sr = p.ord - (p.mr || 0);
+    if (sr > 0 && d <= this.wRange(p, p.wpn.SR)) return p.wpn.SR;
+    if (p.mr > 0) return p.wpn.MR;
+    return sr > 0 ? p.wpn.SR : null;
+  }
+  wRange(p, w) { return w.cls === 'MR' ? Math.min(w.rMax, p.stats.radar * .95) : Math.min(w.rMax, p.stats.radar * .85); }
+  wEff(p, w) { return Math.min(w.rEff, this.wRange(p, w)); }
+  wCone(p, w) { return (p.stats.lockCone || 30) * w.coneK; }
+
+  updateLock(p, dt) {
+    const t = p.target;
+    if (p.ac.era !== 'jet' || !t || !t.alive || p.ord <= 0) { p.lockT = 0; p.locked = false; p.lockIn = false; p.lockW = p.ac.era === 'jet' && p.ord > 0 ? p.lockW : null; return; }
+    const to = tv1.copy(t.pos).sub(p.pos); const d = to.length();
+    const fwd = tv2.copy(FWD).applyQuaternion(p.q);
+    const off = Math.acos(clamp(fwd.dot(to.divideScalar(Math.max(d, 1))), -1, 1)) / D2R;
+    const w = this.pickWeapon(p, d);
+    p.lockW = w;
+    const cone = this.wCone(p, w), range = this.wRange(p, w);
+    // once locked the seeker tracks a little off boresight before the lock breaks
+    let inCone = d < range * (p.locked ? 1.05 : 1) && off < cone * (p.locked ? 1.35 : 1);
+    // rear-aspect IR seekers only see the hot tailpipe: the shooter must sit inside the target's rear cone
+    if (inCone && w.aspect) { const tb = tv3.copy(FWD).applyQuaternion(t.q).negate(); inCone = tb.dot(tv2.copy(p.pos).sub(t.pos).normalize()) > Math.cos(w.aspect * (p.locked ? 1.2 : 1) * D2R); }
+    p.aspectOK = !w.aspect || inCone || off >= cone;
+    const was = p.locked;
+    p.lockNeed = p.stats.lock * w.lockK * (t.stats.ecm ? 1.6 : 1);
+    if (inCone) { p.lockT = Math.min(p.lockNeed, p.lockT + dt); p.lockGrace = .3; }
+    else {
+      p.lockGrace = (p.lockGrace || 0) - dt;
+      if (p.lockGrace <= 0 || !p.locked) p.lockT = Math.max(0, Math.min(p.lockT, p.lockNeed * .6) - dt * 1.5);
+    }
+    p.locked = p.lockT >= p.lockNeed - 1e-6;
+    p.lockIn = inCone; p.lockD = d; p.lockOff = off;
+    p.inRange = d >= w.rMin && d <= this.wEff(p, w);
+    if (p.isPlayer) {
+      p._beep = (p._beep || 0) - dt;
+      if (inCone && !p.locked && p._beep <= 0) { sfx('growl', clamp(p.lockT / p.lockNeed, 0, 1)); p._beep = .11; }
+      else if (p.locked && p._beep <= 0) { sfx('lockSolid'); p._beep = .2; }
+      if (p.locked && !was) { sfx('locked'); p._beep = .25; }
+      if (was && !p.locked) this.toast('Lock broken', 'bad');
+    }
+  }
+
+  fireGuns(p, dt) {
+    p.gunT -= dt;
+    if (!p.ctl.fire || p.gunT > 0 || !p.alive) return;
+    const jet = p.ac.era === 'jet';
+    p.gunT = 1 / p.stats.gunRate;
+    const ports = p.info.gunPorts;
+    const n = jet ? 1 : 2;
+    for (let i = 0; i < n; i++) {
+      const gp = ports[(p.gunIdx++) % ports.length];
+      const pos = tv1.copy(gp).applyQuaternion(p.q).add(p.pos);
+      const dir = tv2.copy(FWD);
+      dir.x += (Math.random() - .5) * p.stats.spread; dir.y += (Math.random() - .5) * p.stats.spread;
+      // slight convergence toward 400 m
+      dir.x -= gp.x / 400;
+      dir.normalize().applyQuaternion(p.q);
+      const vel = dir.multiplyScalar(jet ? 1050 : 850).add(p.vel);
+      this.bullets.push({ pos: pos.clone(), vel: vel.clone(), life: jet ? 1.3 : 1.2, owner: p, team: p.team, dmg: p.stats.gun, w: jet ? .5 : .4, len: jet ? 22 : 16, col: p.team === 0 ? [1.6, 2.6, 3.2] : [3.2, 1.8, .7] });
+      if (this.camDist(pos) < 1500) this.fx.muzzle(pos, p.vel);
+    }
+    if (p.isPlayer) sfx(jet ? 'gun' : 'mg', .7);
+    else if (this.camDist(p.pos) < 900) sfx('mg', .25);
+  }
+
+  fireOrdnance(p) {
+    if (!p.alive || p.ord <= 0 || p.ordT > 0 || this.state !== 'live') return;
+    const jet = p.ac.era === 'jet';
+    const tgt = p.target?.alive ? p.target : null;
+    const locked = !!(jet && p.locked && p.lockIn && tgt);
+    const sr = p.ord - (p.mr || 0);
+    let w = null;
+    if (jet) {
+      w = locked && p.lockW ? p.lockW : tgt ? this.pickWeapon(p, tgt.pos.distanceTo(p.pos)) : (sr > 0 ? p.wpn.SR : p.wpn.MR);
+      if (w.cls === 'MR' && p.mr <= 0) w = p.wpn.SR;
+      if (w.cls === 'SR' && sr <= 0) w = p.wpn.MR;
+      if (w.cls === 'MR') p.mr--;
+    }
+    p.ord--; p.ordT = jet ? .6 : .25;
+    // station: jets carry SRMs on slots 0-1 and MRMs on 2+ (the rig hides the matching rail), props fire in order
+    const nP = Math.max(1, p.info.pylons.length);
+    const slot = (jet ? (w.cls === 'MR' ? 2 + p.mr : p.ord - p.mr) : p.ord) % nP;
+    const bay = jet && p.info.bays?.[slot];
+    if (bay) { // internal bay: doors open now, the missile is released BAY_T later (stepLaunches), lock taken now
+      p.ev.push({ type: 'bay', slot, kind: w.cls });
+      (p.launchQ ??= []).push({ t: bay === 'side' ? BAY_T.sideSpawn : BAY_T.ejSpawn, w, slot, target: locked ? tgt : null });
+    } else this.releaseOrdnance(p, w, slot, locked ? tgt : null);
+    if (p.isPlayer && jet) this.toast(locked ? w.call : `${w.name} · NO LOCK`, locked ? 'sub' : '');
+    if (!p.isPlayer && locked) p.ai.lastShot = this.time;
+  }
+  // Pending bay launches (plain data on the plane): release each when its door/ejector sequence is done.
+  stepLaunches(p, dt) {
+    for (const L of p.launchQ) if ((L.t -= dt) <= 0) this.releaseOrdnance(p, L.w, L.slot, L.target);
+    p.launchQ = p.launchQ.filter(L => L.t > 0);
+  }
+  // The weapon leaves the jet: spawn the logic missile/rocket at its station (bay stations: the release
+  // point at the end of the ejector stroke / on the extended trapeze rail).
+  releaseOrdnance(p, w, slot, target) {
+    const jet = !!w, bay = jet && p.info.bays?.[slot];
+    const pyl = p.info.pylons[slot] || V();
+    const pos = tv1.copy(pyl).applyQuaternion(p.q).add(p.pos).clone();
+    const dir = V().copy(FWD).applyQuaternion(p.q);
+    const m = {
+      isMissile: jet, kind: w, pos, vel: p.vel.clone(), owner: p, team: p.team, t: 0, rocket: !jet,
+      target, life: jet ? w.life : 4, arm: jet ? w.arm : .15, dmg: jet ? w.dmg : 75, fuse: jet ? w.fuse : 11,
+      decoy: null, lost: false, search: 0, slot, alt0: p.pos.y,
+    };
+    p.ev.push({ type: 'launch', slot, kind: jet ? w.cls : 'RKT', bay: bay || null });
+    if (jet && w.cls === 'MR') m.vel.addScaledVector(tv2.copy(UP).applyQuaternion(p.q), -14); // ejected downward before motor light
+    else {
+      m.vel.addScaledVector(dir, jet ? 15 : 60);
+      if (bay === 'main') m.vel.addScaledVector(tv2.copy(UP).applyQuaternion(p.q), -6); // SRM kicked clear of the bay
+    }
+    this.missiles.push(m);
+    if (p.isPlayer) sfx('missile'); else if (this.camDist(pos) < 1500) sfx('missile', .3);
+  }
+
+  dropFlares(p) {
+    if (!p.alive || p.flareT > 0) return;
+    if (p.flares <= 0) { if (p.isPlayer) this.toast(p.stats.cmCount ? 'Countermeasures empty' : 'No countermeasures fitted', 'bad'); return; }
+    p.flares--; p.flareT = 3;
+    p.ev.push({ type: 'cm', jet: p.ac.era === 'jet' }); // visuals (ejection pops, chaff glitter, smoke) on the render side
+    if (p.ac.era === 'prop') { // chaff and smoke: pursuers lose you for a few seconds
+      p.cloakT = 3.5;
+      if (p.isPlayer) { sfx('flare'); this.toast('Chaff out', 'sub'); }
+      return;
+    }
+    // flares leave the rear-fuselage dispensers in fanning arcs: out to the side, down and aft
+    const back = V().copy(FWD).applyQuaternion(p.q).multiplyScalar(-1), side = V().copy(LEFT).applyQuaternion(p.q), down = V().copy(UP).applyQuaternion(p.q).negate();
+    const disp = p.info.dispensers?.length ? p.info.dispensers : null;
+    for (let i = 0; i < 8; i++) {
+      const d = disp ? disp[i % disp.length] : null, sx = d ? Math.sign(d.x) || (i % 2 ? 1 : -1) : (i % 2 ? 1 : -1);
+      const v = back.clone().multiplyScalar(30 + Math.random() * 20).addScaledVector(side, sx * (12 + Math.random() * 22)).addScaledVector(down, 8 + Math.random() * 16)
+        .add(V().randomDirection().multiplyScalar(10)).add(p.vel.clone().multiplyScalar(.5));
+      v.y -= 10;
+      this.flares.push({ pos: d ? V().copy(d).applyQuaternion(p.q).add(p.pos) : p.pos.clone(), vel: v, life: 2.5, team: p.team });
+    }
+    const fresh = this.flares.slice(-8);
+    for (const m of this.missiles) if (m.target === p && Math.random() < this.decoyChance(p, m)) { m.target = null; m.decoy = fresh[Math.floor(Math.random() * fresh.length)]; }
+    if (p.isPlayer) sfx('flare');
+  }
+
+  // Flares seduce IR seekers, chaff breaks radar track. Timing matters: dropped too early the seeker rejects them,
+  // too late the warhead is already inside fuse range. Pulling hard (IR) or beaming the missile (radar) helps.
+  decoyChance(p, m) {
+    if (!m.kind) return 0;
+    const d = m.pos.distanceTo(p.pos);
+    const los = mv1.copy(p.pos).sub(m.pos).divideScalar(Math.max(d, 1));
+    const closing = Math.max(80, m.vel.dot(los) - p.vel.dot(los));
+    const tti = d / closing;
+    const timing = tti > 4.5 ? .3 : tti > 3 ? .65 : tti < .25 ? .25 : 1;
+    let c = p.stats.decoy * timing;
+    if (m.kind.cls === 'SR') c *= (.55 + .5 * clamp(Math.abs(p.rates.p) / p.stats.turn, 0, 1)) * (m.kind.flareK ?? 1);
+    else c *= (.6 + .55 * (1 - Math.abs(mv2.copy(p.vel).normalize().dot(los))) + (p.stats.ecm ? .1 : 0)) * (m.kind.chaffK ?? 1);
+    return clamp(c, 0, .92);
+  }
+
+  camDist(pos) { return this.camera.position.distanceTo(pos); }
+
+  damage(p, dmg, by, pos) {
+    if (!p.alive || p.invuln > 0) return;
+    p.hp -= dmg * (p.stats.armor ?? 1);
+    if (by) p.dmgBy.set(by, this.time);
+    if (pos && this.camDist(pos) < 2000) this.fx.hit(pos, p.vel);
+    if (p.isPlayer) { this.hitFlash = .5; this.camShake = Math.max(this.camShake, .3); sfx('hit', 1); if (this.anime && by) this.camBump(V().subVectors(p.pos, by.pos), .5); }
+    if (by?.isPlayer) { this.hitMarker = .2; sfx('hit', .5); }
+    if (p.hp <= 0) this.kill(p, by);
+  }
+
+  kill(p, by, crash = false) {
+    if (!p.alive) return;
+    p.alive = false; p.dying = crash ? 0 : 2.2; p.deaths++;
+    p.respawnT = RESPAWN;
+    const killer = by && by.team !== p.team ? by : null;
+    if (!killer) { // credit last damager if crashed after being hit
+      let last = null, lt = -1;
+      for (const [e, t] of p.dmgBy) if (e.team !== p.team && this.time - t < 10 && t > lt) { lt = t; last = e; }
+      by = last;
+    }
+    const k = by && by.team !== p.team ? by : null;
+    if (k) { k.kills++; if (k.isPlayer) { this.stats.kills++; this.popup(`TARGET DOWN`, `+${XP_RULES.kill} XP`); sfx('xp'); if (this.anime) this.killMoment(p); } }
+    for (const [e, t] of p.dmgBy) {
+      if (e === k || e.team === p.team || this.time - t > 15) continue;
+      e.assists++;
+      if (e.isPlayer) { this.stats.assists++; this.popup('ASSIST', `+${XP_RULES.assist} XP`); }
+    }
+    if (p.isPlayer) { this.stats.deaths++; this.toast(k ? `Shot down by ${k.name}` : 'Aircraft lost', 'bad'); }
+    this.feed.unshift({ t: 6, k: k?.name ?? (crash ? 'Terrain' : '—'), kt: k?.team ?? 2, v: p.name, vt: p.team, kp: !!k?.isPlayer, vp: p.isPlayer });
+    this.feed.length = Math.min(this.feed.length, 6);
+    this.mode.onKill(p, k);
+    if (crash || p.dying <= 0) this.explode(p);
+    else { this.fx.explosion(p.pos, p.vel, .5); if (this.camDist(p.pos) < 4000) sfx('boom', .5); }
+  }
+
+  // Anime kill punctuation (player kills only): a 2-frame two-tone impact frame (at most 3 a second),
+  // ~70 ms of hit-stop easing back over 150 ms, a camera bump toward the target and focus lines on it.
+  killMoment(p) {
+    const s = this.project(p.pos), now = performance.now();
+    if (!s.behind) {
+      this.flashTimes = this.flashTimes.filter(t => now - t < 1000);
+      if (this.flashTimes.length < 3) { this.flashTimes.push(now); this.post.impact = { x: s.x / this.W, y: 1 - s.y / this.H }; }
+      this.focus = { x: s.x, y: s.y, t: .32, lines: null, fr: 0 };
+    }
+    if (this.stopCool <= 0) { this.stopT = .22; this.stopCool = 1.2; }
+    this.camBump(V().subVectors(p.pos, this.camera.position), 1);
+  }
+  camBump(dir, amp) { const l = dir.length(); if (l < 1e-3) return; this.bump = { dir: dir.multiplyScalar(1 / l), amp, t: 0 }; }
+
+  explode(p) {
+    this.fx.explosion(p.pos, p.vel.clone().multiplyScalar(.3), 1.2);
+    p.mesh.visible = false; p.dying = 0;
+    const d = this.camDist(p.pos);
+    if (d < 6000) { sfx('boom', clamp(1 - d / 6000, .15, 1)); this.camShake = Math.max(this.camShake, clamp(1 - d / 1500, 0, 1) * .8); }
+  }
+
+  // Missile flight: rocket motor boost then drag-limited coast, proportional navigation (a = N·Vc·Ω×r̂) with a
+  // speed-dependent G limit, seeker gimbal limit, and a proximity fuse checked along the frame's closest approach.
+  stepMissile(m, dt) {
+    const K = m.kind;
+    m.life -= dt; m.arm -= dt; m.t += dt;
+    if (m.kind && m.target?.isPlayer && m.target.alive) { // missile warning for the player, by time to impact
+      const P = m.target, d = m.pos.distanceTo(P.pos);
+      const los = mv1.copy(P.pos).sub(m.pos).divideScalar(Math.max(d, 1));
+      this._mwarn = true; this._mwTTI = Math.min(this._mwTTI ?? 99, d / Math.max(250, m.vel.dot(los) - P.vel.dot(los)));
+    }
+    const speed = m.vel.length() || 1;
+    const dir = mv1.copy(m.vel).divideScalar(speed);
+    const acc = mv2.set(0, -9.8, 0);
+    let motor;
+    if (m.rocket) { // unguided: short hot burn, then ballistic with drag
+      motor = m.t < .45;
+      if (motor) acc.addScaledVector(dir, 650);
+      acc.addScaledVector(dir, -1.5e-4 * speed * speed);
+    } else {
+      motor = m.t >= K.drop && m.t < K.drop + K.burn;
+      // dual-pulse: the second burn lights once the missile is closing in (or coasting long), 1.3 s
+      if (K.pulse && !motor && m.p2 == null && m.t > K.drop + K.burn + .5 && (m.target && m.target.alive && m.target.pos.distanceTo(m.pos) < 2600 || m.t > K.drop + K.burn + 6)) m.p2 = 1.3;
+      if (m.p2 > 0) { m.p2 -= dt; motor = true; }
+      if (motor) acc.addScaledVector(dir, K.thrust);
+      // lofted shots climb into thinner air (less drag) before diving on the target
+      acc.addScaledVector(dir, -K.cd * speed * speed * (K.loft && m.pos.y > m.alt0 + 400 ? .7 : 1));
+      // semi-active radar: the launching jet must keep its lock until impact, or the missile goes dumb
+      if (K.sarh && m.target && !m.lost) {
+        const o = m.owner, held = o.alive && o.target === m.target && o.locked;
+        m.sarhT = held ? 0 : (m.sarhT || 0) + dt;
+        if (m.sarhT > .6) { m.target = null; m.lost = true; }
+      }
+      let tp = null, tvl = null;
+      if (m.decoy) { if (m.decoy.life > 0) { tp = m.decoy.pos; tvl = m.decoy.vel; } else { m.decoy = null; m.lost = true; } }
+      else if (m.target) { if (m.target.alive) { tp = m.target.pos; tvl = m.target.vel; } else { m.target = null; m.lost = true; } }
+      else if (!m.lost && K.cls === 'SR' && m.t < 2.5 && (m.search -= dt) <= 0) {
+        // lock-on after launch: an IR seeker fired without lock grabs the hottest enemy in its narrow field of view
+        m.search = .2;
+        let best = null, bd = 2200;
+        for (const e of this.planes) {
+          if (!e.alive || e.team === m.team) continue;
+          const to = mv3.copy(e.pos).sub(m.pos); const d = to.length();
+          if (d < bd && to.dot(dir) > d * Math.cos(12 * D2R)) { bd = d; best = e; }
+        }
+        if (best) m.target = best;
+      }
+      if (tp && m.t >= K.drop * .7) {
+        const r = mv3.copy(tp).sub(m.pos); let R = Math.max(r.length(), 1);
+        // loft: aim well above the target for the first part of a long shot (pure pursuit lead still applies)
+        if (K.loft && R > 2500 && m.t < K.drop + K.burn + 3) { r.y += R * .35; R = r.length(); }
+        const rh = mv4.copy(r).divideScalar(R);
+        if (dir.dot(rh) < Math.cos(K.gimbal * D2R)) { m.target = null; m.decoy = null; m.lost = true; } // target beyond seeker gimbal
+        else {
+          const vr = mv5.copy(tvl).sub(m.vel);
+          const vc = Math.max(-vr.dot(rh), 120);
+          const a = r.cross(vr).divideScalar(R * R).cross(rh).multiplyScalar(K.N * vc); // r (mv3) becomes the command
+          a.y += 9.8;
+          a.addScaledVector(dir, -a.dot(dir)); // lateral only
+          const aMax = K.gLim * Math.min(1, (speed / K.vRef) ** 2);
+          const al = a.length(); if (al > aMax) a.multiplyScalar(aMax / al);
+          // seeker/autopilot lag: a hard break timed inside ~1 s of impact outruns the response
+          (m.ac ??= V()).lerp(a, 1 - Math.exp(-dt / K.tau));
+          acc.add(m.ac);
+        }
+      }
+    }
+    const prev = mv4.copy(m.pos);
+    m.vel.addScaledVector(acc, dt);
+    m.pos.addScaledVector(m.vel, dt);
+    if (!m.rocket && m.t > 3 && speed < 200) m.life = 0; // out of energy
+    // smoke trail (render side)
+    const cd = this.camDist(m.pos);
+    m.motor = motor;
+    this.fx.missileTrail(m, prev, motor, cd);
+    // proximity fuse: closest approach during this frame, relative to each enemy
+    if (m.arm <= 0 && m.life > 0) {
+      const fz = m.fuse;
+      for (const p of this.planes) {
+        if (!p.alive || p.team === m.team) continue;
+        if (p.pos.distanceToSquared(m.pos) > 300 * 300) continue;
+        const r0 = mv3.copy(prev).sub(p.pos).addScaledVector(p.vel, dt); // offset at start of frame
+        const r1 = mv5.copy(m.pos).sub(p.pos);
+        const dd = r1.sub(r0); // r0 -> r1
+        const l2 = dd.lengthSq();
+        const f = l2 > 1e-6 ? clamp(-r0.dot(dd) / l2, 0, 1) : 1;
+        const cpa = r0.addScaledVector(dd, f);
+        const miss = cpa.length(), rad = fz + p.info.length * .25;
+        if (miss < rad) {
+          const fall = 1 - .45 * clamp((miss - 4) / (rad - 4), 0, 1);
+          m.pos.copy(p.pos).add(cpa);
+          this.damage(p, m.dmg * fall, m.owner, m.pos.clone());
+          m.hit = true; m.life = 0; break;
+        }
+      }
+    }
+    if (m.life > 0 && (m.pos.y < this.world.height(m.pos.x, m.pos.z) || this.world.collide(m.pos))) m.life = 0;
+    if (m.life <= 0) { this.fx.explosion(m.pos, mv5.set(0, 0, 0), .35); if (cd < 3000) sfx('boom', .3); }
+  }
+
+  updateProjectiles(dt) {
+    // bullets
+    const segA = tv1, segB = tv2, cp = tv3;
+    const enemiesOf = [this.planes.filter(p => p.team === 1), this.planes.filter(p => p.team === 0)];
+    for (const b of this.bullets) {
+      b.life -= dt;
+      segA.copy(b.pos);
+      b.pos.addScaledVector(b.vel, dt);
+      b.vel.y -= 9.8 * dt;
+      segB.copy(b.pos);
+      for (const p of enemiesOf[b.team]) {
+        if (!p.alive) continue;
+        const r = p.info.length * .42 + 1.5;
+        const dx = p.pos.x - segB.x, dz = p.pos.z - segB.z, dy = p.pos.y - segB.y;
+        if (dx * dx + dy * dy + dz * dz > 4e4) continue;
+        const ab = cp.copy(segB).sub(segA); const l2 = ab.lengthSq();
+        const f = clamp(tv2.copy(p.pos).sub(segA).dot(ab) / l2, 0, 1);
+        const closest = ab.multiplyScalar(f).add(segA);
+        if (closest.distanceToSquared(p.pos) < r * r) { this.damage(p, b.dmg, b.owner, closest.clone()); b.life = 0; break; }
+        segB.copy(b.pos);
+      }
+      if (b.pos.y < this.world.height(b.pos.x, b.pos.z) || this.world.collide(b.pos)) { b.life = 0; if (this.camDist(b.pos) < 900) this.fx.smoke.emit(b.pos, V().set(0, 8, 0), { life: 1, size: 6, grow: 8, c0: [.9, .95, 1, .8], c1: [.9, .95, 1, 0] }); }
+    }
+    this.bullets = this.bullets.filter(b => b.life > 0);
+    // missiles & rockets
+    for (const m of this.missiles) this.stepMissile(m, dt);
+    this.missiles = this.missiles.filter(m => m.life > 0);
+    for (const f of this.flares) {
+      f.life -= dt; f.vel.multiplyScalar(1 - dt * .8); f.vel.y -= 12 * dt; f.pos.addScaledVector(f.vel, dt);
+    }
+    this.flares = this.flares.filter(f => f.life > 0);
+  }
+
+  // ---------- sectors & score ----------
+  updateSectors(dt) {
+    this.sectorTick -= dt;
+    if (this.sectorTick > 0) return;
+    this.sectorTick = 1;
+    this.sectorPoint++;
+    SECTORS.forEach((s, i) => {
+      let c = [0, 0];
+      for (const p of this.planes) if (p.alive && p.pos.distanceToSquared(s) < 2800 * 2800) c[p.team]++;
+      this.sectorOwn[i] = clamp(this.sectorOwn[i] + (c[0] - c[1]) * .03, -1, 1);
+    });
+    if (this.sectorPoint % 10 === 0) {
+      this.sectorOwn.forEach(o => { if (o > .99) this.score[0]++; if (o < -.99) this.score[1]++; });
+    }
+  }
+
+  popup(title, sub) { this.popups.push({ title, sub, t: 2.2 }); }
+  toast(text, kind = '') { this.toastMsg = { text, kind, t: 2.5 }; }
+
+  cycleTarget() {
+    if (this.specTarget && !this.player.alive) { this.spectate(true); return; }
+    const p = this.player;
+    const list = this.planes.filter(e => e.team !== p.team && e.alive && e.pos.distanceTo(p.pos) < p.stats.radar * 1.6);
+    if (!list.length) return;
+    const fwd = tv1.copy(FWD).applyQuaternion(p.q);
+    list.sort((a, b) => (tv2.copy(b.pos).sub(p.pos).normalize().dot(fwd)) - (tv3.copy(a.pos).sub(p.pos).normalize().dot(fwd)));
+    const i = list.indexOf(p.target);
+    p.target = list[(i + 1) % list.length]; p.lockT = 0; p.locked = false; p._manualT = this.time;
+    sfx('click');
+  }
+
+  // Keep the current target while it is valid; when it is lost pick the enemy nearest the boresight (angle first,
+  // distance second). If we are not locked and the target drifts far off the nose while another enemy sits in the
+  // seeker cone, swap to that one (unless the pilot cycled targets manually a moment ago).
+  autoTarget() {
+    const p = this.player;
+    const R = p.stats.radar * 1.6;
+    const fwd = tv1.copy(FWD).applyQuaternion(p.q);
+    const cur = p.target;
+    const valid = cur?.alive && cur.pos.distanceTo(p.pos) < p.stats.radar * 1.8;
+    let curOff = 180;
+    if (valid) { const to = tv2.copy(cur.pos).sub(p.pos).normalize(); curOff = Math.acos(clamp(to.dot(fwd), -1, 1)) / D2R; }
+    if (valid && (p.locked || p.lockT > 0 || curOff < 60 || this.time - (p._manualT ?? -99) < 4)) return;
+    let best = null, bs = Infinity;
+    for (const e of this.planes) {
+      if (e.team === p.team || !e.alive) continue;
+      const to = tv2.copy(e.pos).sub(p.pos); const d = to.length();
+      if (d > R) continue;
+      const off = Math.acos(clamp(to.divideScalar(d).dot(fwd), -1, 1)) / D2R;
+      const sc = off + 12 * d / R;
+      if (sc < bs) { bs = sc; best = e; }
+    }
+    if (valid && best) { // only swap a still-valid target for one that is genuinely in the seeker cone
+      const bo = Math.acos(clamp(tv2.copy(best.pos).sub(p.pos).normalize().dot(fwd), -1, 1)) / D2R;
+      if (bo > (p.stats.lockCone || 30)) return;
+    }
+    if (best && best !== p.target) { p.target = best; p.lockT = 0; p.locked = false; }
+    else if (!best && !valid) { p.target = null; p.lockT = 0; p.locked = false; }
+  }
+
+  // ---------- main loop ----------
+  update(dt) {
+    dt = this.paused ? 0 : Math.min(dt, 1 / 20);
+    const rawDt = this.rawDt = dt;
+    this.stopCool -= rawDt;
+    if (this.stopT > 0) { this.stopT = Math.max(0, this.stopT - rawDt); dt *= this.stopT > .15 ? .05 : 1 - .95 * (this.stopT / .15); }
+    this.time += dt;
+    const P = this.player;
+    if (this.state === 'intro') { this.introT -= dt; if (this.introT <= 0) { this.state = 'live'; this.toast(this.mode.intro(), 'sub'); } }
+    if (this.state === 'live') { this.clock -= dt; this.mode.update(dt); }
+    if (this.state === 'over') { this.overT -= dt; if (this.overT <= 0 && !this.ended) { this.ended = true; this.onEnd(this.results()); } }
+
+    if (P.alive) this.playerControls(dt); else { P.ctl.fire = false; }
+    this._mwarn = false; this._mwTTI = 99;
+    for (const p of this.planes) {
+      if (p.alive) {
+        if (!p.isPlayer) { if (this.state !== 'intro') this.aiControl(p, dt); else { p.ctl.p = p.ctl.r = p.ctl.y = 0; } }
+        p.invuln = Math.max(0, p.invuln - dt); p.flareT -= dt; p.ordT -= dt;
+        if (p.ord < p.stats.ordnanceCount) { p.ordReload = (p.ordReload || 0) + dt; if (p.ordReload > (p.ac.era === 'jet' ? 12 : 9)) { p.ordReload = 0; p.ord++; if (p.ord - p.mr > p.stats.ordnanceCount - p.stats.mrCount) p.mr++; } }
+        p.cloakT = Math.max(0, (p.cloakT || 0) - dt);
+        if (p.flares < p.stats.cmCount) { p.flareRe = (p.flareRe || 0) + dt; if (p.flareRe > 15) { p.flareRe = 0; p.flares++; } }
+        if (p.launchQ?.length) this.stepLaunches(p, dt); // (before fly: spawned and stepped in sync with the jet, like a direct shot)
+        this.fly(p, dt);
+        if (this.state === 'live') this.fireGuns(p, dt);
+        this.effects(p, dt);
+      } else if (p.dying > 0) {
+        // spiral down trailing fire
+        p.dying -= dt;
+        tq.setFromAxisAngle(FWD, dt * 3); p.q.multiply(tq);
+        tq.setFromAxisAngle(LEFT, dt * .6); p.q.multiply(tq);
+        p.vel.y -= 30 * dt; p.pos.addScaledVector(p.vel, dt);
+        p.mesh.position.copy(p.pos); p.mesh.quaternion.copy(p.q);
+        if (this.camDist(p.pos) < 6000) {
+          this.fx.glow.emit(p.pos, V().randomDirection().multiplyScalar(5), { life: .4, size: 14, grow: 10, c0: [3, 1.4, .4, 1], c1: [1, .2, 0, 0] });
+          this.fx.ink(p.pos, V().randomDirection().multiplyScalar(3), { life: 3, size: 10, grow: 14, c0: [.1, .1, .1, .8], c1: [.4, .4, .4, 0] });
+        }
+        if (p.dying <= 0 || p.pos.y < this.world.height(p.pos.x, p.pos.z) + 3) this.explode(p);
+      } else if (this.state !== 'over' && this.mode.respawns(p)) {
+        p.respawnT -= dt;
+        if (p.respawnT <= 0) this.respawn(p);
+      }
+    }
+    if (P.alive) { this.autoTarget(); this.updateLock(P, dt); }
+    this.updateProjectiles(dt);
+    // render side: per-plane animation + event effects, missile bodies, burning flares
+    for (const p of this.planes) this.fx.planeFx(p, dt);
+    this.fx.missileFx(this.missiles, dt); this.fx.flareFx(this.flares, dt);
+    this.updateCamera(dt);
+    this.lod.update(this.planes, this.camera);
+    this.world.update(dt, this.camera); this.world.setSectorOwn(this.mode.beacons(), i => this.mode.showBeacon(i)); this.mode.render(dt);
+    this.fx.tracers(this.bullets, this.camera.position);
+    this.fx.update(dt, this.camera);
+    engineUpdate(P.alive ? (P.ctl.boost ? 1 : .7) : 0, P.speed / P.stats.speed, P.boosting);
+    // threat audio: missile warning beeps faster as impact nears; RWR chirp while an enemy holds a lock on us
+    this._rwr = P.alive && !this._mwarn && this.planes.some(e => e.alive && e.team !== P.team && e.target === P && e.locked);
+    this._mwT = (this._mwT || 0) - dt;
+    if (this._mwarn && P.alive) { if (this._mwT <= 0) { sfx('warn'); this._mwT = clamp(this._mwTTI * .1, .09, .35); } }
+    else if (this._rwr && this._mwT <= 0) { sfx('rwr'); this._mwT = .9; }
+    // boost speed lines ramp (drawn in the grade pass)
+    const spT = this.anime && P.alive && P.boosting && this.camMode === 0 && !this.paused ? 1 : 0;
+    this.post.speed += (spT - this.post.speed) * Math.min(1, rawDt * (spT ? 5 : 3));
+    this.drawHUD(rawDt);
+  }
+
+  effects(p, dt) {
+    const near = this.camDist(p.pos) < 2500;
+    if (!near) return;
+    const g = Math.abs(p.rates.p) / p.stats.turn;
+    // anime: team-coloured brush ribbons from the wingtips while boosting or pulling hard
+    if (this.anime && (p.isPlayer || this.camDist(p.pos) < 1300)) {
+      // (the player's own trails need some turn, or straight boosting draws two rails into the chase camera)
+      const emit = ((p.boosting && (!p.isPlayer || g > .3)) || g > .55) && p.speed > p.stats.speed * .5;
+      const pal = p.isPlayer ? 0 : p.team === this.player.team ? 1 : 2, w = (p.isPlayer ? .22 : .4) + .3 * Math.min(1, g);
+      p.info.wingtips.forEach((wt, i) => this.fx.ribbons.feed(p.mesh.id * 4 + i, tv1.copy(wt).applyQuaternion(p.q).add(p.pos), emit, pal, w, p.isPlayer && this.camMode === 0 ? .4 : .65));
+    }
+    // wingtip vapor under high G
+    if (g > .55 && p.speed > p.stats.speed * .5 && (!this.anime || Math.random() < .35)) {
+      for (const wt of p.info.wingtips) {
+        const wp = tv1.copy(wt).applyQuaternion(p.q).add(p.pos);
+        this.fx.glow.emit(wp, tv2.copy(p.vel).multiplyScalar(.05), { life: .5 + g * .4, size: 1.4, grow: 1.5, c0: [.9, .95, 1, .6 * g], c1: [.8, .9, 1, 0] });
+      }
+    }
+    // jet exhaust heat / prop exhaust
+    if (p.ac.era === 'prop' && Math.random() < .5) {
+      const ex = tv1.set(p.info.cockpit.x + .6, .1, p.info.cockpit.z + 2.5).applyQuaternion(p.q).add(p.pos);
+      this.fx.smoke.emit(ex, tv2.copy(p.vel).multiplyScalar(.2), { life: .6, size: 1.6, grow: 4, c0: [.3, .3, .3, .25], c1: [.5, .5, .5, 0] });
+    }
+    // damage smoke / fire
+    const hpf = p.hp / p.stats.hp;
+    if (hpf < .55) {
+      const pos = tv1.set(0, .3, -p.info.length * .2).applyQuaternion(p.q).add(p.pos);
+      this.fx.smoke.emit(pos, tv2.copy(p.vel).multiplyScalar(.1), { life: 2.2, size: 4, grow: 10, c0: hpf < .3 ? [.1, .1, .1, .8] : [.6, .6, .6, .5], c1: [.5, .5, .5, 0] });
+      if (hpf < .3) this.fx.glow.emit(pos, V(), { life: .15, size: 6, c0: [3, 1.5, .4, 1], c1: [1, .2, 0, 0] });
+    }
+    // anime shock ring when breaking through top speed on boost
+    if (p.boosting && p.speed > p.stats.speed * 1.08 && !p._sonic) {
+      p._sonic = true;
+      const f = tv1.copy(FWD).applyQuaternion(p.q), r = tv2.copy(LEFT).applyQuaternion(p.q), u = tv3.copy(UP).applyQuaternion(p.q);
+      for (let i = 0; i < 48; i++) {
+        const a = i / 48 * Math.PI * 2;
+        const dir = V().addScaledVector(r, Math.cos(a)).addScaledVector(u, Math.sin(a));
+        this.fx.glow.emit(V().copy(p.pos).addScaledVector(f, -p.info.length * .2), dir.multiplyScalar(60).addScaledVector(p.vel, .7), { life: .6, size: 5, grow: 8, drag: 2, c0: [1.4, 1.6, 2, .8], c1: [1, 1, 1, 0] });
+      }
+      if (p.isPlayer) { sfx('boom', .35); this.camShake = Math.max(this.camShake, .25); }
+    }
+    if (p.speed < p.stats.speed * .98) p._sonic = false;
+    // boosting prop gets glowing exhaust
+    // (afterburner glow now lives in the plume shader, see fx.updateFlame)
+  }
+
+  // Move q toward target: pitch/yaw ("swing") by fraction as, roll about the nose ("twist") by fraction ar.
+  _camFollow(q, target, as, ar) {
+    const e = this._ce || (this._ce = new THREE.Quaternion()), tw = this._ctw || (this._ctw = new THREE.Quaternion());
+    const sw = this._csw || (this._csw = new THREE.Quaternion()), I = this._cid || (this._cid = new THREE.Quaternion());
+    e.copy(q).invert().multiply(target);
+    if (e.w < 0) e.set(-e.x, -e.y, -e.z, -e.w);
+    const n = Math.hypot(e.z, e.w);
+    if (n < 1e-6) tw.identity(); else tw.set(0, 0, e.z / n, e.w / n);
+    const ti = this._cti || (this._cti = new THREE.Quaternion());
+    sw.copy(e).multiply(ti.copy(tw).invert());
+    q.multiply(ti.copy(I).slerp(sw, as)).multiply(sw.copy(I).slerp(tw, ar)).normalize();
+  }
+
+  updateCamera(dt) {
+    const spec = this.spectate(), P = spec || this.player, cam = this.camera;
+    if (spec) this._recenter = .5; // spectating: the view swings round behind the followed jet
+    const len = P.info.length;
+    if (this.debugCam) { this.debugCam(cam, P); return; }
+    let fovT = 62 + (P.boosting ? 12 : 0) + clamp((P.speed / P.stats.speed - .8) * 20, 0, 8);
+    if (this.held('zoom')) fovT = 30;
+    if (this.state === 'over' || (!P.alive && P.dying <= 0)) {
+      // orbit wreck / end
+      this._orb = (this._orb || 0) + dt * .25;
+      const c = P.pos;
+      tv1.set(Math.sin(this._orb) * 90, 30, Math.cos(this._orb) * 90).add(c);
+      cam.position.lerp(tv1, Math.min(1, dt * 2));
+      cam.up.set(0, 1, 0);
+      cam.lookAt(c);
+      this._camInit = false; // snap behind the jet again on respawn
+    } else {
+      // Free look (E right, Q left, Z up, X down, or the touch look pad): orbits the view only, never the controls.
+      const k = this.keys, T = this.setup.touch;
+      let lx = (this.held('lookR') ? 1 : 0) - (this.held('lookL') ? 1 : 0), ly = (this.held('lookU') ? 1 : 0) - (this.held('lookD') ? 1 : 0);
+      if (T) { lx += T.lookX || 0; ly += T.lookY || 0; }
+      lx = clamp(lx, -1, 1); ly = clamp(ly, -1, 1);
+      const lk = 1 - Math.exp(-CAM.look * dt);
+      this.lookYaw = (this.lookYaw || 0) + (lx * CAM.lookYaw - (this.lookYaw || 0)) * lk;
+      this.lookPitch = (this.lookPitch || 0) + (ly * CAM.lookPitch - (this.lookPitch || 0)) * lk;
+      // look right = rotate about the jet's up axis toward its right (-X); look up = rotate about +X toward +Y
+      const lq = this._lq || (this._lq = new THREE.Quaternion());
+      lq.setFromAxisAngle(UP, -this.lookYaw).multiply(tq.setFromAxisAngle(LEFT, -this.lookPitch));
+      if (!this._camInit) { this._cq = P.q.clone(); this._cq1 = P.q.clone(); this._camInit = true; this._camInitId = (this._camInitId || 0) + 1; }
+      if (this.camMode === 1 && !spec) {
+        // cockpit: the seat is part of the jet, so only the head turns
+        this._cq.copy(P.q); this._cq1.copy(P.q);
+        cam.position.copy(tv1.copy(P.info.cockpit).add(tv2.set(0, .15, .6))).applyQuaternion(P.q).add(P.pos);
+        cam.quaternion.copy(P.q).multiply(lq).multiply(tq.setFromAxisAngle(UP, Math.PI));
+        fovT = 70;
+      } else {
+        // Fixed chase camera: it rides along behind the jet's position but never rotates with the jet.
+        // Its direction (yaw/pitch, horizon always level) only changes with free look (hold F + mouse),
+        // the look keys / touch look pad (temporary), or Recentre (H), which swings it back behind the nose.
+        const nf = tv2.copy(FWD).applyQuaternion(P.q);
+        const nYaw = Math.atan2(nf.x, nf.z), nPitch = -Math.asin(clamp(nf.y, -1, 1));
+        if (this.camYaw == null || this._camFixInit !== this._camInitId) {
+          this.camYaw = nYaw; this.camPitch = nPitch; this._camFixInit = this._camInitId;
+        }
+        if (this.aim && !spec) {
+          if (this.aimYaw == null || this._aimInit !== this._camInitId) { this.aimYaw = nYaw; this.aimPitch = nPitch; this._aimInit = this._camInitId; }
+          if (!this.held('freelook')) { const r = Math.exp(-8 * dt); this.lookOffY *= r; this.lookOffP *= r; }
+          this.camYaw = this.aimYaw + this.lookOffY; this.camPitch = clamp(this.aimPitch + this.lookOffP, -1.5, 1.5);
+        }
+        if (this._recenter > 0) {
+          this._recenter -= dt;
+          const k = this._recenter > 0 ? 1 - Math.exp(-10 * dt) : 1;
+          let dy = nYaw - this.camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+          this.camYaw += dy * k; this.camPitch += (nPitch - this.camPitch) * k;
+        }
+        const back = len * 1.25 + 6, up = len * .3 + 2;
+        this._ce ||= new THREE.Euler();
+        this._cq.setFromEuler(this._ce.set(this.camPitch, this.camYaw, 0, 'YXZ'));
+        const R = tq2.copy(this._cq).multiply(lq);
+        cam.position.copy(tv1.set(0, up, -back).applyQuaternion(R).add(P.pos));
+        const gy = this.world.height(cam.position.x, cam.position.z) + 3;
+        if (cam.position.y < gy) cam.position.y = gy;
+        // slight nose-down tilt so the jet sits just under the reticle, as before
+        const tilt = Math.atan2(up - len * .1, back + 40);
+        cam.quaternion.copy(R).multiply(tq.setFromAxisAngle(LEFT, tilt)).multiply(tq.setFromAxisAngle(UP, Math.PI));
+      }
+    }
+    if (this.camShake > 0) {
+      this.camShake = Math.max(0, this.camShake - dt * 1.5);
+      cam.position.add(tv1.randomDirection().multiplyScalar(this.camShake * 1.5));
+    }
+    if (this.bump) {
+      // directional bump toward the strike, sampled at 24 fps for an animated (stepped) feel
+      const b = this.bump; b.t += this.rawDt ?? dt;
+      const f = Math.floor(b.t * 24) / 24 / .3;
+      if (f >= 1) this.bump = null;
+      else cam.position.addScaledVector(b.dir, b.amp * 2.2 * Math.sin(Math.min(1, f * 3) * Math.PI / 2) * (1 - f) ** 2);
+    }
+    cam.fov += (fovT - cam.fov) * Math.min(1, dt * 3);
+    cam.updateProjectionMatrix();
+    const Pl = this.player;
+    Pl.mesh.visible = Pl.alive || Pl.dying > 0 ? this.camMode !== 1 || !Pl.alive || !!spec : false;
+  }
+
+  finish() {
+    if (this.state === 'over') return;
+    this.state = 'over'; this.overT = 4.5;
+    this.win = this.score[0] > this.score[1] || (this.score[0] === this.score[1] && this.stats.kills > 0);
+    engineSound(false);
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  results(abandoned = false) {
+    const xp = { complete: abandoned ? 0 : XP_RULES.complete, kills: this.stats.kills * XP_RULES.kill, assists: this.stats.assists * XP_RULES.assist };
+    xp.total = xp.complete + xp.kills + xp.assists;
+    const base = this.win ? MONEY_BASE.win : MONEY_BASE.loss;
+    if (this.stats.caps) { xp.caps = this.stats.caps * 50; xp.total += xp.caps; }
+    return { win: !!this.win, abandoned, mode: this.mode.id, modeLine: this.mode.resultLine(), score: [...this.score], ...this.stats, xp, base, money: Math.round(base * xp.total / 100) };
+  }
+
+  // ---------- HUD ----------
+  project(pos) {
+    const v = tv1.copy(pos).project(this.camera);
+    const behind = tv2.copy(pos).sub(this.camera.position).dot(tv3.set(0, 0, -1).applyQuaternion(this.camera.quaternion)) < 0;
+    return { x: (v.x * .5 + .5) * this.W, y: (-v.y * .5 + .5) * this.H, behind };
+  }
+
+  drawHUD(dt) {
+    const c = this.ctx, dpr = Math.min(devicePixelRatio, 2);
+    if (this.hud.width !== Math.round(view.w * dpr) || this.hud.height !== Math.round(view.h * dpr)) { this.hud.width = Math.round(view.w * dpr); this.hud.height = Math.round(view.h * dpr); }
+    // scale the whole HUD down on small screens; draw in logical units
+    const k = clamp(Math.min(view.w, view.h) / 760, .5, 1);
+    const W = view.w / k, H = view.h / k;
+    this.W = W; this.H = H; this.touchUI = !!this.setup.touch;
+    c.setTransform(dpr * k, 0, 0, dpr * k, 0, 0); this._hudS = dpr * k;
+    c.clearRect(0, 0, W, H);
+    const P = this.player;
+    const G = '#7dffb0', R = '#ff4d5e', B = '#5fb4ff', Y = '#ffd34d';
+    c.lineWidth = 1.6; c.font = '600 12px "Chakra Petch", system-ui'; c.textBaseline = 'middle'; c.shadowColor = 'rgba(0,6,14,.9)'; c.shadowBlur = 5;
+
+    // speed lines when boosting
+    if (P.alive && P.boosting && this.camMode === 0 && !this.anime) {
+      c.save(); c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = 2;
+      for (let i = 0; i < 26; i++) {
+        const a = Math.random() * 6.283, r0 = Math.min(W, H) * (.35 + Math.random() * .3), r1 = r0 + 60 + Math.random() * 160;
+        c.beginPath(); c.moveTo(W / 2 + Math.cos(a) * r0, H / 2 + Math.sin(a) * r0); c.lineTo(W / 2 + Math.cos(a) * r1, H / 2 + Math.sin(a) * r1); c.stroke();
+      }
+      c.restore();
+    }
+    if (this.focus) this.drawFocus(c, W, H, dt);
+    if (this.hitFlash > 0) {
+      this.hitFlash -= dt;
+      const g = c.createRadialGradient(W / 2, H / 2, H * .3, W / 2, H / 2, H * .8);
+      g.addColorStop(0, 'rgba(255,0,0,0)'); g.addColorStop(1, `rgba(255,30,30,${this.hitFlash * .7})`);
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+    }
+
+    if (P.alive) {
+      if (this.aim && this.aimYaw != null) { // mouse-aim marker: where the jet is being flown to
+        const cp = Math.cos(this.aimPitch), m = this.project(tv1.set(Math.sin(this.aimYaw) * cp, -Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cp).multiplyScalar(2000).add(P.pos));
+        if (!m.behind) { c.save(); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1.6; c.beginPath(); c.arc(m.x, m.y, 9, 0, 7); c.stroke(); c.beginPath(); c.arc(m.x, m.y, 1.5, 0, 7); c.fillStyle = '#fff'; c.fill(); c.restore(); }
+      }
+      const fwd = V().copy(FWD).applyQuaternion(P.q);
+      // boresight + flight path marker
+      const bs = this.project(tv3.copy(P.pos).addScaledVector(fwd, 600));
+      if (bs.behind) bs.x = bs.y = -1e4; // free look can put the nose behind the camera
+      c.strokeStyle = G; c.fillStyle = G;
+      c.beginPath(); c.arc(bs.x, bs.y, 16, 0, 7); c.stroke();
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; c.beginPath(); c.moveTo(bs.x + Math.cos(a) * 20, bs.y + Math.sin(a) * 20); c.lineTo(bs.x + Math.cos(a) * 28, bs.y + Math.sin(a) * 28); c.stroke(); }
+      c.beginPath(); c.arc(bs.x, bs.y, 1.5, 0, 7); c.fill();
+      // flight-path marker: where the aircraft is actually going (velocity), lags the nose by AoA/sideslip
+      if (P.speed > 1) {
+        const fp = this.project(tv3.copy(P.pos).addScaledVector(P.vel, 600 / P.speed));
+        if (!fp.behind) {
+          c.beginPath(); c.arc(fp.x, fp.y, 6, 0, 7);
+          c.moveTo(fp.x - 6, fp.y); c.lineTo(fp.x - 15, fp.y); c.moveTo(fp.x + 6, fp.y); c.lineTo(fp.x + 15, fp.y);
+          c.moveTo(fp.x, fp.y - 6); c.lineTo(fp.x, fp.y - 12); c.stroke();
+        }
+      }
+      if (this.hitMarker > 0) {
+        this.hitMarker -= dt; c.strokeStyle = '#fff'; c.lineWidth = 2.4;
+        for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; c.beginPath(); c.moveTo(bs.x + Math.cos(a) * 10, bs.y + Math.sin(a) * 10); c.lineTo(bs.x + Math.cos(a) * 20, bs.y + Math.sin(a) * 20); c.stroke(); }
+        c.lineWidth = 1.6; c.strokeStyle = G;
+      }
+      // pitch ladder: centred on the jet's nose and rotated to the horizon as the camera actually sees it
+      // (the chase camera lags the jet's roll, and free look turns the view away; hide it then)
+      const pitch = Math.asin(clamp(fwd.y, -1, 1));
+      const cq = this.camera.quaternion;
+      const cr = tv1.set(1, 0, 0).applyQuaternion(cq), cu = tv2.set(0, 1, 0).applyQuaternion(cq);
+      const hd = V().set(0, 0, -1).applyQuaternion(cq).cross(UP);
+      const ladderOn = !bs.behind && Math.abs(this.lookYaw || 0) < .35 && Math.abs(this.lookPitch || 0) < .35 && hd.lengthSq() > 1e-4;
+      const hang = Math.atan2(-hd.dot(cu), hd.dot(cr));
+      c.save(); c.translate(bs.x, bs.y); c.rotate(hang); c.strokeStyle = 'rgba(125,255,176,.55)'; c.fillStyle = 'rgba(125,255,176,.7)';
+      const pxPerRad = H / (this.camera.fov * Math.PI / 180);
+      if (ladderOn) for (let deg = -80; deg <= 80; deg += 10) {
+        const y = (pitch - deg * Math.PI / 180) * pxPerRad;
+        if (Math.abs(y) > H * .32) continue;
+        const w = deg === 0 ? 220 : 90;
+        c.setLineDash(deg < 0 ? [6, 5] : []);
+        c.beginPath(); c.moveTo(-w, y); c.lineTo(-40, y); c.moveTo(40, y); c.lineTo(w, y); c.stroke();
+        if (deg) { c.fillText(deg, -w - 22, y); c.fillText(deg, w + 8, y); }
+      }
+      c.setLineDash([]); c.restore();
+      // speed & altitude tapes
+      const kmh = Math.round(P.speed * 3.6), alt = Math.round(P.pos.y);
+      this.tape(c, W / 2 - 300, H / 2, kmh, 'SPD km/h', 50, G, P.boosting ? Y : G);
+      // load factor and angle of attack under the speed tape (amber near the G limit / stall)
+      {
+        const gl = P.gLoad ?? 1, gm = P.stats.fm.gmax, aoa = (P.aoa || 0) * 180 / Math.PI;
+        c.save(); c.textAlign = 'left'; c.font = '700 13px "Chakra Petch",system-ui';
+        c.fillStyle = gl > gm * .92 || gl < -2 ? Y : G; c.fillText(`G ${gl.toFixed(1)}`, W / 2 - 338, H / 2 + 134);
+        c.fillStyle = P.stalled ? R : aoa > P.stats.fm.alphaS * 57.3 * .85 ? Y : G; c.fillText(`α ${aoa.toFixed(0)}°`, W / 2 - 338, H / 2 + 152);
+        if (P.stalled) this.blink(c, 'STALL', W / 2, H / 2 + 96, R);
+        c.restore();
+      }
+      this.tape(c, W / 2 + 300, H / 2, alt, 'ALT m', 100, G, alt < 300 ? R : G);
+      // heading
+      const hdg = (Math.atan2(fwd.x, fwd.z) * 180 / Math.PI + 360) % 360;
+      c.save(); c.beginPath(); c.rect(W / 2 - 180, 18, 360, 34); c.clip(); c.fillStyle = G; c.textAlign = 'center';
+      for (let h = -60; h <= 60; h += 5) {
+        const hh = Math.round(hdg / 5) * 5 + h, x = W / 2 + (hh - hdg) * 3;
+        const v = (hh + 360) % 360;
+        c.fillRect(x, 40, 1, v % 15 === 0 ? 10 : 5);
+        if (v % 30 === 0) c.fillText(v === 0 ? 'N' : v === 90 ? 'W' : v === 180 ? 'S' : v === 270 ? 'E' : String(v).padStart(3, '0'), x, 28);
+      }
+      c.restore();
+      c.fillStyle = G; c.beginPath(); c.moveTo(W / 2, 54); c.lineTo(W / 2 - 5, 62); c.lineTo(W / 2 + 5, 62); c.fill();
+      if (alt < 250) this.blink(c, 'PULL UP', W / 2, H / 2 + 120, R);
+      if (P.outside) this.blink(c, 'RETURN TO COMBAT AREA', W / 2, H / 2 - 140, Y);
+    }
+
+    // aircraft markers
+    c.textAlign = 'center';
+    const radar = P.stats.radar * 1.6;
+    for (const e of this.planes) {
+      if (e === P || !e.alive) continue;
+      const d = e.pos.distanceTo(P.pos);
+      const ally = e.team === P.team;
+      if (d > (ally ? 3000 : radar)) continue;
+      const s = this.project(e.pos);
+      if (s.behind || s.x < -50 || s.x > W + 50 || s.y < -50 || s.y > H + 50) continue;
+      const isT = e === P.target;
+      const sz = clamp(1600 / d * 6, 9, 28);
+      c.strokeStyle = ally ? B : R; c.fillStyle = ally ? B : R;
+      if (ally) {
+        c.beginPath(); c.moveTo(s.x, s.y - sz * .5 - 6); c.lineTo(s.x - 5, s.y - sz * .5 - 14); c.lineTo(s.x + 5, s.y - sz * .5 - 14); c.closePath(); c.fill();
+        if (d < 1500) c.fillText(e.name, s.x, s.y - sz * .5 - 24);
+      } else {
+        c.lineWidth = isT ? 2.2 : 1.4;
+        const b = sz;
+        c.beginPath();
+        for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { c.moveTo(s.x + sx * b, s.y + sy * b * .6); c.lineTo(s.x + sx * b, s.y + sy * b); c.lineTo(s.x + sx * b * .6, s.y + sy * b); }
+        c.stroke();
+        c.fillText(`${(d / 1000).toFixed(1)}`, s.x, s.y + b + 10);
+        if (isT) {
+          c.fillText(e.name.toUpperCase(), s.x, s.y - b - 10);
+          if (P.ac.era === 'jet') this.drawLockBox(c, s, b, d);
+          // gun lead pipper
+          if (d < P.stats.pipRange) {
+            const tof = d / (P.ac.era === 'jet' ? 1050 : 850);
+            const lead = this.project(tv3.copy(e.pos).addScaledVector(e.vel, tof).addScaledVector(P.vel, -tof * .0));
+            if (!lead.behind) { c.strokeStyle = Y; c.lineWidth = 1.6; c.beginPath(); c.arc(lead.x, lead.y, 7, 0, 7); c.moveTo(lead.x - 12, lead.y); c.lineTo(lead.x - 7, lead.y); c.moveTo(lead.x + 7, lead.y); c.lineTo(lead.x + 12, lead.y); c.stroke(); }
+          }
+        }
+      }
+    }
+    c.lineWidth = 1.6;
+    // seeker cone, off-screen target cue, incoming-missile and RWR warnings
+    if (P.alive) this.drawWeaponsHUD(c, W, H);
+
+    // status, squad and score panels only change with their state: cached bitmaps (see hudPanel)
+    const sx = 24, sy = this.touchUI ? 124 : H - 24;
+    this.hudPanel(c, 'status', this.statusKey(), sx, sy - 96, 250, 96, g => this.drawStatus(g, sx, sy));
+    if (this.touchUI) { this.drawRadar(c, W - 120, 120, 100); this.drawFeed(c, W, 240); }
+    else { this.drawRadar(c, W - 130, H - 130, 105); this.drawFeed(c, W); this.hudPanel(c, 'squad', this.squadKey(), 24, 20, 220, 118, g => this.drawSquad(g)); }
+    this.hudPanel(c, 'top', this.mode.id + this.mode.topKey(), W / 2 - 170, 70, 340, 50, g => this.mode.drawTop(g, W));
+    this.mode.playerHUD?.(c, W, H);
+    // popups
+    let py = H * .62;
+    for (const pp of this.popups) {
+      pp.t -= dt;
+      const a = clamp(pp.t / .4, 0, 1), sl = clamp((2.2 - pp.t) * 6, 0, 1);
+      c.save(); c.globalAlpha = a; c.translate(W / 2 + (1 - sl) * 80, py); c.transform(1, 0, -.25, 1, 0, 0);
+      c.font = '700 30px "Chakra Petch",system-ui'; c.textAlign = 'center'; c.fillStyle = '#fff';
+      c.shadowColor = '#ff3b6b'; c.shadowBlur = 18; c.fillText(pp.title, 0, 0); c.shadowBlur = 0;
+      c.font = '700 18px "Chakra Petch",system-ui'; c.fillStyle = Y; c.fillText(pp.sub, 0, 28);
+      c.restore(); py += 64;
+    }
+    this.popups = this.popups.filter(p => p.t > 0);
+    if (this.toastMsg && this.toastMsg.t > 0) {
+      this.toastMsg.t -= dt;
+      c.save(); c.globalAlpha = clamp(this.toastMsg.t, 0, 1); c.font = '700 20px "Chakra Petch",system-ui'; c.textAlign = 'center';
+      c.fillStyle = this.toastMsg.kind === 'bad' ? R : this.toastMsg.kind === 'sub' ? Y : '#fff'; c.fillText(this.toastMsg.text, W / 2, H * .18); c.restore();
+    }
+    // intro / respawn / end overlays
+    c.textAlign = 'center';
+    if (this.state === 'intro') {
+      c.save(); c.font = '800 54px "Chakra Petch",system-ui'; c.fillStyle = '#fff'; c.shadowColor = '#3fa9ff'; c.shadowBlur = 24;
+      c.transform(1, 0, -.2, 1, 0, 0); c.fillText(this.introT > 1 ? Math.ceil(this.introT - 1) : 'ENGAGE', W / 2 + H * .08, H * .38); c.restore();
+      c.font = '600 16px "Chakra Petch",system-ui'; c.fillStyle = '#cfe8ff';
+      c.fillText(this.mode.introLine(P), W / 2, H * .38 + 50);
+    }
+    if (!P.alive && this.state !== 'over') {
+      c.font = '700 22px "Chakra Petch",system-ui'; c.fillStyle = '#fff';
+      c.fillText(this.mode.deadLine(P), W / 2, H * (this.specTarget ? .86 : .72));
+    }
+    if (this.state === 'over') {
+      c.save(); c.fillStyle = 'rgba(5,10,20,.35)'; c.fillRect(0, H * .36, W, 120);
+      c.font = '800 56px "Chakra Petch",system-ui'; c.fillStyle = this.win ? '#9fe0ff' : '#ff8a8a'; c.shadowColor = this.win ? '#3fa9ff' : '#ff3b3b'; c.shadowBlur = 30;
+      c.fillText(this.win ? 'MISSION COMPLETE' : 'MISSION FAILED', W / 2, H * .36 + 60); c.restore();
+    }
+  }
+
+  // Lock symbology on the on-screen target: a seeker diamond that closes in while the lock builds, then a solid
+  // red diamond and ring once locked, plus weapon, range cue and time-to-impact of our own missiles.
+  // Tapered wedge focus lines converging on the kill point, regenerated on twos, fading over ~0.3 s.
+  drawFocus(c, W, H, dt) {
+    const F = this.focus;
+    F.t -= dt; if (F.t <= 0) { this.focus = null; return; }
+    if (!F.lines || (F.fr++ & 1) === 0) {
+      F.lines = [];
+      for (let i = 0; i < 38; i++) F.lines.push([Math.random() * 6.283, 70 + Math.random() * 120, .008 + Math.random() * .018, Math.random() < .3]);
+    }
+    const R = Math.hypot(W, H), a = Math.min(1, F.t / .32);
+    c.save(); c.shadowBlur = 0;
+    for (const [ang, r0, wa, dark] of F.lines) {
+      c.fillStyle = dark ? `rgba(14,8,26,${.45 * a})` : `rgba(255,250,240,${.55 * a})`;
+      c.beginPath();
+      c.moveTo(F.x + Math.cos(ang) * r0, F.y + Math.sin(ang) * r0);
+      c.lineTo(F.x + Math.cos(ang - wa) * R, F.y + Math.sin(ang - wa) * R);
+      c.lineTo(F.x + Math.cos(ang + wa) * R, F.y + Math.sin(ang + wa) * R);
+      c.closePath(); c.fill();
+    }
+    c.restore();
+  }
+
+  drawLockBox(c, s, b, d) {
+    const P = this.player, w = P.lockW, R = '#ff4d5e', Y = '#ffd34d', G = '#7dffb0';
+    if (!w || P.ord <= 0) return;
+    const f = P.locked ? 1 : clamp(P.lockT / (P.lockNeed || 1), 0, 1);
+    c.save(); c.translate(s.x, s.y);
+    if (P.locked) {
+      c.strokeStyle = R; c.lineWidth = 2.4;
+      c.beginPath(); c.arc(0, 0, b + 5, 0, 7); c.stroke();
+      c.rotate(Math.PI / 4); c.strokeRect(-b * .85, -b * .85, b * 1.7, b * 1.7);
+    } else if (P.lockIn || f > 0) {
+      c.strokeStyle = Y; c.lineWidth = 1.8;
+      c.beginPath(); c.arc(0, 0, b + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); c.stroke();
+      const k = b * (2.5 - 1.6 * f);
+      c.rotate(Math.PI / 4 + (1 - f) * this.time * 2.5); c.strokeRect(-k * .7, -k * .7, k * 1.4, k * 1.4);
+    }
+    c.restore();
+    c.save(); c.textAlign = 'center'; c.font = '700 11px "Chakra Petch",system-ui';
+    c.fillStyle = P.locked ? R : Y;
+    c.fillText(P.locked ? `LOCK · ${w.name}` : P.lockIn ? `${w.name} · LOCKING` : w.name, s.x, s.y + b + 28);
+    const close = d < w.rMin;
+    c.fillStyle = P.inRange ? G : close ? Y : 'rgba(255,255,255,.6)';
+    c.fillText(P.inRange ? 'IN RANGE' : close ? 'TOO CLOSE' : 'OUT OF RANGE', s.x, s.y + b + 42);
+    let tti = Infinity;
+    for (const m of this.missiles) if (m.owner === P && m.target === P.target && m.kind) tti = Math.min(tti, m.pos.distanceTo(P.target.pos) / Math.max(100, m.vel.length() - P.target.speed * .5));
+    if (tti < 60) { c.fillStyle = '#fff'; c.fillText(`MSL ${tti.toFixed(1)}s`, s.x, s.y - b - 26); }
+    c.restore();
+  }
+
+  drawWeaponsHUD(c, W, H) {
+    const P = this.player, R = '#ff4d5e', Y = '#ffd34d';
+    const fwd = mv1.copy(FWD).applyQuaternion(P.q);
+    c.save(); c.textAlign = 'center'; c.lineWidth = 1.4;
+    // seeker cone around the boresight (IR cone is tighter than the radar cone)
+    if (P.ac.era === 'jet' && P.ord > 0 && P.lockW) {
+      const bs = this.project(mv2.copy(P.pos).addScaledVector(fwd, 600));
+      const r = (H / 2) * Math.tan(this.wCone(P, P.lockW) * D2R) / Math.tan(this.camera.fov * D2R / 2);
+      if (!bs.behind && r < H * .48) {
+        c.strokeStyle = P.locked ? 'rgba(255,77,94,.4)' : P.lockIn ? 'rgba(255,211,77,.45)' : 'rgba(125,255,176,.25)';
+        c.setLineDash([3, 7]); c.beginPath(); c.arc(bs.x, bs.y, r, 0, 7); c.stroke(); c.setLineDash([]);
+        c.fillStyle = c.strokeStyle; c.font = '600 10px "Chakra Petch",system-ui'; c.fillText(P.lockW.name, bs.x, bs.y + r + 10);
+      }
+    }
+    // off-screen target arrow with range
+    const T = P.target;
+    if (T?.alive) {
+      const s = this.project(T.pos);
+      if (s.behind || s.x < 0 || s.x > W || s.y < 0 || s.y > H) {
+        let dx = s.x - W / 2, dy = s.y - H / 2; if (s.behind) { dx = -dx; dy = -dy; }
+        const a = Math.atan2(dy, dx), r = Math.min(W, H) * .36;
+        const x = W / 2 + Math.cos(a) * r, y = H / 2 + Math.sin(a) * r;
+        c.save(); c.translate(x, y); c.rotate(a); c.fillStyle = P.locked ? R : '#ff7a6b';
+        c.beginPath(); c.moveTo(16, 0); c.lineTo(-6, -10); c.lineTo(-6, 10); c.fill(); c.restore();
+        c.fillStyle = '#fff'; c.font = '600 11px "Chakra Petch",system-ui';
+        c.fillText(`${(T.pos.distanceTo(P.pos) / 1000).toFixed(1)}`, x - Math.cos(a) * 24, y - Math.sin(a) * 24);
+      }
+    }
+    // incoming missiles: chevrons around the centre point toward each one, ring on those in view
+    if (this._mwarn) {
+      const rr = Math.min(W, H) * .2;
+      for (const m of this.missiles) {
+        if (m.target !== P || !m.kind) continue;
+        const s = this.project(m.pos), d = m.pos.distanceTo(P.pos);
+        let dx = s.x - W / 2, dy = s.y - H / 2; if (s.behind) { dx = -dx; dy = -dy; }
+        if (!s.behind && s.x > 0 && s.x < W && s.y > 0 && s.y < H) { c.strokeStyle = R; c.lineWidth = 2; c.beginPath(); c.arc(s.x, s.y, 10, 0, 7); c.stroke(); }
+        const a = Math.atan2(dy, dx);
+        c.save(); c.translate(W / 2 + Math.cos(a) * rr, H / 2 + Math.sin(a) * rr); c.rotate(a);
+        c.globalAlpha = clamp(1.3 - d / 4000, .45, 1); c.fillStyle = R;
+        c.beginPath(); c.moveTo(16, 0); c.lineTo(-8, -12); c.lineTo(-2, 0); c.lineTo(-8, 12); c.closePath(); c.fill(); c.restore();
+      }
+      this.blink(c, 'MISSILE', W / 2, H * .25, R, 26);
+      c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '600 12px "Chakra Petch",system-ui';
+      c.fillText(`${this._mwTTI < 10 ? this._mwTTI.toFixed(1) + ' s  ·  ' : ''}${this.touchUI ? 'BREAK TURN + CM' : `BREAK TURN + FLARES (${codeLabel(this.binds.flares[0] || this.binds.flares[1])})`}`, W / 2, H * .25 + 24);
+    } else if (this._rwr) {
+      c.fillStyle = Y; c.font = '700 14px "Chakra Petch",system-ui'; c.fillText('ENEMY LOCK', W / 2, H * .25);
+    }
+    c.restore();
+  }
+
+  tape(c, x, y, val, label, step, col, valCol) {
+    c.save(); c.strokeStyle = col; c.fillStyle = col; c.textAlign = 'center';
+    c.beginPath(); c.rect(x - 34, y - 110, 68, 220); c.clip();
+    for (let i = -6; i <= 6; i++) {
+      const v = Math.round(val / step) * step + i * step, yy = y - (v - val) / step * 18;
+      c.fillRect(x - 34, yy, 8, 1); c.fillRect(x + 26, yy, 8, 1);
+      if (i % 2 === 0) { c.globalAlpha = .7; c.fillText(v, x, yy); c.globalAlpha = 1; }
+    }
+    c.restore();
+    c.save(); c.textAlign = 'center';
+    c.fillStyle = 'rgba(0,10,5,.75)'; c.fillRect(x - 40, y - 14, 80, 28); c.strokeStyle = valCol; c.strokeRect(x - 40, y - 14, 80, 28);
+    c.fillStyle = valCol; c.font = '700 16px "Chakra Petch",system-ui'; c.fillText(val, x, y + 1);
+    c.font = '600 11px "Chakra Petch",system-ui'; c.fillText(label, x, y - 124);
+    c.restore();
+  }
+
+  blink(c, text, x, y, col, size = 20) {
+    if (Math.floor(this.time * 4) % 2) return;
+    c.save(); c.font = `800 ${size}px "Chakra Petch",system-ui`; c.textAlign = 'center'; c.fillStyle = col; c.shadowColor = col; c.shadowBlur = 12; c.fillText(text, x, y); c.restore();
+  }
+
+  drawRadar(c, x, y, r) {
+    const P = this.player;
+    const fwd = tv1.copy(FWD).applyQuaternion(P.q);
+    const hdg = Math.atan2(fwd.x, fwd.z);
+    const range = 6000;
+    c.save();
+    c.fillStyle = 'rgba(4,16,12,.62)'; c.strokeStyle = 'rgba(125,255,176,.5)';
+    c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.stroke();
+    c.beginPath(); c.arc(x, y, r / 2, 0, 7); c.stroke();
+    c.beginPath(); c.arc(x, y, r, 0, 7); c.clip();
+    const map = (wx, wz) => {
+      const dx = wx - P.pos.x, dz = wz - P.pos.z;
+      const cs = Math.cos(-hdg), sn = Math.sin(-hdg);
+      const rx = dx * cs - dz * sn, rz = dx * sn + dz * cs;
+      return [x - rx / range * r, y - rz / range * r];
+    };
+    this.mode.drawRadar(c, map, range, r);
+    for (const e of this.planes) {
+      if (!e.alive || e === P) continue;
+      const d = e.pos.distanceTo(P.pos);
+      if (e.team !== P.team && d > P.stats.radar * 1.6) continue;
+      const [sx, sy] = map(e.pos.x, e.pos.z);
+      c.fillStyle = e.team === P.team ? (e.sq === P.sq ? '#bfe3ff' : '#5fb4ff') : '#ff4d5e';
+      c.beginPath(); c.arc(sx, sy, e === P.target ? 4 : 2.6, 0, 7); c.fill();
+    }
+    for (const m of this.missiles) { const [sx, sy] = map(m.pos.x, m.pos.z); c.fillStyle = '#fff'; c.fillRect(sx - 1, sy - 1, 2, 2); }
+    c.restore();
+    c.fillStyle = '#7dffb0'; c.beginPath(); c.moveTo(x, y - 6); c.lineTo(x - 4, y + 4); c.lineTo(x + 4, y + 4); c.fill();
+  }
+
+  // A HUD panel that only changes with `key` is drawn once into an offscreen canvas, in device pixels with
+  // the HUD's own transform and text state, and blitted pixel-exact (integer device offset) every frame.
+  hudPanel(c, id, key, x, y, w, h, draw) {
+    const s = this._hudS, pad = 14, P = this._panels ??= {};
+    const X = Math.floor((x - pad) * s), Y = Math.floor((y - pad) * s), Wd = Math.ceil((w + 2 * pad) * s) + 2, Hd = Math.ceil((h + 2 * pad) * s) + 2;
+    const e = P[id] ??= { cv: document.createElement('canvas'), key: null };
+    const k = key + '|' + X + ',' + Y + ',' + Wd + ',' + Hd + ',' + s;
+    if (e.key !== k) {
+      e.key = k;
+      if (e.cv.width !== Wd || e.cv.height !== Hd) { e.cv.width = Wd; e.cv.height = Hd; }
+      const g = e.cv.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, Wd, Hd);
+      for (const q of ['lineWidth', 'font', 'textBaseline', 'textAlign', 'shadowColor', 'shadowBlur', 'fillStyle', 'strokeStyle']) g[q] = c[q];
+      g.globalAlpha = 1; g.setTransform(s, 0, 0, s, -X, -Y);
+      draw(g);
+    }
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.shadowBlur = 0; c.globalAlpha = 1; c.drawImage(e.cv, X, Y); c.restore();
+  }
+  statusKey() {
+    const P = this.player, w = 226;
+    return `${P.ac.id}|${Math.ceil(P.hp)}|${Math.round(w * clamp(P.hp / P.stats.hp, 0, 1))}|${Math.round(P.boost * 100)}|${Math.round(w * P.boost)}|${P.ord}|${P.mr}|${P.flares}`;
+  }
+  squadKey() {
+    const P = this.player; let k = P.sq + '|' + this.mode.squadLine(P) + '|';
+    for (const m of this.planes) if (m.team === P.team && m.sq === P.sq) k += `${m.name}${m.alive ? 1 : 0}${m.kills}/${m.deaths}|`;
+    return k;
+  }
+  topKey() {
+    const m = Math.max(0, this.clock);
+    return `${Math.floor(m)}|${this.score[0]}|${this.score[1]}|${this.sectorOwn.map(o => (o > .99 ? 'B' : o < -.99 ? 'R' : '') + Math.round(o * 100)).join(',')}`;
+  }
+
+  drawStatus(c, x, y) {
+    const P = this.player;
+    c.save(); c.textAlign = 'left';
+    const w = 250;
+    c.fillStyle = 'rgba(4,10,18,.6)'; c.fillRect(x, y - 96, w, 96);
+    c.fillStyle = '#cfe8ff'; c.font = '700 13px "Chakra Petch",system-ui'; c.fillText(P.ac.name.toUpperCase(), x + 12, y - 80);
+    const hpf = clamp(P.hp / P.stats.hp, 0, 1);
+    c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(x + 12, y - 64, w - 24, 8);
+    c.fillStyle = hpf > .5 ? '#7dffb0' : hpf > .25 ? '#ffd34d' : '#ff4d5e'; c.fillRect(x + 12, y - 64, (w - 24) * hpf, 8);
+    c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(x + 12, y - 50, w - 24, 4);
+    c.fillStyle = '#ffb347'; c.fillRect(x + 12, y - 50, (w - 24) * P.boost, 4);
+    c.font = '600 12px "Chakra Petch",system-ui'; c.fillStyle = '#cfe8ff';
+    const ordName = P.ac.era === 'jet' ? 'MSL' : 'RKT';
+    c.fillText(`HULL ${Math.max(0, Math.ceil(P.hp))}   ${P.ac.era === 'jet' ? 'BURNER' : 'BOOST'} ${Math.round(P.boost * 100)}%`, x + 12, y - 34);
+    const ordTxt = P.ac.era === 'jet' ? `SRM ${P.ord - P.mr}  MRM ${P.mr}` : `${ordName} ${P.ord}/${P.stats.ordnanceCount}`;
+    c.fillText(`${ordTxt}   ${P.ac.era === 'jet' ? 'CM' : 'CHAFF'} ${P.flares}${P.stats.ecm ? '  ECM' : ''}`, x + 12, y - 16);
+    c.restore();
+  }
+
+  drawTop(c, W) {
+    c.save(); c.textAlign = 'center';
+    const m = Math.max(0, this.clock), mm = Math.floor(m / 60), ss = Math.floor(m % 60);
+    const x = W / 2, y = 86;
+    c.fillStyle = 'rgba(4,10,18,.55)'; c.fillRect(x - 170, y - 16, 340, 50);
+    c.font = '700 20px "Chakra Petch",system-ui';
+    c.fillStyle = '#5fb4ff'; c.fillText(this.score[0], x - 120, y);
+    c.fillStyle = '#ff4d5e'; c.fillText(this.score[1], x + 120, y);
+    c.fillStyle = '#fff'; c.fillText(`${mm}:${String(ss).padStart(2, '0')}`, x, y);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText(`FIRST TO ${SCORE_TO_WIN}`, x, y + 14);
+    for (let i = 0; i < 5; i++) {
+      const o = this.sectorOwn[i], sx = x - 60 + i * 30;
+      c.fillStyle = o > .99 ? '#5fb4ff' : o < -.99 ? '#ff4d5e' : '#ffd34d';
+      c.globalAlpha = .35 + Math.abs(o) * .65;
+      c.fillRect(sx - 11, y + 22, 22, 6); c.globalAlpha = 1;
+    }
+    c.restore();
+  }
+
+  drawFeed(c, W, y0 = 24) {
+    c.save(); c.textAlign = 'right'; c.font = '600 12px "Chakra Petch",system-ui';
+    let y = y0;
+    for (const f of this.feed) {
+      f.t -= 1 / 60;
+      if (f.t <= 0) continue;
+      c.globalAlpha = clamp(f.t, 0, 1);
+      const txt = `${f.k}  ✕  ${f.v}`;
+      const w = c.measureText(txt).width + 20;
+      c.fillStyle = f.kp ? 'rgba(255,211,77,.25)' : 'rgba(4,10,18,.5)'; c.fillRect(W - 24 - w, y - 11, w, 22);
+      c.fillStyle = f.kt === 0 ? '#5fb4ff' : f.kt === 1 ? '#ff4d5e' : '#ccc';
+      const vw = c.measureText(`  ✕  ${f.v}`).width;
+      c.fillText(f.k, W - 34 - vw, y);
+      c.fillStyle = '#ddd'; c.fillText('  ✕  ', W - 34 - c.measureText(f.v).width, y);
+      c.fillStyle = f.vt === 0 ? '#5fb4ff' : '#ff4d5e'; c.fillText(f.v, W - 34, y);
+      y += 26;
+    }
+    c.restore();
+    this.feed = this.feed.filter(f => f.t > 0);
+  }
+
+  drawSquad(c) {
+    const P = this.player;
+    c.save(); c.textAlign = 'left';
+    c.fillStyle = 'rgba(4,10,18,.55)'; c.fillRect(24, 20, 220, 118);
+    c.font = '700 13px "Chakra Petch",system-ui'; c.fillStyle = '#9fd4ff';
+    c.fillText(`${SQUAD_NAMES[P.sq].toUpperCase()} SQUADRON`, 36, 36);
+    c.font = '500 11px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.65)'; c.fillText(this.mode.squadLine(P), 36, 52);
+    const mates = this.planes.filter(p => p.team === P.team && p.sq === P.sq);
+    mates.forEach((m, i) => {
+      const y = 72 + i * 17;
+      c.fillStyle = m.alive ? '#7dffb0' : '#ff4d5e'; c.beginPath(); c.arc(40, y, 4, 0, 7); c.fill();
+      c.fillStyle = m.isPlayer ? '#ffd34d' : '#e6f2ff'; c.font = '600 12px "Chakra Petch",system-ui';
+      c.fillText(`${m.name}  ·  ${m.ac.name}`, 52, y);
+      c.textAlign = 'right'; c.fillText(`${m.kills}/${m.deaths}`, 234, y); c.textAlign = 'left';
+    });
+    c.restore();
+  }
+
+  resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+}

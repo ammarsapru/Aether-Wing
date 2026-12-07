@@ -1,0 +1,217 @@
+import * as THREE from 'three';
+import { decalMaterial } from './decals.js?v=34';
+
+// ---------- anime style switch ----------
+// One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
+// Settings toggle flips the look instantly without recompiling. Ink hulls are shown/hidden with it.
+export const toonOn = { value: 1 };
+const inkMats = new Set();
+// Outline width in device pixels and the drawing-buffer size, shared by every ink hull.
+export const inkU = { uRes: { value: new THREE.Vector2(1, 1) }, uPx: { value: 1.6 } };
+export function setStyle(on) {
+  toonOn.value = on ? 1 : 0;
+  for (const m of inkMats) m.visible = !!on;
+}
+const TOON_SHADE = new THREE.Color(0.26, 0.25, 0.46); // cool violet shadow band (multiplies the sun colour)
+// r160 RE_Direct_Physical: swap the Lambert term for a hard two-band ramp with a coloured shadow.
+const TOON_LIGHTS = THREE.ShaderChunk.lights_physical_pars_fragment.replace('vec3 irradiance = dotNL * directLight.color;',
+  `float tnl = dot( geometryNormal, directLight.direction );
+	float tb = smoothstep( 0.06, 0.12, tnl );
+	float tb2 = smoothstep( 0.62, 0.68, tnl );
+	vec3 tIrr = directLight.color * mix( uShadeTint, vec3( 0.5 + 0.15 * tb2 ), tb );
+	vec3 irradiance = mix( dotNL * directLight.color, tIrr, uToon );`)
+  // cel specular: a thin hard streak (blade glint) instead of a soft GGX lobe
+  .replace('reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );',
+  `vec3 tH = normalize( directLight.direction + geometryViewDir );
+	float tSp = smoothstep( 0.982, 0.988, saturate( dot( geometryNormal, tH ) ) ) * tb;
+	reflectedLight.directSpecular += mix( irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material ), directLight.color * tSp * 0.55, uToon );`);
+if (!TOON_LIGHTS.includes('tSp')) console.warn('toon lighting patch did not apply');
+// Shared toon lighting for any MeshStandardMaterial: banded diffuse, hard specular streak, clean metal.
+function toonPatch(sh, uniforms) {
+  Object.assign(sh.uniforms, uniforms);
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <lights_physical_pars_fragment>', TOON_LIGHTS)
+    .replace('#include <common>', '#include <common>\nuniform float uToon; uniform vec3 uShadeTint;')
+    .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+metalnessFactor = mix( metalnessFactor, min( metalnessFactor, 0.3 ), uToon );`)
+    .replace('#include <aomap_fragment>', `{
+  // cel look: weaker environment reflections, cooler and flatter ambient
+  reflectedLight.indirectSpecular *= 1.0 - 0.45 * uToon;
+  reflectedLight.indirectDiffuse *= mix( vec3( 1.0 ), vec3( 0.86, 0.9, 1.12 ), uToon );
+}
+#include <aomap_fragment>`);
+}
+function toonUniforms() { return { uToon: toonOn, uShadeTint: { value: TOON_SHADE } }; }
+
+// Painted skin with procedural panel lines, rivets, grime and an anime rim light.
+export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim = 0x9fd8ff, rimStr = 0.35 } = {}) {
+  const m = new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
+  m.userData.rim = new THREE.Color(rim);
+  m.userData.uniforms = { uRim: { value: m.userData.rim }, uRimStr: { value: rimStr }, uPanel: { value: panel }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color(0x4fd2ff) }, ...toonUniforms() };
+  m.onBeforeCompile = sh => {
+    toonPatch(sh, m.userData.uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vObj; uniform vec3 uRim; uniform float uRimStr; uniform float uPanel; uniform float uGlow; uniform vec3 uGlowCol;
+float hsh(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
+float vnoise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(mix(hsh(i),hsh(i+vec3(1,0,0)),f.x),mix(hsh(i+vec3(0,1,0)),hsh(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(hsh(i+vec3(0,0,1)),hsh(i+vec3(1,0,1)),f.x),mix(hsh(i+vec3(0,1,1)),hsh(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 q = vObj;
+  float lz = abs(fract(q.z * 0.62 + 0.13) - 0.5);
+  float lx = abs(fract(q.x * 0.55 + 0.31) - 0.5);
+  float ly = abs(fract(q.y * 0.9 + 0.2) - 0.5);
+  float w = 0.012;
+  float line = 1.0 - smoothstep(0.5 - w*2.0, 0.5 - w, max(lz, max(lx * step(0.25, abs(q.x)), ly * 0.0)));
+  float seam = smoothstep(0.5 - w*1.4, 0.5 - w*0.4, lz) + smoothstep(0.5 - w*1.4, 0.5 - w*0.4, lx) * step(0.6, abs(q.x));
+  vec2 rv = fract(vec2(q.z * 0.62 + 0.13, q.x * 0.55 + 0.31) * vec2(1.0, 1.0));
+  float riv = step(0.47, abs(rv.x - 0.5)) * step(0.5, fract(q.x * 9.0 + q.y * 9.0)) * 0.5;
+  float grime = vnoise(q * 1.7) * 0.6 + vnoise(q * 6.0) * 0.4;
+  // anime: crisper, darker ink-like panel seams and a much cleaner surface
+  float seamT = mix(clamp(seam, 0.0, 1.0), step(0.5, seam), uToon);
+  float shade = 1.0 - uPanel * ((0.32 + 0.12 * uToon) * seamT + 0.06 * riv * (1.0 - 0.5 * uToon) + 0.12 * grime * (1.0 - 0.7 * uToon));
+  diffuseColor.rgb *= shade;
+}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor + (vnoise(vObj * 4.0) - 0.5) * 0.25 * uPanel * (1.0 - uToon), 0.04, 1.0);
+roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.45), uToon);`)
+      .replace('#include <opaque_fragment>', `{
+  float ndv = clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0);
+  float fr = pow(1.0 - ndv, 3.0);
+  // anime: a hard rim band, strongest on the sun side
+  float rimT = smoothstep(0.66, 0.71, 1.0 - ndv);
+  float sunSide = 1.0;
+#if NUM_DIR_LIGHTS > 0
+  sunSide = 0.3 + 0.7 * smoothstep(-0.15, 0.25, dot(normal, directionalLights[0].direction));
+#endif
+  outgoingLight += uRim * mix(fr, rimT * sunSide * 1.5, uToon) * uRimStr;
+  outgoingLight += uGlowCol * uGlow * (0.35 + fr * 1.5);
+}
+#include <opaque_fragment>`);
+  };
+  return m;
+}
+
+export function makeMaterials(paint, teamColor) {
+  const trim = teamColor ?? paint.trim;
+  const mats = {
+    skin: skinMaterial(paint.base, { metal: paint.metal, rough: paint.rough }),
+    trim: skinMaterial(trim, { metal: 0.3, rough: 0.45 }),
+    accent: skinMaterial(paint.accent, { metal: 0.3, rough: 0.4, panel: 0.4 }),
+    metal: skinMaterial(0x3a3f45, { metal: 0.9, rough: 0.35, panel: 0.5 }),
+    radome: skinMaterial(new THREE.Color(paint.base).multiplyScalar(0.86), { metal: 0.15, rough: 0.6, panel: 0 }),
+    radomeD: skinMaterial(0x3b4148, { metal: 0.2, rough: 0.55, panel: 0 }),
+    chrome: new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 1, roughness: 0.15 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x0d0f12, metalness: 0.2, roughness: 0.8 }),
+    glass: new THREE.MeshStandardMaterial({ color: paint.glass ?? 0x1a2a38, metalness: 0.95, roughness: 0.04, transparent: true, opacity: 0.72, envMapIntensity: 2.2 }),
+    hot: new THREE.MeshStandardMaterial({ color: 0x220800, emissive: 0xff6a1a, emissiveIntensity: 2.2, roughness: 0.6 }),
+    navR: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.3, 0.3) }),
+    navG: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 4, 0.6) }),
+    navW: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 4) }),
+    team: new THREE.MeshBasicMaterial({ color: new THREE.Color(teamColor ?? paint.accent).multiplyScalar(2.2) }),
+    decal: toonDecal(decalMaterial()),
+    propDisc: new THREE.MeshBasicMaterial({ map: propDiscTexture(), transparent: true, depthWrite: false, opacity: 0.0, side: THREE.DoubleSide }),
+  };
+  for (const k in mats) mats[k].name = k;
+  // marking palette (baked into decal vertex colours at build time)
+  mats.decal.userData.team = new THREE.Color(teamColor ?? paint.accent);
+  mats.decal.userData.skin = new THREE.Color(paint.base);
+  mats.decal.userData.teamGiven = teamColor != null;
+  return mats;
+}
+
+// Painted markings get the same banded light as the skin underneath them.
+function toonDecal(m) {
+  const u = toonUniforms();
+  m.onBeforeCompile = sh => toonPatch(sh, u);
+  m.customProgramCacheKey = () => 'toonDecal';
+  return m;
+}
+
+// Inverted-hull ink outline: back faces pushed out along smoothed normals by a constant number of
+// screen pixels (thinner with distance), in a dark tinted ink rather than black. Fogged like the world.
+export function inkMaterial(baseColor) {
+  const ink = new THREE.Color(baseColor).multiplyScalar(.22).lerp(new THREE.Color(0x0b0d24), .55);
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide, fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uInk: { value: ink } }]),
+    vertexShader: `uniform float uPx; uniform vec2 uRes;
+      #include <fog_pars_vertex>
+      void main(){
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        vec4 clip = projectionMatrix * mvPosition;
+        vec3 n = normalize(normalMatrix * normal);
+        vec2 o = (projectionMatrix * vec4(n, 0.0)).xy * uRes;
+        float l = length(o);
+        o = l > 1e-5 ? o / l : vec2(0.0);
+        float px = uPx * clamp(70.0 / max(-mvPosition.z, 1.0), 0.45, 1.0);
+        clip.xy += o * px * 2.0 / uRes * clip.w;
+        gl_Position = clip;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform vec3 uInk;
+      #include <fog_pars_fragment>
+      void main(){ gl_FragColor = vec4(uInk, 1.0);
+        #include <fog_fragment>
+      }`,
+  });
+  m.uniforms.uRes = inkU.uRes; m.uniforms.uPx = inkU.uPx;
+  m.name = 'ink'; m.visible = toonOn.value > 0;
+  inkMats.add(m);
+  return m;
+}
+
+let _disc;
+function propDiscTexture() {
+  if (_disc) return _disc;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 6, 64, 64, 63);
+  gr.addColorStop(0, 'rgba(40,40,40,0.0)');
+  gr.addColorStop(0.2, 'rgba(40,40,40,0.35)');
+  gr.addColorStop(0.85, 'rgba(60,60,60,0.25)');
+  gr.addColorStop(0.92, 'rgba(240,200,40,0.5)');
+  gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  _disc = new THREE.CanvasTexture(c);
+  _disc.colorSpace = THREE.SRGBColorSpace;
+  return _disc;
+}
+
+// Soft round sprite texture used by particles and glows
+let _soft;
+export function softTexture() {
+  if (_soft) return _soft;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.35, 'rgba(255,255,255,0.6)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  _soft = new THREE.CanvasTexture(c);
+  return _soft;
+}
+
+// Hologram material used while a part materialises in the hangar
+export function holoMaterial(color = 0x4fd2ff) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uT: { value: 0 }, uCol: { value: new THREE.Color(color) }, uFade: { value: 1 } },
+    vertexShader: `varying vec3 vP; varying vec3 vN; varying vec3 vV;
+      void main(){ vP = position; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position,1.0); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uT; uniform vec3 uCol; uniform float uFade; varying vec3 vP; varying vec3 vN; varying vec3 vV;
+      void main(){
+        float fr = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
+        float scan = smoothstep(0.0, 0.08, fract(vP.y * 6.0 - uT * 3.0)) * 0.4 + 0.6;
+        float grid = max(step(0.94, fract(vP.z * 4.0)), step(0.94, fract(vP.x * 4.0)));
+        float a = (0.15 + fr * 0.9 + grid * 0.5) * scan * uFade;
+        gl_FragColor = vec4(uCol * (1.5 + grid), a);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+}
