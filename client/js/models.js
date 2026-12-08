@@ -2,12 +2,12 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=46';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=46';
-import { Stamper } from './decals.js?v=46';
-import { byId, defaultParts } from './data.js?v=46';
-import { storeParts, storeDims } from './storegeo.js?v=46';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance } from './anim.js?v=46';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=47';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=47';
+import { Stamper } from './decals.js?v=47';
+import { byId, defaultParts } from './data.js?v=47';
+import { storeParts, storeDims } from './storegeo.js?v=47';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance } from './anim.js?v=47';
 
 const D = Math.PI / 180;
 
@@ -1045,29 +1045,33 @@ const JET_CFG = {
   // cropped delta wing with tip rails, tall fin on a long dorsal fillet, one engine, side airbrakes.
   gripen: {
     length: 13.6, fusR: 32,
+    // stations measured off the FlightGear JAS 39 (aligned on the wing plane)
     fus: [
-      { z: 6.75, w: .02, ht: .02, hb: .02, y: .02 },
-      { z: 6.0, w: 0.06, ht: 0.06, hb: 0.06, cy: 0.07, n: 2 },
-      { z: 5.0, w: 0.32, ht: 0.32, hb: 0.32, cy: 0.17, pts: [[.0, .32], [.06, .31], [.12, .29], [.18, .26], [.23, .22], [.27, .17], [.3, .12], [.31, .06], [.32, .0], [.29, -.12], [.27, -.18], [.23, -.23], [.18, -.26], [.12, -.29], [.06, -.31], [.0, -.32]] },
-      { z: 4.0, w: 0.44, ht: 0.47, hb: 0.47, cy: 0.28, pts: [[.0, .47], [.08, .46], [.17, .43], [.25, .39], [.32, .33], [.37, .26], [.41, .18], [.44, .09], [.44, -.09], [.41, -.18], [.37, -.26], [.32, -.33], [.25, -.39], [.17, -.43], [.09, -.46], [.0, -.47]] },
-      { z: 3.0, w: .47, ht: .55, hb: .56, y: .37, n: 2.2 },
-      { z: 2.0, w: .52, ht: .62, hb: .62, y: .45, n: 2.4 },
-      { z: 1.0, w: 0.90, ht: 0.73, hb: 0.73, cy: 0.55, pts: [[.0, .73], [.1, .71], [.21, .62], [.3, .47], [.34, .36], [.52, .28], [.84, .2], [.9, .13], [.89, -.15], [.86, -.52], [.79, -.59], [.51, -.65], [.22, -.67], [.12, -.72], [.0, -.73]] },
-      { z: 0.0, w: 0.88, ht: 0.70, hb: 0.70, cy: 0.52, pts: [[.0, .7], [.07, .6], [.25, .54], [.3, .5], [.39, .39], [.66, .36], [.87, .19], [.87, .18], [.88, -.17], [.85, -.53], [.8, -.58], [.23, -.67], [.13, -.69], [.0, -.7]] },
-      { z: -1.0, w: 0.86, ht: 0.70, hb: 0.70, cy: 0.51, pts: [[.0, .7], [.07, .64], [.28, .56], [.4, .49], [.51, .4], [.69, .32], [.79, .27], [.86, -.26], [.56, -.66], [.2, -.67], [.0, -.7]] },
-      { z: -2.0, w: 0.80, ht: 0.70, hb: 0.70, cy: 0.52, pts: [[.0, .7], [.07, .66], [.32, .55], [.4, .5], [.48, .41], [.59, .33], [.75, .23], [.8, -.26], [.56, -.62], [.54, -.62], [.26, -.66], [.12, -.69], [.0, -.7]] },
-      { z: -3.0, w: 0.78, ht: 0.70, hb: 0.70, cy: 0.54, pts: [[.0, .7], [.07, .66], [.31, .56], [.39, .48], [.48, .39], [.59, .31], [.74, .2], [.78, -.21], [.74, -.42], [.65, -.5], [.36, -.61], [.27, -.67], [.18, -.68], [.0, -.7]] },
-      { z: -4.0, w: 0.83, ht: 0.68, hb: 0.68, cy: 0.56, pts: [[.0, .68], [.07, .64], [.23, .57], [.32, .51], [.4, .43], [.48, .33], [.59, .24], [.74, .14], [.83, -.2], [.75, -.35], [.59, -.43], [.36, -.56], [.24, -.63], [.09, -.67], [.0, -.68]] },
-      { z: -5.0, w: 0.83, ht: 0.63, hb: 0.63, cy: 0.58, pts: [[.0, .63], [.09, .6], [.24, .52], [.32, .47], [.4, .39], [.53, .24], [.6, .15], [.75, .02], [.83, -.1], [.75, -.22], [.65, -.3], [.44, -.44], [.37, -.49], [.26, -.55], [.09, -.62], [.0, -.63]] },
-      { z: -6.0, w: .5, ht: .54, hb: .54, y: .61 },
-      { z: -6.5, w: .45, ht: .48, hb: .48, y: .64 },
+      { z: 6.75, w: .02, ht: .02, hb: .02, y: .04 }, { z: 6.3, w: .03, ht: .03, hb: .03, y: .03 },
+      { z: 6.0, w: .07, ht: .06, hb: .06, y: .05 },
+      { z: 5.5, w: .2, ht: .19, hb: .19, cy: .09, pts: [[0, .28], [.1, .28], [.2, .23], [.2, -.05], [.1, -.09], [0, -.1]] },
+      { z: 5.0, w: .31, ht: .31, hb: .31, cy: .14, pts: [[0, .45], [.1, .45], [.2, .42], [.31, .32], [.31, -.04], [.2, -.13], [.1, -.16], [0, -.17]] },
+      { z: 4.5, w: .39, ht: .39, hb: .39, cy: .19, pts: [[0, .58], [.1, .58], [.2, .56], [.3, .5], [.39, .4], [.39, -.01], [.3, -.11], [.2, -.17], [.1, -.19], [0, -.2]] },
+      { z: 4.0, w: .44, ht: .46, hb: .47, cy: .26, pts: [[0, .72], [.1, .72], [.2, .69], [.3, .65], [.4, .55], [.44, .48], [.44, .03], [.4, -.03], [.3, -.13], [.2, -.18], [.1, -.2], [0, -.21]] },
+      { z: 3.0, w: .46, ht: .6, hb: .6, cy: .5, pts: [[0, 1.02], [.2, 1.0], [.3, .95], [.4, .79], [.46, .76], [.46, .04], [.4, -.05], [.3, -.14], [.2, -.18], [.1, -.2], [0, -.21]] },
+      { z: 2.0, w: .87, ht: .65, hb: .65, cy: .5, pts: [[0, 1.12], [.2, 1.1], [.3, 1.02], [.4, .82], [.5, .69], [.8, .67], [.87, .65], [.87, .03], [.8, -.02], [.4, -.04], [.3, -.13], [.2, -.17], [0, -.17]] },
+      { z: 1.0, w: .9, ht: .74, hb: .74, cy: .53, pts: [[0, 1.25], [.2, 1.21], [.3, 1.11], [.4, .9], [.5, .81], [.8, .77], [.9, .72], [.9, -.02], [.8, -.1], [.3, -.12], [.2, -.18], [.1, -.2], [0, -.21]] },
+      { z: 0, w: .89, ht: .7, hb: .71, cy: .5, pts: [[0, 1.2], [.1, 1.13], [.2, 1.08], [.3, 1.04], [.4, .95], [.5, .88], [.7, .86], [.8, .81], [.89, .75], [.89, -.06], [.8, -.14], [.7, -.17], [.2, -.19], [.1, -.2], [0, -.21]] },
+      { z: -1.0, w: .86, ht: .7, hb: .7, cy: .49, pts: [[0, 1.19], [.1, 1.17], [.2, 1.09], [.4, 1.01], [.5, .95], [.6, .87], [.8, .79], [.86, .6], [.86, .24], [.75, -.05], [.6, -.18], [.2, -.18], [.1, -.2], [0, -.21]] },
+      { z: -2.0, w: .81, ht: .7, hb: .7, cy: .5, pts: [[0, 1.2], [.1, 1.19], [.2, 1.11], [.4, 1.04], [.5, .96], [.6, .87], [.7, .8], [.81, .74], [.81, .23], [.7, .0], [.6, -.13], [.4, -.15], [.2, -.18], [.1, -.2], [0, -.2]] },
+      { z: -3.0, w: .77, ht: .7, hb: .7, cy: .51, pts: [[0, 1.21], [.1, 1.2], [.2, 1.12], [.4, 1.05], [.5, .95], [.6, .86], [.7, .79], [.77, .73], [.77, .07], [.7, 0], [.6, -.01], [.5, -.04], [.4, -.11], [.3, -.16], [.1, -.18], [0, -.19]] },
+      { z: -4.0, w: .83, ht: .68, hb: .68, cy: .54, pts: [[0, 1.22], [.1, 1.21], [.2, 1.13], [.4, 1.03], [.5, .92], [.6, .83], [.7, .75], [.83, .34], [.83, .23], [.7, .12], [.5, .05], [.4, -.03], [.3, -.1], [.1, -.14], [0, -.14]] },
+      { z: -5.0, w: .83, ht: .63, hb: .64, cy: .56, pts: [[0, 1.19], [.1, 1.18], [.2, 1.12], [.4, 1.0], [.5, .89], [.6, .8], [.7, .66], [.8, .58], [.83, .48], [.83, .45], [.8, .3], [.6, .21], [.5, .11], [.4, .05], [.3, -.01], [.2, -.06], [0, -.08]] },
+      { z: -5.6, w: .69, ht: .58, hb: .59, cy: .58, pts: [[0, 1.16], [.1, 1.16], [.2, 1.11], [.4, .99], [.5, .89], [.6, .8], [.69, .59], [.69, .34], [.6, .3], [.5, .2], [.4, .11], [.3, .05], [.1, -.01], [0, -.01]] },
+      { z: -6.0, w: .45, ht: .56, hb: .56, cy: .6, pts: [[0, 1.15], [.1, 1.14], [.2, 1.09], [.3, 1.04], [.45, .9], [.45, .3], [.3, .12], [.2, .08], [.1, .06], [0, .05]] },
+      { z: -6.3, w: .44, ht: .53, hb: .5, y: .62, n: 2.2 }, { z: -6.33, w: .3, ht: .3, hb: .3, y: .64 },
     ],
     canopy: { z0: 3.15, z1: 1.35, y: .84, w: .4, h: .56, hb: .1, p: .55, q: .6, frames: [.2] },
-    engines: [{ x: 0, y: .64, z: -6.5, r: .42 }],
+    engines: [{ x: 0, y: .64, z: -5.5, r: .41 }],
     inlets: [{ rake: [-.2, 0], face: .84, st: [
       { z: 2.35, x: .62, y: .38, w: .2, ht: .3, hb: .3, n: 3 }, { z: 1.9, x: .62, y: .38, w: .2, ht: .3, hb: .3, n: 3 }, { z: .5, x: .6, y: .4, w: .2, ht: .28, hb: .28, n: 3 },
       { z: -1.0, x: .45, y: .45, w: .12, ht: .16, hb: .16 }] }],
-    extra: [{ st: [{ z: -.3, y: 1.18, w: .03, ht: .02, hb: .02 }, { z: -1.5, y: 1.2, w: .12, ht: .1, hb: .1 }, { z: -4.0, y: 1.2, w: .12, ht: .1, hb: .1 }, { z: -5.4, y: 1.18, w: .06, ht: .05, hb: .05 }] }],
+    extra: [],
     wing: { y: .49, ...pan(.9, 3.72, .12, 52, 1.0, 5) },
     canard: { y: .67, dih: 5 * D, s0: .87, s1: 2.09, le0: 2.1, le1: .1, c0: 1.9, c1: .45 },
     lerx: null,
@@ -1312,7 +1316,7 @@ function buildJet(ac, parts, mats) {
     const t = T.engine, tn = T.nozzle, vecOn = info.anim.vec > 0;
     for (const e of C.engines) {
       if (e.box) {
-        const len = 1.2 + tn * .25;
+        const len = e.len ?? 1.3; // real nozzle length: upgrades change the finish, not the size
         N.add('metal', at(box(e.r * 2.4, e.r * 1.4, len), e.x, e.y, e.z - len / 2 + .1));
         B.add('hot', at(box(e.r * 2.0, e.r * 1.0, .02), e.x, e.y, e.z - len + .3));
         if (t >= 1) B.add('accent', at(box(e.r * 2.45, .05, .2), e.x, e.y + e.r * .72, e.z + .2));
@@ -1333,11 +1337,11 @@ function buildJet(ac, parts, mats) {
         info.anim.open = 10 * D; info.anim.pivot = V3(0, e.y, e.z - len + .25);
         info.nozzles.push({ pos: new THREE.Vector3(e.x, e.y, e.z - len - .45), r: e.r * .9, flat: true, face: new THREE.Vector3(e.x, e.y, e.z - len + .28), fr: e.r });
       } else {
-        const len = 1.1 + tn * .3;
+        const len = e.len ?? 1.15; // real nozzle length: upgrades change the finish, not the size
         // shroud ends at the petal hinge; the iris petals are rigged (anim.js rigPetals)
         N.add('metal', lathe([[e.r * 1.0, 0.15], [e.r * .98, -.1], [e.r * .94, -len * .45]], 24).translate(e.x, e.y, e.z));
         info.anim.open = rigPetals(R, e, len, tn, vecOn); info.anim.pivot = V3(0, e.y, e.z - len * .45);
-        if (tn >= 2) for (let i = 0; i < 3; i++) { // vectoring actuators
+        if (vecOn) for (let i = 0; i < 3; i++) { // vectoring actuators (only jets that really vector)
           const a = i / 3 * Math.PI * 2 + .5;
           N.add('chrome', at(cyl(.05, .05, len * .8, 6), e.x + Math.cos(a) * e.r * 1.05, e.y + Math.sin(a) * e.r * 1.05, e.z - len * .3));
         }
@@ -1558,10 +1562,9 @@ function buildJet(ac, parts, mats) {
     const B = new PartBuilder(mats);
     const t = T.radar;
     const st = C.fus.slice(0, 3);
-    const mat = t === 2 ? 'radomeD' : 'radome';
-    B.add(mat, loft(st.map((q, i) => ({ ...q, w: q.w + .006, ht: q.ht + .006, hb: q.hb + .006, z: i === 2 ? q.z + .3 : q.z })), 26));
-    if (t >= 1) B.add('chrome', loft([st[2], st[2]].map((q, i) => ({ ...q, z: q.z + .3 - i * .08, w: q.w + .012, ht: q.ht + .012, hb: q.hb + .012 })), 26));
-    if (t >= 2) B.add('team', loft([st[2], st[2]].map((q, i) => ({ ...q, z: q.z + .22 - i * .03, w: q.w + .02, ht: q.ht + .02, hb: q.hb + .02 })), 26));
+    // a real radome is a skin-toned composite cone with a thin seam; the radar tier only shows as that seam
+    B.add('radome', loft(st.map((q, i) => ({ ...q, w: q.w + .004, ht: q.ht + .004, hb: q.hb + .004, z: i === 2 ? q.z + .3 : q.z })), 32));
+    if (t >= 1) B.add('dark', loft([st[2], st[2]].map((q, i) => ({ ...q, z: q.z + .3 - i * .025, w: q.w + .008, ht: q.ht + .008, hb: q.hb + .008 })), 32));
     groups.radar = B.build('radar');
   }
 

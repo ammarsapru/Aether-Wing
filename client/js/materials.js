@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=46';
+import { decalMaterial } from './decals.js?v=47';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -104,7 +104,7 @@ export function makeMaterials(paint, teamColor) {
     trim: skinMaterial(trim, { metal: 0.3, rough: 0.45 }),
     accent: skinMaterial(paint.accent, { metal: 0.3, rough: 0.4, panel: 0.4 }),
     metal: skinMaterial(0x3a3f45, { metal: 0.9, rough: 0.35, panel: 0.5 }),
-    radome: skinMaterial(new THREE.Color(paint.base).multiplyScalar(0.86), { metal: 0.15, rough: 0.6, panel: 0 }),
+    radome: skinMaterial(new THREE.Color(paint.base).multiplyScalar(0.94), { metal: 0.1, rough: 0.62, panel: 0 }),
     radomeD: skinMaterial(0x3b4148, { metal: 0.2, rough: 0.55, panel: 0 }),
     chrome: new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 1, roughness: 0.15 }),
     // weapon stores (storegeo.js)
