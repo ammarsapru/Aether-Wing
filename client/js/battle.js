@@ -1,20 +1,20 @@
-import { view, pt, local } from './view.js?v=44';
+import { view, pt, local } from './view.js?v=45';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=44';
-import { World, SECTORS, SUN_DIR } from './world.js?v=44';
-import { FX } from './fx.js?v=44';
-import { PlaneLOD } from './lod.js?v=44';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=44';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=44';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=44';
-import { makeMode, botRole, seatUsed } from './modes.js?v=44';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=44';
-import { ARSENAL } from './arsenal.js?v=44';
-import { GroundForce, GroundView, PADS } from './ground.js?v=44';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=44';
-import { NetSync } from './netsync.js?v=44';
-import { cmProgram, cmLength } from './cm.js?v=44';
+import { battleModel } from './models.js?v=45';
+import { World, SECTORS, SUN_DIR } from './world.js?v=45';
+import { FX } from './fx.js?v=45';
+import { PlaneLOD } from './lod.js?v=45';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=45';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=45';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=45';
+import { makeMode, botRole, seatUsed } from './modes.js?v=45';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=45';
+import { ARSENAL } from './arsenal.js?v=45';
+import { GroundForce, GroundView, PADS } from './ground.js?v=45';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=45';
+import { NetSync } from './netsync.js?v=45';
+import { cmProgram, cmLength } from './cm.js?v=45';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
