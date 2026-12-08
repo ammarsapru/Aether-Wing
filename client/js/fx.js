@@ -1,11 +1,12 @@
-import { view, pt, local } from './view.js?v=38';
+import { view, pt, local } from './view.js?v=41';
 // In-flight effects: particles, tracers, flames, explosions.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { softTexture, toonOn } from './materials.js?v=38';
-import { missileGeo, lathe, box, cyl } from './geo.js?v=38';
-import { animateRig, rigBayStart } from './anim.js?v=38';
-import { Q } from './quality.js?v=38';
+import { softTexture, toonOn } from './materials.js?v=41';
+import { missileGeo } from './geo.js?v=41';
+import { storeParts, STORE_COLORS } from './storegeo.js?v=41';
+import { animateRig, rigBayStart } from './anim.js?v=41';
+import { Q } from './quality.js?v=41';
 // missile motor ignition (all styles): flash size/grow (m, m/s) and life (s), smoke puff count and size (m)
 const XAX = new THREE.Vector3(1, 0, 0);
 const IGN = { size: 1.6, grow: 5, life: .1, puffs: 3, puff: .8 }, TRAIL_RAMP = 1.6; // trail: thin at launch, full after (1 - .1) / RAMP s
@@ -658,34 +659,30 @@ export class FX {
   //   Guided bombs: the same drop, then the canards bite: tracks its path with small steering corrections.
   missileFx(missiles, dt) {
     if (!this.wpnMesh) {
-      const strip = parts => mergeGeometries(parts.map(x => { x = x.index ? x.toNonIndexed() : x; for (const k of Object.keys(x.attributes)) if (k !== 'position' && k !== 'normal') x.deleteAttribute(k); if (!x.attributes.normal) x.computeVertexNormals(); return x; }));
-      const fins = (r, len, z, h = 2.6, l = .16, rot = Math.PI / 4) => [0, 1, 2, 3].map(k => box(.015, r * h, len * l).translate(0, r * h * .42, z).rotateZ(k * Math.PI / 2 + rot));
-      const bombBody = (len, r) => lathe([[.001, len * .5], [r * .55, len * .4], [r, len * .2], [r, -len * .2], [r * .45, -len * .42], [r * .4, -len * .5]], 12);
-      const G = {
-        ir: [missileGeo(2.9, .08), 0xe4e7ea],
-        radar: [missileGeo(3.6, .11), 0xf0f1f2],
-        lr: [[...missileGeo(3.9, .17), ...fins(.17, 3.9, -.2, 1.8, .3, 0)], 0xd4d8dc],
-        rkt: [missileGeo(1.7, .04), 0xa4a9ae],
-        bomb: [[bombBody(2.3, .17), ...fins(.17, 2.3, -2.3 * .4), cyl(.172, .172, .1, 12).translate(0, 0, 2.3 * .25)], 0x76825a],
-        gbu: [[bombBody(2.9, .17), ...fins(.17, 2.9, -2.9 * .4), new THREE.SphereGeometry(.085, 10, 8).translate(0, 0, 1.45), ...fins(.17, 2.9, 2.9 * .33, 1.8, .08, 0)], 0x85896a],
-        agm: [[...missileGeo(2.5, .15), ...fins(.15, 2.5, -.12, 2.6, .32)], 0xb9bdc1],
-      };
-      this.wpnMesh = {};
-      for (const [k, [parts, col]] of Object.entries(G)) {
-        const m = new THREE.InstancedMesh(strip(parts), new THREE.MeshStandardMaterial({ color: col, metalness: .3, roughness: .5 }), k === 'rkt' ? 96 : 48);
-        m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0;
-        this.scene.add(m); this.wpnMesh[k] = m;
-      }
-      this._mr = new WeakMap(); this._mq = new THREE.Quaternion(); this._mq2 = new THREE.Quaternion(); this._mq3 = new THREE.Quaternion(); this._me = new THREE.Euler();
+      this.wpnMesh = {}; this._mr = new WeakMap(); this._mq = new THREE.Quaternion(); this._mq2 = new THREE.Quaternion(); this._mq3 = new THREE.Quaternion(); this._me = new THREE.Euler();
+      this.wpnMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .3, roughness: .5 });
     }
+    // one instanced mesh per real store (storegeo.js), built the first time one flies; vertex-coloured parts
+    const meshFor = (key, wid, type) => {
+      let mesh = this.wpnMesh[key]; if (mesh) return mesh;
+      const C = new THREE.Color(), parts = storeParts(wid, type).map(([mat, g]) => {
+        g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); if (!g.attributes.normal) g.computeVertexNormals();
+        C.set(STORE_COLORS[mat] ?? 0xcccccc); const n = g.attributes.position.count, col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { col[i * 3] = C.r; col[i * 3 + 1] = C.g; col[i * 3 + 2] = C.b; }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
+      });
+      mesh = new THREE.InstancedMesh(mergeGeometries(parts), this.wpnMat, type === 'rkt' ? 64 : 32);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.frustumCulled = false; mesh.count = 0; mesh.userData.cap = type === 'rkt' ? 64 : 32;
+      this.scene.add(mesh); return this.wpnMesh[key] = mesh;
+    };
     const V = this._v, S = this._s, Q = this._mq, Q2 = this._mq2, Q3 = this._mq3, E = this._me, M = this._m, R = Math.random, FWD = this._fwd ??= new THREE.Vector3(0, 0, 1);
     const cnt = {}; for (const k in this.wpnMesh) cnt[k] = 0;
     for (const m of missiles) {
       const K = m.kind;
       let r = this._mr.get(m);
       if (!r) {
-        const type = m.rocket ? 'rkt' : K?.ag ? K.ag : K?.cls === 'SR' ? 'ir' : K?.cls === 'LR' || K?.name === 'SAM' ? 'lr' : 'radar';
-        r = { q: (m.owner?.q && !m.owner.isUnit ? m.owner.q : null)?.clone() ?? null, lit: false, type, ph: R() * 6.28 };
+        const type = m.rocket ? 'rkt' : K?.ag ? K.ag : K?.cls === 'SR' ? 'ir' : K?.cls === 'LR' || K?.name === 'SAM' ? 'lr' : 'radar', wid = m.wid ?? K?.wid;
+        r = { key: wid ?? type, wid, q: (m.owner?.q && !m.owner.isUnit ? m.owner.q : null)?.clone() ?? null, lit: false, type, ph: R() * 6.28 };
         this._mr.set(m, r);
       }
       const motor = m.motor ?? (m.rocket ? m.t < .45 : K && m.t >= K.drop && m.t < K.drop + K.burn);
@@ -697,8 +694,9 @@ export class FX {
           for (let i = 0; i < IGN.puffs; i++) { S.randomDirection().multiplyScalar(2.5).addScaledVector(m.vel, .7); this.ink(B.copy(m.pos).addScaledVector(S, -dt), S, { life: .45 + R() * .3, size: IGN.puff, grow: 1.6, drag: 1.5, c0: [.95, .95, .97, .5], c1: [.88, .9, .93, 0] }); }
         }
       }
-      const mesh = this.wpnMesh[r.type];
-      if (cnt[r.type] >= mesh.instanceMatrix.count || !this.near(m.pos, r.type === 'rkt' ? 900 : 1800)) continue;
+      if (!this.near(m.pos, r.type === 'rkt' ? 900 : 1800)) continue;
+      const mesh = meshFor(r.key, r.wid, r.type); cnt[r.key] ??= 0;
+      if (cnt[r.key] >= mesh.userData.cap) continue;
       const sp = m.vel.length(), t = m.t;
       if (sp > 1) Q2.setFromUnitVectors(FWD, V.copy(m.vel).divideScalar(sp)); else Q2.copy(r.q ?? Q.identity());
       const q0 = r.q ?? Q2;
@@ -723,9 +721,9 @@ export class FX {
         }
       }
       M.compose(m.pos, Q, S.set(1, 1, 1));
-      mesh.setMatrixAt(cnt[r.type]++, M);
+      mesh.setMatrixAt(cnt[r.key]++, M);
     }
-    for (const k in this.wpnMesh) { const mesh = this.wpnMesh[k]; mesh.count = cnt[k]; mesh.visible = cnt[k] > 0; if (cnt[k]) mesh.instanceMatrix.needsUpdate = true; }
+    for (const k in this.wpnMesh) { const mesh = this.wpnMesh[k], c = cnt[k] || 0; mesh.count = c; mesh.visible = c > 0; if (c) mesh.instanceMatrix.needsUpdate = true; }
   }
 
   tracers(bullets, camPos) {

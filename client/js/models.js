@@ -2,11 +2,12 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=38';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=38';
-import { Stamper } from './decals.js?v=38';
-import { byId, defaultParts } from './data.js?v=38';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance } from './anim.js?v=38';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=41';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=41';
+import { Stamper } from './decals.js?v=41';
+import { byId, defaultParts } from './data.js?v=41';
+import { storeParts, storeDims } from './storegeo.js?v=41';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance } from './anim.js?v=41';
 
 const D = Math.PI / 180;
 
@@ -609,7 +610,7 @@ const JET_CFG = {
     hstab: { y: -.3, anh: -10 * D, ...pan(2.3, 4.95, -4.85, 44.5, .85, 0) },
     tails: [fin(2.12, .15, 0, 3.2, -3.0, 40, .65, -2), fin(-2.12, .15, 0, 3.2, -3.0, 40, .65, -2)],
     ventral: { x: 2.08, y: -.3, s1: 1.25, le0: -4.0, le1: -4.45, c0: 1.6, c1: .9, splay: .05 },
-    pylonsAt: [[7.15, .02, -3.9, 'tip'], [5.6, -.2, -2.6], [4.0, -.25, -1.6]],
+    pylonsAt: [[7.15, .02, -3.9, 'tip'], [5.6, -.2, -2.6], [4.0, -.25, -1.6], [2.7, -.3, -1.0]],
     spine: [{ z: 5.6, w: .45, ht: .5, hb: .1, y: .72 }, { z: 4.0, w: .7, ht: .3, hb: .1, y: .7 }, { z: 2.0, w: .8, ht: .18, hb: .1, y: .68 }, { z: 0, w: .7, ht: .1, hb: .1, y: .5 }, { z: -2.5, w: .5, ht: .06, hb: .06, y: .25 }, { z: -5, w: .3, ht: .04, hb: .04, y: .1 }],
     gunX: -1.2, gunY: .45, gunZ: 2.6, cftX: 1.1, cft: [.42, .5, -4.0], tank: { y: -1.0, z: -1 }, pod: [1.12, -1.55, -.5], irst: [-.28, .62, 8.45],
   },
@@ -648,7 +649,7 @@ const JET_CFG = {
     pylonsAt: [[1.1, -.95, -.5, 'bay'], [.5, -.95, -1.3, 'bay'], [1.7, -.75, -2.6, 'bay']],
     // internal stores (replace pylonsAt for the missile slots): [x, y|null (belly), z, 'main'|'side', side-bay
     // outward normal nx, ny, stowed depth under the skin]; slot pairs in order: SRMs in the intake side bays, MRMs in the main bay
-    bayAt: [[1.25, -.45, 1.0, 'side', .8, -.6, .23], [.24, null, -1.0, 'main'], [.52, null, -1.5, 'main']],
+    bayAt: [[1.25, -.45, 1.0, 'side', .8, -.6, .23], [.24, null, -1.0, 'main'], [.52, null, -1.5, 'main'], [.78, null, -1.25, 'main']],
     spine: null,
     gunX: -1.4, gunY: .42, gunZ: 1.0, cftX: 1.2, cft: [.52, .5, -4.5], tank: { y: -1.45, z: -1 }, pod: [1.2, -1.05, 0], irst: [0, .64, 7.3],
   },
@@ -716,7 +717,7 @@ const JET_CFG = {
     hstab: null,
     tails: [fin(0, .5, 0, 2.85, -3.3, 45, 1.25, 18, { pod: [1.1, .09, -6.75] })],
     ventral: false,
-    pylonsAt: [[5.2, -.25, -4.3, 'tip'], [3.8, -.45, -3.3], [2.6, -.5, -2.3]],
+    pylonsAt: [[5.2, -.25, -4.3, 'tip'], [3.8, -.45, -3.3], [2.6, -.5, -2.3], [1.6, -.6, -1.8]],
     spine: [{ z: 2.4, w: .3, ht: .3, hb: .1, y: .45 }, { z: .6, w: .45, ht: .35, hb: .1, y: .42 }, { z: -2.5, w: .42, ht: .28, hb: .1, y: .4 }, { z: -5.2, w: .3, ht: .14, hb: .08, y: .42 }],
     gunX: -.95, gunY: -.15, gunZ: 1.0, cftX: .75, cft: [.45, .2, -3.8], tank: { y: -1.35, z: -1 }, pod: [.6, -1.1, -1.2], irst: [0, .46, 5.6],
   },
@@ -866,7 +867,7 @@ const JET_CFG = {
     hstab: null,
     tails: [fin(0, .82, 0, 2.62, -3.15, 56, 1.05, 26)],
     ventral: false,
-    pylonsAt: [[4.4, -.48, -3.0], [.55, -.9, .6], [.55, -.88, -2.6]],
+    pylonsAt: [[4.4, -.48, -3.0], [.55, -.9, .6], [.55, -.88, -2.6], [3.1, -.44, -2.4]],
     spine: null,
     gunX: -.95, gunY: -.2, gunZ: 2.0, cftX: .9, cft: [.45, .2, -3.0], tank: { y: -1.4, z: -1 }, pod: [.6, -1.2, -1.2], irst: [.35, .62, 5.6],
   },
@@ -908,7 +909,7 @@ const JET_CFG = {
     hstab: { y: -.25, anh: 0, ...pan(2.1, 4.97, -5.1, 51, .5, 12) },
     tails: [fin(1.62, .5, -4 * D, 2.45, -5.97, 45, 1.0, 32), fin(-1.62, .5, 4 * D, 2.45, -5.97, 45, 1.0, 32)],
     ventral: { x: 1.43, y: -.95, s1: .5, le0: -4.3, le1: -5.2, c0: 2.8, c1: 1.6, splay: .2 },
-    pylonsAt: [[2.55, .12, .2], [.48, -.58, -1.2], [.48, -.58, -4.6]],
+    pylonsAt: [[2.55, .12, .2], [.48, -.58, -1.2], [.48, -.58, -4.6], [1.35, -.62, -2.9]],
     spine: null,
     gunX: .62, gunY: -.2, gunZ: 6.0, cftX: 1.6, cft: [.5, .3, -2.5], tank: { y: -1.25, z: -2.0 }, pod: [1.45, -.95, 0], irst: [0, -.7, 7.25],
   },
@@ -1024,7 +1025,7 @@ const JET_CFG = {
     hstab: { y: .2, anh: 0, ...pan(1.06, 3.6, -5.2, 42, .9, 14) },
     tails: [fin(.95, .71, -20 * D, 2.35, -3.45, 39, .8, 9), fin(-.95, .71, 20 * D, 2.35, -3.45, 39, .8, 9)],
     ventral: false,
-    pylonsAt: [[5.78, .69, -2.0], [1.05, -.35, -.6], [1.05, -.35, -3.1]],
+    pylonsAt: [[5.78, .69, -2.0], [1.05, -.35, -.6], [1.05, -.35, -3.1], [3.7, .42, -2.0]],
     spine: null,
     gunX: 0, gunY: .72, gunZ: 7.2, cftX: 1.2, cft: [.45, .35, -3.0], tank: { y: -1.2, z: -1.5 }, pod: [1.3, -.7, -.5], irst: [0, -.25, 6.3],
   },
@@ -1143,7 +1144,7 @@ const JET_CFG = {
     hstab: { y: .03, anh: 0, ...pan(1.85, 4.2, -6.6, 44, .55, -7) },
     tails: [fin(1.78, .62, 0, 2.85, -5.5, 38, .82, -2), fin(-1.78, .62, 0, 2.85, -5.5, 38, .82, -2)],
     ventral: false,
-    pylonsAt: [[3.2, .3, -2.2], [1.45, -.62, -.4], [1.45, -.62, -3.2]],
+    pylonsAt: [[3.2, .3, -2.2], [1.45, -.62, -.4], [1.45, -.62, -3.2], [2.35, .2, -1.8]],
     spine: null,
     gunX: -1.75, gunY: .62, gunZ: 1.9, cftX: 1.6, cft: [.5, .3, -2.0], tank: { y: -1.45, z: -1.5 }, pod: [1.2, -1.05, -.5], irst: [0, .9, 6.9],
   },
@@ -1196,26 +1197,9 @@ function palette(id, mats) {
 }
 
 // External stores by weapon id (weapons.js): [length, radius] and the geometry hung on a pylon.
-const STORE_SIZE = { ir: [2.9, .08], radar: [3.6, .11], lr: [3.9, .17], rkt: [2.0, .21], bomb: [2.3, .17], gbu: [2.9, .17], agm: [2.5, .15] };
-function storeGeo(R, w, len, r, x, y, z, hide) {
-  const put = (mat, g) => R.add(mat, [g].flat().map(q => at(q, x, y, z)), hide);
-  if (w === 'rkt') { // rocket pod: a can with a nose fairing and the rocket tubes showing at the front
-    put('metal', lathe([[r * .5, len * .5], [r, len * .42], [r, -len * .45], [r * .7, -len * .5]], 12));
-    for (let k = 0; k < 7; k++) { const a = k / 6 * Math.PI * 2; put('dark', cyl(.035, .035, .05, 6).translate(k ? Math.cos(a) * r * .55 : 0, k ? Math.sin(a) * r * .55 : 0, len * .5)); }
-    put('accent', cyl(r * 1.02, r * 1.02, .1, 12).translate(0, 0, -len * .2));
-    return;
-  }
-  if (w === 'bomb' || w === 'gbu') { // low-drag bomb; the guided kit adds a seeker nose and canards
-    put(w === 'gbu' ? 'metal' : 'trim', lathe([[.001, len * .5], [r * .55, len * .4], [r, len * .2], [r, -len * .2], [r * .45, -len * .42], [r * .4, -len * .5]], 12));
-    for (let k = 0; k < 4; k++) put('metal', box(.015, r * 2.6, len * .16).translate(0, r * 1.1, -len * .4).rotateZ(k * Math.PI / 2 + Math.PI / 4));
-    if (w === 'gbu') { put('chrome', new THREE.SphereGeometry(r * .5, 10, 8).translate(0, 0, len * .5)); for (let k = 0; k < 4; k++) put('metal', box(.012, r * 1.8, len * .08).translate(0, r * .8, len * .33).rotateZ(k * Math.PI / 2)); }
-    else put('accent', cyl(r * 1.01, r * 1.01, .1, 12).translate(0, 0, len * .25));
-    return;
-  }
-  const m = missileGeo(len, r);
-  if (w === 'agm') for (let k = 0; k < 4; k++) m.push(box(.012, r * 2.6, len * .32).translate(0, r * 1.2, -len * .05).rotateZ(k * Math.PI / 2 + Math.PI / 4));
-  R.add('chrome', at(m[0], x, y, z), hide); R.add('metal', m.slice(1).map(g => at(g, x, y, z)), hide);
-  R.add(w === 'agm' ? 'trim' : 'accent', at(cyl(r * 1.01, r * 1.01, .12, 10), x, y, z + len * .2), hide);
+// External stores: the real weapon's own model (storegeo.js) hung on a pylon at (x, y, z).
+function storeGeo(R, w, id, x, y, z, hide) {
+  for (const [mat, g] of storeParts(id, w)) R.add(mat, at(g, x, y, z), hide);
 }
 
 function buildJet(ac, parts, mats) {
@@ -1408,15 +1392,15 @@ function buildJet(ac, parts, mats) {
   {
     const B = new PartBuilder(mats), R = new RigBuilder(mats);
     const t = T.missiles;
-    const count = 2 + 2 * t;
+    const count = T.load ? 2 * T.load.length : 2 + 2 * t;
     const slots = [];
     for (const p of C.bayAt ?? C.pylonsAt) for (const sx of [1, -1]) slots.push([sx * p[0], p[1], p[2], p[3], p, sx]);
     const load = T.load; // weapon id per station pair (weapons.js); default: IR outer pair, radar missiles inboard
     for (let i = 0; i < count && i < slots.length; i++) {
       const [x, y, z, kind, q, sx] = slots[i];
       const w = load?.[i >> 1] ?? (i >= 2 ? 'radar' : 'ir');
-      const big = w !== 'ir';
-      const [len, r] = STORE_SIZE[w] ?? [3.6, .11];
+      const big = w !== 'ir', sid = T.pick?.[w];
+      const [len, r] = storeDims(sid, w);
       if (C.bayAt) { // internal bay: stored out of sight, shown only while it is launched (anim.js)
         const b = rigBayMissile(R, i, q, sx, len, r, zz => fusAt(C, zz, 'bot'));
         info.pylons.push(b.pos); (info.bays ??= [])[i] = b.t; (info.anim.slots ??= [])[i] = { t: b.t, a: b.a, sx };
@@ -1429,7 +1413,7 @@ function buildJet(ac, parts, mats) {
       }
       const yy = kind === 'tip' ? y : y - .12 - (big && w !== 'radar' ? r - .1 : 0);
       const mx = x + (kind === 'tip' ? Math.sign(x) * .1 : 0), hide = i < 8 && w !== 'rkt' ? [RIG.MSL + i, V3(mx, yy, z), null] : null;
-      storeGeo(R, w, len, r, mx, yy, z, hide);
+      storeGeo(R, w, sid, mx, yy, z, hide);
       info.pylons.push(new THREE.Vector3(x, yy, z));
     }
     groups.missiles = B.build('missiles');

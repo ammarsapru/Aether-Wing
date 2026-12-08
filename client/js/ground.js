@@ -158,10 +158,10 @@ export class GroundForce {
   }
   hurt(u, dmg) { if (!u.alive) return false; u.hp -= dmg; if (u.hp <= 0) { u.hp = 0; u.alive = false; u.vel.set(0, 0, 0); return true; } return false; }
   // Best enemy unit for a guided weapon: inside the cone round dir, inside range, nearest to the boresight.
-  pick(team, pos, dir, coneDeg, range) {
+  pick(team, pos, dir, coneDeg, range, skip) {
     let best = null, bs = Infinity; const cc = Math.cos(coneDeg * Math.PI / 180);
     for (const u of this.units) {
-      if (!u.alive || u.team === team) continue;
+      if (!u.alive || u.team === team || skip?.has(u)) continue;
       const to = t1.copy(u.pos).sub(pos), d = to.length();
       if (d > range) continue;
       const c = to.dot(dir) / Math.max(d, 1);

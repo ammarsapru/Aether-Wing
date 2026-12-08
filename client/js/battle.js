@@ -1,19 +1,20 @@
-import { view, pt, local } from './view.js?v=38';
+import { view, pt, local } from './view.js?v=41';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=38';
-import { World, SECTORS, SUN_DIR } from './world.js?v=38';
-import { FX } from './fx.js?v=38';
-import { PlaneLOD } from './lod.js?v=38';
-import { AIRCRAFT, byId, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=38';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=38';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=38';
-import { makeMode, botRole, seatUsed } from './modes.js?v=38';
-import { fixLoad, botLoad, AG } from './weapons.js?v=38';
-import { GroundForce, GroundView, PADS } from './ground.js?v=38';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=38';
-import { NetSync } from './netsync.js?v=38';
-import { cmProgram, cmLength } from './cm.js?v=38';
+import { battleModel } from './models.js?v=41';
+import { World, SECTORS, SUN_DIR } from './world.js?v=41';
+import { FX } from './fx.js?v=41';
+import { PlaneLOD } from './lod.js?v=41';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=41';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=41';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=41';
+import { makeMode, botRole, seatUsed } from './modes.js?v=41';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=41';
+import { ARSENAL } from './arsenal.js?v=41';
+import { GroundForce, GroundView, PADS } from './ground.js?v=41';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=41';
+import { NetSync } from './netsync.js?v=41';
+import { cmProgram, cmLength } from './cm.js?v=41';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -35,7 +36,7 @@ const te = new THREE.Euler();
 const fF = V(), fU = V(), fL = V(), fV = V(), fLd = V(), fSd = V(), fA = V(), fW = V(), fQ = new THREE.Quaternion();
 const clamp = THREE.MathUtils.clamp;
 const wrapPI = a => Math.atan2(Math.sin(a), Math.cos(a));
-const tvA = V(), tvB = V();
+const tvA = V(), tvB = V(), ZV = V();
 // Chase camera tuning: follow rates (1/s, two-stage so ~critically damped), free-look limits (rad) and rate.
 const CAM = { swing: 9, roll: 7, look: 6, lookYaw: 1.9, lookPitch: 1.05 };
 // Missile families. Ranges in m, accelerations in m/s^2, angles in degrees.
@@ -44,11 +45,24 @@ const MSL_BASE = {
   SR: { id: 'SR', name: 'SRM', call: 'FOX TWO', rMin: 200, rMax: 2600, rEff: 1900, coneK: .6, lockK: 1, burn: 2.1, thrust: 300, cd: 1.15e-4, gLim: 800, vRef: 700, N: 3.6, tau: .18, gimbal: 65, fuse: 18, dmg: 90, life: 9, drop: 0, arm: .35 },
   MR: { id: 'MR', name: 'MRM', call: 'FOX THREE', rMin: 450, rMax: 6000, rEff: 3600, coneK: 1, lockK: 1.3, burn: 3.6, thrust: 210, cd: .8e-4, gLim: 750, vRef: 800, N: 3.2, tau: .28, gimbal: 60, fuse: 22, dmg: 110, life: 16, drop: .45, arm: .8 },
   // LR = long-range radar missile: lofted, long burn, sluggish up close
-  LR: { id: 'LR', name: 'LRM', call: 'FOX THREE', rMin: 900, rMax: 9500, rEff: 6500, coneK: 1.1, lockK: 1.6, burn: 5, thrust: 190, cd: .6e-4, gLim: 450, vRef: 900, N: 3, tau: .4, gimbal: 55, fuse: 26, dmg: 140, life: 24, drop: .6, arm: 1.2 },
+  LR: { id: 'LR', name: 'LRM', call: 'FOX THREE', rMin: 900, rMax: 9500, rEff: 6500, coneK: 1.1, lockK: 1.6, burn: 5, thrust: 190, cd: .6e-4, gLim: 520, vRef: 720, N: 3, tau: .35, gimbal: 60, fuse: 26, dmg: 140, life: 24, drop: .6, arm: 1.2 },
 };
 // surface-to-air missile fired by SAM sites (ground.js)
 const SAM_K = { ...MSL_BASE.MR, cls: 'MR', name: 'SAM', call: '', rMax: 6500, rEff: 5000, burn: 4, thrust: 230, life: 18, dmg: 95, drop: 0, gimbal: 70, flareK: 1, chaffK: 1 };
 const MSL = MSL_BASE; // base figures; each jet flies missiles built from its fitted parts (buildMsl)
+// One real missile (arsenal.js) as a flyable kind: its family's base figures times the missile's own.
+export function buildReal(cls, id) {
+  const W = ARSENAL[id]; if (!W) return null;
+  const n = (k, d = 1) => W[k] ?? d;
+  const k = buildMsl(cls, {
+    thrust: n('thrust') * (W.ramjet ? .45 : 1), burn: n('burn') * (W.ramjet ? 3.2 : 1), range: n('range'), rMin: W.loft ? 1.5 : 1,
+    lockK: n('lock'), coneK: n('cone'), gimbal: n('gimbal'), fuse: n('fuse'), dmg: n('dmg'), flareK: n('flareK'), chaffK: n('chaffK'),
+    sarh: W.sarh, pulse: W.pulse, ramjet: W.ramjet, loft: W.loft, low: W.low, aspect: W.aspect || 0,
+  });
+  k.gLim *= n('gLim'); k.notchK = n('notchK'); k.seek = W.seek ?? (cls === 'SR' ? 'ir' : 'radar'); k.wid = id;
+  k.name = W.name.split(' (')[0]; if (k.seek === 'ir' && cls !== 'SR') k.call = 'FOX TWO';
+  return k;
+}
 // Build one missile type from the base family and the fitted parts (data.js mslMods): plain data, no rendering.
 function buildMsl(cls, mods) {
   const B = MSL_BASE[cls];
@@ -79,13 +93,13 @@ export function makeRoster(S, humans) {
   const out = []; let ni = 0;
   for (let team = 0; team < 2; team++) for (let sq = 0; sq < 5; sq++) for (let m = 0; m < 4; m++) {
     const h = seatOf[`${team},${sq},${m}`];
-    if (h) { out.push({ team, sq, m, human: h.id, name: h.name, ac: h.ac, parts: h.parts, load: h.load, msl: h.msl ?? null, role: 'player' }); continue; }
+    if (h) { out.push({ team, sq, m, human: h.id, name: h.name, ac: h.ac, parts: h.parts, load: h.load, pick: h.pick ?? null, role: 'player' }); continue; }
     if (!seatUsed(S, team, sq, m)) continue;
     const ac = (S.pool ? byId(pick(S.pool)) : null) || pool();
     const t = () => clamp(avgTier + Math.floor(Math.random() * 3) - 1, 0, 2);
     const parts = Object.fromEntries(slotsFor(ac).map(sl => [sl.id, t()]));
     const role = botRole(S.mode, team, m, S, sq);
-    out.push({ team, sq, m, human: null, name: names[ni++ % names.length], ac: ac.id, parts, load: botLoad(ac, parts, role), msl: ac.era === 'jet' ? mslRandom(ac) : null, role });
+    out.push({ team, sq, m, human: null, name: names[ni++ % names.length], ac: ac.id, parts, load: botLoad(ac, parts, role), pick: botPick(ac, parts), role });
   }
   return out;
 }
@@ -131,12 +145,12 @@ export class Battle {
 
   // ---------- setup ----------
   spawnAll() {
-    const S = this.setup, R = S.roster ?? makeRoster(S, [{ id: 'me', team: 0, name: S.callsign || 'You', ac: S.aircraft, parts: S.parts, load: S.load, msl: S.msl }]);
+    const S = this.setup, R = S.roster ?? makeRoster(S, [{ id: 'me', team: 0, name: S.callsign || 'You', ac: S.aircraft, parts: S.parts, load: S.load, pick: S.pick }]);
     for (const seat of R) {
       const { team, sq, m } = seat, ac = byId(seat.ac), parts = seat.parts, human = seat.human ?? null;
       const isPlayer = human === this.me;
       const load = fixLoad(ac, parts, seat.load);
-      const mesh = battleModel(ac.id, { ...parts, load }, isPlayer ? null : TEAM_COL[team]);
+      const mesh = battleModel(ac.id, { ...parts, load, pick: pickFor(ac, parts, seat.pick) }, isPlayer ? null : TEAM_COL[team]);
       const p = {
         team, sq, m, isPlayer, ac, parts, mesh, name: seat.name, idx: this.planes.length,
         owner: human ?? 'host', human: human != null, // who simulates it: that player's game, or the host's (bots)
@@ -148,13 +162,9 @@ export class Battle {
         invuln: 0, dying: 0, info: mesh.userData.info,
         ev: [], // game events for the render side (weapon launch, countermeasures); drained by fx.planeFx
       };
+      p.pick = pickFor(ac, parts, seat.pick); // the real store flown for each weapon type (arsenal.js)
       this.armPlane(p, load); p.role = seat.role;
-      if (ac.era === 'jet') { // missile types from the fitted parts; carry penalties come off the radar missiles
-        const fit = seat.msl, mr = mslMods(ac, fit, 'MR');
-        p.wpn = { SR: buildMsl('SR', mslMods(ac, fit, 'SR')), MR: buildMsl('MR', mr), LR: buildMsl('LR', mr) };
-        let cut = -mr.carry || 0;
-        for (const w of ['radar', 'lr']) { const k = Math.min(cut, p.ammoMax[w] || 0); if (k > 0) { p.ammoMax[w] -= k; cut -= k; } }
-      }
+      if (ac.era === 'jet') p.wpn = { SR: buildReal('SR', p.pick.ir), MR: buildReal('MR', p.pick.radar), LR: buildReal('LR', p.pick.lr) };
       p.flame = ac.era === 'jet' ? this.fx.flameFor(p.info.nozzles, parts.engine ?? 0) : this.fx.stackFlames(p.info.stacks, parts.engine ?? 0);
       if (p.flame) mesh.add(p.flame);
       this.scene.add(mesh);
@@ -164,7 +174,35 @@ export class Battle {
     }
   }
 
+  // Mid-match change of aircraft and/or loadout: allowed while waiting to respawn (applied at the respawn)
+  // or parked on your own runway (applied now). seat = { ac, parts, load, pick }. Online, the owner applies it
+  // and tells everyone else, who rebuild that jet the same way.
+  canSwap(p = this.player) { return !p.alive || (p.padT > 0 && p.speed < 160); }
+  requestSwap(seat, p = this.player) {
+    if (p.alive && this.canSwap(p)) { this.reequip(p, seat); this.toast(`${p.ac.name} · ${this.groupLabelList(p)}`, 'sub'); }
+    else if (!p.alive) { p.swap = seat; this.toast('New aircraft and loadout ready for your respawn', 'sub'); }
+    else this.toast('Land on your airbase (or wait to respawn) to change aircraft or loadout', 'bad');
+  }
+  groupLabelList(p) { return p.groups.map(g => `${p.ammoMax[g]} ${this.groupLabel(g)}`).join(' · '); }
+  reequip(p, seat, remote = false) {
+    const ac = byId(seat.ac); if (!ac) return;
+    const parts = seat.parts ?? defaultPartsFor(ac), load = fixLoad(ac, parts, seat.load), pick = pickFor(ac, parts, seat.pick);
+    if (this.net && !remote && this.owned(p)) this.netEvent({ t: 'swap', p: p.idx, s: { ac: ac.id, parts, load, pick } });
+    const vis = p.mesh.visible;
+    this.scene.remove(p.mesh);
+    const mesh = battleModel(ac.id, { ...parts, load, pick }, p.isPlayer ? null : TEAM_COL[p.team]);
+    Object.assign(p, { ac, parts, mesh, info: mesh.userData.info, stats: effectiveStats(ac, parts), pick, w: null, launchQ: null, cmQ: null });
+    this.armPlane(p, load); this.rearm(p);
+    p.wpn = ac.era === 'jet' ? { SR: buildReal('SR', pick.ir), MR: buildReal('MR', pick.radar), LR: buildReal('LR', pick.lr) } : null;
+    p.flame = ac.era === 'jet' ? this.fx.flameFor(p.info.nozzles, parts.engine ?? 0) : this.fx.stackFlames(p.info.stacks, parts.engine ?? 0);
+    if (p.flame) mesh.add(p.flame);
+    p.flares = p.stats.cmCount; p.hp = Math.min(p.hp > 0 ? p.stats.hp : p.hp, p.stats.hp);
+    mesh.position.copy(p.pos); mesh.quaternion.copy(p.q); mesh.visible = vis;
+    this.scene.add(mesh);
+  }
+
   respawn(p, initial = false) {
+    if (p.swap && !initial) { this.reequip(p, p.swap); p.swap = null; }
     const dir = p.team === 0 ? 1 : -1;
     const sec = SECTORS[p.sq];
     p.pos.set(sec.x + (p.m - 1.5) * 60 + (initial ? 0 : (Math.random() - .5) * 400), 1400 + p.m * 40 + Math.random() * 100, -dir * (initial ? 7500 : 8200) - dir * p.m * 70);
@@ -203,7 +241,7 @@ export class Battle {
     const TAPS = {
       missile: () => this.fireOrdnance(this.player), flares: () => this.dropFlares(this.player),
       target: () => this.cycleTarget(), camera: () => { this.camMode = (this.camMode + 1) % 2; },
-      recenter: () => { this._recenter = .45; }, wswitch: () => this.cycleWeapon(),
+      recenter: () => { this._recenter = .45; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(),
       ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, () => this.selectWeapon(this.player, n - 1)])),
     };
     const bound = new Set(Object.values(this.binds).flat().filter(Boolean));
@@ -679,7 +717,8 @@ export class Battle {
     if (pref && p.wpn[pref] && p.ammo[FAM[pref]] > 0) return p.wpn[pref];
     let best = null, far = null;
     for (const c of ['SR', 'MR', 'LR']) {
-      if (!(p.ammo[FAM[c]] > 0)) continue;
+      if (!(p.ammo[FAM[c]] > 0) || !p.wpn[c]) continue;
+      if (p.radarOn === false && p.wpn[c].seek !== 'ir') continue; // radar off: IR seekers only
       const w = p.wpn[c], r = this.wRange(p, w);
       if (d <= r && (!best || r < this.wRange(p, best))) best = w;
       if (!far || r > this.wRange(p, far)) far = w;
@@ -690,6 +729,13 @@ export class Battle {
   wEff(p, w) { return Math.min(w.rEff, this.wRange(p, w)); }
   wCone(p, w) { return (p.stats.lockCone || 30) * w.coneK; }
 
+  // Radar off (emissions control): enemies can only find you passively, so their locks take longer, but your own
+  // radar-guided missiles can't lock either (IR missiles still can).
+  toggleRadar(p = this.player) {
+    if (p.ac.era !== 'jet') return;
+    p.radarOn = p.radarOn === false; sfx('click');
+    this.toast(p.radarOn ? 'Radar ON' : 'Radar OFF · harder to lock, IR missiles only', p.radarOn ? 'sub' : '');
+  }
   updateLock(p, dt) {
     const t = p.target;
     if (p.ac.era !== 'jet' || !t || !t.alive || p.ord <= 0) { p.lockT = 0; p.locked = false; p.lockIn = false; p.lockW = p.ac.era === 'jet' && p.ord > 0 ? p.lockW : null; return; }
@@ -705,7 +751,9 @@ export class Battle {
     if (inCone && w.aspect) { const tb = tv3.copy(FWD).applyQuaternion(t.q).negate(); inCone = tb.dot(tv2.copy(p.pos).sub(t.pos).normalize()) > Math.cos(w.aspect * (p.locked ? 1.2 : 1) * D2R); }
     p.aspectOK = !w.aspect || inCone || off >= cone;
     const was = p.locked;
-    p.lockNeed = p.stats.lock * w.lockK * (t.stats.ecm ? 1.6 : 1);
+    const passive = t.radarOn === false && t.ac.era === 'jet'; // a silent target is found by IR / datalink only
+    p.lockNeed = p.stats.lock * w.lockK * (t.stats.ecm ? 1.6 : 1) * (passive ? 1.45 : 1);
+    if (p.radarOn === false && w.seek !== 'ir') inCone = false; // own radar off: radar missiles can't be cued
     if (inCone) { p.lockT = Math.min(p.lockNeed, p.lockT + dt); p.lockGrace = .3; }
     else {
       p.lockGrace = (p.lockGrace || 0) - dt;
@@ -760,7 +808,7 @@ export class Battle {
     const dir = V().copy(FWD).applyQuaternion(p.q);
     const m = {
       isMissile: jet, kind: w, pos, vel: p.vel.clone(), owner: p, team: p.team, t: 0, rocket: !jet,
-      target, life: jet ? w.life : AG.rkt.life, arm: jet ? w.arm : .15, dmg: jet ? w.dmg : AG.rkt.dmg, fuse: jet ? w.fuse : 11,
+      target, life: jet ? w.life : AG.rkt.life, arm: jet ? w.arm : .15, dmg: jet ? w.dmg : p.rktK?.dmg ?? AG.rkt.dmg, fuse: jet ? w.fuse : 11, blast: jet ? undefined : p.rktK?.blast, wid: jet ? w.wid : p.rktK?.wid,
       decoy: null, lost: false, search: 0, slot, alt0: p.pos.y,
     };
     p.ev.push({ type: 'launch', slot, kind: jet ? w.cls : 'RKT', bay: bay || null });
@@ -835,7 +883,7 @@ export class Battle {
     const tti = d / closing;
     const timing = tti > 4.5 ? .3 : tti > 3 ? .65 : tti < .25 ? .25 : 1;
     let c = p.stats.decoy * timing;
-    if (m.kind.cls === 'SR') c *= (.55 + .5 * clamp(Math.abs(p.rates.p) / p.stats.turn, 0, 1)) * (m.kind.flareK ?? 1);
+    if ((m.kind.seek ?? (m.kind.cls === 'SR' ? 'ir' : 'radar')) === 'ir') c *= (.55 + .5 * clamp(Math.abs(p.rates.p) / p.stats.turn, 0, 1)) * (m.kind.flareK ?? 1);
     else c *= (.6 + .55 * (1 - Math.abs(mv2.copy(p.vel).normalize().dot(los))) + (p.stats.ecm ? .1 : 0)) * (m.kind.chaffK ?? 1);
     return clamp(c, 0, .92);
   }
@@ -996,6 +1044,19 @@ export class Battle {
       let tp = null, tvl = null;
       if (m.decoy) { if (m.decoy.life > 0) { tp = m.decoy.pos; tvl = m.decoy.vel; } else { m.decoy = null; m.lost = true; } }
       else if (m.target) { if (m.target.alive) { tp = m.target.pos; tvl = m.target.vel; } else { m.target = null; m.lost = true; } }
+      if (tp && m.gps) { tp = m.gps; tvl = ZV; } // satellite-guided: the coordinates taken at release
+      if (tp && K.guide === 'laser' && !m.ghost && m.owner.isPlayer) { // laser: the shooter must keep the target marked
+        const o = m.owner, lased = o.alive && o.gTarget === m.target && o.gLocked;
+        m.lasT = lased ? 0 : (m.lasT || 0) + dt;
+        if (m.lasT > .6) { tp = null; m.target = null; m.lost = true; this.toast('Laser spot lost · bomb ballistic', 'bad'); }
+      }
+      // notching: a radar seeker looking down at a target flying across its line of sight (beaming) loses it in the
+      // ground clutter; the better the seeker (lower notchK) the less likely
+      if (tp && m.target && !m.target.isUnit && !m.ghost && K.seek !== 'ir' && K.cls !== 'SR' && m.t > (K.drop || 0) + .5) {
+        const to = mv3.copy(tp).sub(m.pos), R0 = to.length(), radial = Math.abs(tvl.dot(to) / Math.max(R0, 1)), ts = tvl.length();
+        const lookDown = m.pos.y - tp.y > 80 || tp.y - this.world.height(tp.x, tp.z) < 600;
+        if (ts > 60 && radial < ts * .26 && lookDown && R0 > 600 && Math.random() < dt * .55 * (K.notchK ?? 1) * (m.target.stats?.ecm ? 1.25 : 1)) { m.target = null; m.lost = true; tp = null; }
+      }
       else if (!m.lost && K.cls === 'SR' && m.t < 2.5 && (m.search -= dt) <= 0) {
         // lock-on after launch: an IR seeker fired without lock grabs the hottest enemy in its narrow field of view
         m.search = .2;
@@ -1010,7 +1071,7 @@ export class Battle {
       if (tp && m.t >= K.drop * .7) {
         const r = mv3.copy(tp).sub(m.pos); if (m.target?.isUnit) r.y += 2; let R = Math.max(r.length(), 1);
         // loft: aim well above the target for the first part of a long shot (pure pursuit lead still applies)
-        if (K.loft && R > 2500 && m.t < K.drop + K.burn + 3) { r.y += R * .35; R = r.length(); }
+        if (K.loft && R > 2500 && m.t < K.drop + K.burn + 3) { r.y += R * .35 * clamp((R - 2500) / 3500, 0, 1); R = r.length(); } // (fades out as it closes: no sudden dive)
         const rh = mv4.copy(r).divideScalar(R);
         if (dir.dot(rh) < Math.cos(K.gimbal * D2R)) { m.target = null; m.decoy = null; m.lost = true; } // target beyond seeker gimbal
         else {
@@ -1773,7 +1834,7 @@ export class Battle {
   }
   statusKey() {
     const P = this.player, w = 226;
-    return `${P.ac.id}|${Math.ceil(P.hp)}|${Math.round(w * clamp(P.hp / P.stats.hp, 0, 1))}|${Math.round(P.boost * 100)}|${Math.round(w * P.boost)}|${P.ord}|${P.mr}|${P.flares}|${P.sel}|${P.groups.map(g => this.groupAmmo(P, g)).join(',')}|${P.padT > 0 ? Math.round(P.padT * 4) : ''}`;
+    return `${P.ac.id}|${Math.ceil(P.hp)}|${Math.round(w * clamp(P.hp / P.stats.hp, 0, 1))}|${Math.round(P.boost * 100)}|${Math.round(w * P.boost)}|${P.ord}|${P.mr}|${P.flares}|${P.sel}|${P.groups.map(g => this.groupAmmo(P, g)).join(',')}|${P.padT > 0 ? Math.round(P.padT * 4) : ''}|${P.radarOn}`;
   }
   squadKey() {
     const P = this.player; let k = P.sq + '|' + this.mode.squadLine(P) + '|';
@@ -1797,7 +1858,7 @@ export class Battle {
     c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(x + 12, y - 50, w - 24, 4);
     c.fillStyle = '#ffb347'; c.fillRect(x + 12, y - 50, (w - 24) * P.boost, 4);
     c.font = '600 12px "Chakra Petch",system-ui'; c.fillStyle = '#cfe8ff';
-    c.fillText(`HULL ${Math.max(0, Math.ceil(P.hp))}   ${P.ac.era === 'jet' ? 'BURNER' : 'BOOST'} ${Math.round(P.boost * 100)}%   ${P.ac.era === 'jet' ? 'CM' : 'CHAFF'} ${P.flares}${P.stats.ecm ? ' ECM' : ''}`, x + 12, y - 34);
+    c.fillText(`HULL ${Math.max(0, Math.ceil(P.hp))}   ${P.ac.era === 'jet' ? 'BURNER' : 'BOOST'} ${Math.round(P.boost * 100)}%   ${P.ac.era === 'jet' ? 'CM' : 'CHAFF'} ${P.flares}${P.stats.ecm ? ' ECM' : ''}${P.radarOn === false ? '   RADAR OFF' : ''}`, x + 12, y - 34);
     c.font = '600 11px "Chakra Petch",system-ui';
     // weapon groups: the selected one highlighted (switch key cycles)
     let gx = x + 12;

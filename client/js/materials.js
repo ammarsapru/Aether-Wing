@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=38';
+import { decalMaterial } from './decals.js?v=41';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -107,6 +107,13 @@ export function makeMaterials(paint, teamColor) {
     radome: skinMaterial(new THREE.Color(paint.base).multiplyScalar(0.86), { metal: 0.15, rough: 0.6, panel: 0 }),
     radomeD: skinMaterial(0x3b4148, { metal: 0.2, rough: 0.55, panel: 0 }),
     chrome: new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 1, roughness: 0.15 }),
+    // weapon stores (storegeo.js)
+    store: skinMaterial(0xe2e4e6, { metal: 0.25, rough: 0.45, panel: 0 }),
+    fin: skinMaterial(0xb8bcc1, { metal: 0.35, rough: 0.45, panel: 0 }),
+    dome: new THREE.MeshStandardMaterial({ color: 0x2a2f38, metalness: 0.9, roughness: 0.1 }),
+    bandY: skinMaterial(0xd9a514, { metal: 0.2, rough: 0.5, panel: 0 }),
+    bandB: skinMaterial(0x6e4b2a, { metal: 0.2, rough: 0.5, panel: 0 }),
+    olive: skinMaterial(0x6b7454, { metal: 0.25, rough: 0.6, panel: 0 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x0d0f12, metalness: 0.2, roughness: 0.8 }),
     glass: new THREE.MeshStandardMaterial({ color: paint.glass ?? 0x1a2a38, metalness: 0.95, roughness: 0.04, transparent: true, opacity: 0.72, envMapIntensity: 2.2 }),
     hot: new THREE.MeshStandardMaterial({ color: 0x220800, emissive: 0xff6a1a, emissiveIntensity: 2.2, roughness: 0.6 }),

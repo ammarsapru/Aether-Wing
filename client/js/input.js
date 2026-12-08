@@ -15,6 +15,7 @@ export const ACTIONS = [
   ...[1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, `Select weapon ${n} (as listed on the HUD)`, ['Digit' + n, 'Numpad' + n], 'tap']),
   ['boost', 'Boost (afterburner)', ['ShiftLeft', 'Mouse4'], 'hold'],
   ['brake', 'Air brake', ['KeyB', 'Mouse3'], 'hold'],
+  ['radar', 'Radar on / off (off: harder to lock, but no radar missiles)', ['KeyN', ''], 'tap'],
   ['flares', 'Flares / countermeasures', ['KeyV', ''], 'tap'],
   ['target', 'Next target', ['KeyR', 'WheelDown'], 'tap'],
   ['camera', 'Cockpit / chase view', ['KeyC', ''], 'tap'],
@@ -34,7 +35,7 @@ export const WT_BINDS = {
   pull: ['KeyS', 'ArrowDown'], push: ['KeyW', 'ArrowUp'], rollL: ['KeyA', 'ArrowLeft'], rollR: ['KeyD', 'ArrowRight'], yawL: ['KeyQ', ''], yawR: ['KeyE', ''],
   fire: ['Mouse0', ''], missile: ['Space', 'Mouse4'], boost: ['ShiftLeft', ''], brake: ['ControlLeft', 'KeyB'], flares: ['KeyF', 'Mouse3'],
   target: ['KeyX', 'Mouse1'], wswitch: ['KeyT', ''], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['KeyH', ''],
-  lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], pause: ['KeyP', ''],
+  lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], pause: ['KeyP', ''], radar: ['KeyN', ''],
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, ['Digit' + n, 'Numpad' + n]])),
 };
 export function defaultBinds(style = 'classic') {

@@ -127,15 +127,17 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 #campList .ms.done b{color:var(--gr)}
 #campList .ms:disabled{opacity:.35;cursor:not-allowed}
 #loadout{width:min(1100px,100%);padding:12px 16px;display:grid;gap:8px}
-#loadout .lh{display:flex;justify-content:space-between;align-items:center;gap:12px}
-#loadout .lh b{font-size:15px;letter-spacing:.06em}
-#loadout .pr{display:grid;grid-template-columns:130px 1fr;gap:8px;align-items:center}
-#loadout .pr .lab{font-size:12px;color:var(--mute);line-height:1.2}
-#loadout .pr .lab b{display:block;color:#fff;font-size:12.5px}
-#loadout .ws{display:flex;flex-wrap:wrap;gap:5px}
-#loadout .w{padding:6px 10px;font-size:12px;background:rgba(255,255,255,.06);border:1px solid transparent;border-radius:4px}
-#loadout .w.sel{background:rgba(79,210,255,.25);border-color:var(--cy);color:#fff;font-weight:700}
-#loadout .w:disabled{opacity:.28;cursor:not-allowed}
+#swapLoad{display:grid;gap:6px;margin-top:6px}#swapBox{margin:10px 0;padding:10px 12px;border:1px solid var(--line);background:rgba(10,18,30,.5);max-height:44vh;overflow:auto}#swapBox .swh{display:flex;justify-content:space-between;gap:10px;font-size:12px;align-items:baseline}#swapBox .swh span{color:var(--mute);font-size:11.5px}
+.swac{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.swac button{padding:5px 9px;font-size:12px;background:rgba(255,255,255,.06);border:1px solid transparent;border-radius:4px}.swac button.sel{background:rgba(79,210,255,.25);border-color:var(--cy)}
+#loadout .lh,#swapLoad .lh{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#loadout .lh b,#swapLoad .lh b{font-size:15px;letter-spacing:.06em}
+#loadout .pr,#swapLoad .pr{display:grid;grid-template-columns:130px 1fr;gap:8px;align-items:center}
+#loadout .pr .lab,#swapLoad .pr .lab{font-size:12px;color:var(--mute);line-height:1.2}
+#loadout .pr .lab b,#swapLoad .pr .lab b{display:block;color:#fff;font-size:12.5px}
+#loadout .ws,#swapLoad .ws{display:flex;flex-wrap:wrap;gap:5px}
+#loadout .w,#swapLoad .w{padding:6px 10px;font-size:12px;background:rgba(255,255,255,.06);border:1px solid transparent;border-radius:4px}
+#loadout .w.sel,#swapLoad .w.sel{background:rgba(79,210,255,.25);border-color:var(--cy);color:#fff;font-weight:700}
+#loadout .w:disabled,#swapLoad .w:disabled{opacity:.28;cursor:not-allowed}
 #loadout .bl{font-size:12px;color:var(--mute);min-height:16px}
 #readyBtn{padding:9px 22px;background:var(--am);color:#111;font-weight:800;letter-spacing:.08em;border-radius:4px}
 #readyBtn.on{background:var(--gr)}
@@ -283,6 +285,8 @@ html.rot body{position:fixed;left:0;top:0;transform-origin:0 0}
 .mopt{padding:6px 10px;background:rgba(255,255,255,.06);border:1px solid var(--line);color:#e8f2ff;font:600 12px "Chakra Petch",system-ui;cursor:pointer}
 .mopt.on{border-color:#ffc42e;background:rgba(255,196,46,.16)}.mopt:disabled{opacity:.4;cursor:default}.mopt i{font-style:normal;font-size:10px;opacity:.8}
 .mslrow .mnote{font-size:11px;opacity:.65;margin-top:4px;line-height:1.35}
+.mopt.arsenal{display:block;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px}.mopt.arsenal .mnote{display:block;font:400 11px system-ui;opacity:.7;margin-top:5px;line-height:1.4}
+.mspec{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font:500 10px "Chakra Petch",system-ui;opacity:.85;margin-top:5px}.mbar{display:inline-block;width:46px;height:5px;background:rgba(255,255,255,.12);margin-right:4px}.mbar i{display:block;height:100%;background:#5cd0ff}
 #stList{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
 .stcard{background:rgba(12,20,34,.9);border:1px solid var(--line);cursor:pointer;display:flex;flex-direction:column;transition:transform .15s,border-color .15s}
 .stcard:hover{transform:translateY(-2px);border-color:#5cd0ff}
@@ -321,7 +325,7 @@ html.land .sthead h2{font-size:24px}
   <div id="bottom" class="pe">
     <div id="acname" class="title">KESTREL P-1</div>
     <button id="stageBtn"><span class="sw" id="stageSw"></span><span style="opacity:.65;font-size:.8em;letter-spacing:.08em">MODE &amp; MAP ▸</span><span id="stageLbl">Stage 1</span></button>
-    <div class="row"><button id="statsBtn">Stats</button><button id="onlineBtn">ONLINE</button><button id="launch">LAUNCH SORTIE</button></div>
+    <div class="row"><button id="statsBtn">Stats</button><button id="freeBtn">Free play</button><button id="onlineBtn">ONLINE</button><button id="launch">LAUNCH SORTIE</button></div>
     <div id="hint">Drag to orbit the aircraft · scroll to zoom · pick a part to inspect and upgrade it</div>
   </div>
 </div>
@@ -345,6 +349,7 @@ html.land .sthead h2{font-size:24px}
     <div class="cap keyhelp" id="pauseCap">Paused · press Resume or click the sky to fly · Esc opens this menu</div><div class="cap touchhelp">Touch controls</div>
     <div class="keyhelp" id="keyList"></div>
     <div class="touchhelp">Drag anywhere on the left half to fly: down pulls the nose up, sideways rolls.<br>Hold <b>GUN</b> to fire, tap <b>MSL</b> for missiles or rockets, hold <b>BOOST</b> or <b>BRAKE</b>, tap <b>CM</b> for countermeasures, ◀ ▶ for rudder.<br>Drag on the empty right side of the screen to look around; let go to snap back behind the jet.<br>Top buttons: next target, camera, fullscreen, this menu. Landscape works best.</div>
+    <div id="swapBox"><div class="swh"><b>CHANGE AIRCRAFT / LOADOUT</b><span id="swapNote"></span></div><div class="swac" id="swapAc"></div><div id="swapLoad"></div></div>
     <div class="row"><button id="resumeBtn" style="background:rgba(79,210,255,.3)">Resume</button><button id="leaveBtn">Leave sortie (no completion XP)</button></div>
   </div>
 </div>
@@ -422,6 +427,6 @@ html.land .sthead h2{font-size:24px}
 #controls{z-index:70}
 </style>
 
-<script type="module" src="./js/main.js?v=38"></script>
+<script type="module" src="./js/main.js?v=41"></script>
 </body>
 </html>

@@ -2,27 +2,31 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=38';
-import { setStyle, inkU } from './materials.js?v=38';
-import { Hangar } from './hangar.js?v=38';
-import { Battle, makeRoster } from './battle.js?v=38';
-import { Net, DEFAULT_SERVER } from './net.js?v=38';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool, MSL_SLOTS, mslOpts, mslFit } from './data.js?v=38';
-import { MODES, modeInfo } from './modes.js?v=38';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=38';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor } from './weapons.js?v=38';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=38';
-import { STAGES } from './stages.js?v=38';
-import { view, updateView } from './view.js?v=38';
-import { TouchControls, isTouch } from './touch.js?v=38';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=38';
-import { Q, setQuality, probeQuality } from './quality.js?v=38';
+import { GradePass, gradeU } from './grade.js?v=41';
+import { setStyle, inkU } from './materials.js?v=41';
+import { Hangar } from './hangar.js?v=41';
+import { Battle, makeRoster } from './battle.js?v=41';
+import { Net, DEFAULT_SERVER } from './net.js?v=41';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=41';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=41';
+import { MODES, modeInfo } from './modes.js?v=41';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=41';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=41';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=41';
+import { STAGES } from './stages.js?v=41';
+import { view, updateView } from './view.js?v=41';
+import { TouchControls, isTouch } from './touch.js?v=41';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=41';
+import { Q, setQuality, probeQuality } from './quality.js?v=41';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- save ----------
-const SAVE_KEY = 'aetherwing-save-v1';
+// Free play: a separate profile with every aircraft owned, every part at Mk III and every stage open.
+// Career progress is kept untouched in its own save; the home-screen button switches between them.
+const FREE = (() => { try { return new URLSearchParams(location.search).has('free') || localStorage.getItem('aetherwing-mode') === 'free'; } catch { return false; } })();
+const SAVE_KEY = FREE ? 'aetherwing-free-v1' : 'aetherwing-save-v1';
 const fresh = () => ({
   xp: 0, credits: 0, current: 'kestrel', callsign: 'Ace', invert: false, hiq: true, style: true, gfx: 2, stageSel: 'valley', stageMax: 0, matches: 0, wins: 0, kills: 0,
   fleet: { kestrel: newKit('kestrel') },
@@ -50,6 +54,10 @@ save.ctlMode ??= 'aim';
 if ((save.wtMig || 0) < 2) { save.wtMig = 2; if (save.ctlMode === 'aim') save.binds = defaultBinds('aim'); } // mouse aim: W/S now pitch, Shift is the afterburner
 setStyle(save.style);
 if (!save.valleyMig) { save.valleyMig = 1; if (save.matches > 0 || save.stageMax > 0) save.stageMax = Math.min(STAGES.length - 1, save.stageMax + 1); }
+if (FREE) { // everything unlocked, maxed and paid for
+  for (const a of AIRCRAFT) { const k = save.fleet[a.id] ??= newKit(a.id); for (const p in k.eq) { if (!save.freeInit) k.eq[p] = 2; k.own[p] = 3; } }
+  save.freeInit = 1; save.credits = 9999999; save.stageMax = STAGES.length - 1; save.grant1 = 1;
+}
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { } };
 // One-time grant so every aircraft and part can be bought and flown; Settings › Max credits refills it.
 const MAX_CREDITS = 9999999;
@@ -164,10 +172,10 @@ function renderLeft() {
       const t = f.eq[s.id] ?? 0;
       const head = s.group !== lastG ? `<div class="sec-h">${s.group}</div>` : ''; lastG = s.group;
       return head + `<button class="slot ${ui.slot === s.id ? 'on' : ''}" data-slot="${s.id}"><span class="n">${s.name}</span><span class="t">${TIERS[t]}</span><span class="d">${esc(s.opts[t])}</span><span class="pips">${[0, 1, 2].map(i => `<i class="${i <= t ? 'f' : ''}"></i>`).join('')}</span></button>`;
-    }).join('') + (ac.era === 'jet' ? (() => {
-      const F = mslFit(ac, f.msl), nm = (cls, sl) => mslOpts(ac, cls, sl).find(o => o.id === F[cls][sl])?.name ?? '';
-      return `<div class="sec-h">Missile build</div><button class="slot ${ui.slot === 'msl' ? 'on' : ''}" data-slot="msl"><span class="n">Missiles</span><span class="t">Fit</span><span class="d">SRM: ${esc(nm('SR', 'seeker'))} · MRM: ${esc(nm('MR', 'seeker'))}, ${esc(nm('MR', 'motor').toLowerCase())}</span></button>`;
-    })() : '');
+    }).join('') + (() => {
+      const P = pickFor(ac, f.eq, f.pick), names = Object.values(P).map(id => ARSENAL[id].name.split(' (')[0]);
+      return `<div class="sec-h">Arsenal</div><button class="slot ${ui.slot === 'msl' ? 'on' : ''}" data-slot="msl"><span class="n">Weapons</span><span class="t">${Object.keys(armsOf(ac).w).length}</span><span class="d">${esc(names.slice(0, 4).join(' · '))}</span></button>`;
+    })();
   } else {
     // generation ladder: own UNLOCK_N aircraft in a tier to open the next one
     body.innerHTML = tierState(save.fleet).map(T => {
@@ -250,23 +258,29 @@ function renderRight() {
   $('backSlots').addEventListener('click', () => selectSlot(null));
 }
 
-// Missile build: pick seeker, motor, warhead, flight profile and smoke for each missile class.
-// Parts newer than the aircraft's generation are shown locked. Free to change; saved per aircraft.
+// Arsenal: the real stores this aircraft carries, what unlocks them, how they fly and how to beat them.
+// The chosen store per weapon type is saved per aircraft (save.fleet[id].pick).
+const bar = (v, max = 2) => `<span class="mbar"><i style="width:${Math.round(Math.min(1, v / max) * 100)}%"></i></span>`;
 function renderMissiles(R, ac, f) {
-  const F = mslFit(ac, f.msl);
-  const cls = (c, title, sub) => `<div class="sec-h">${title}</div><div class="note" style="margin:-2px 0 6px">${sub}</div>` + MSL_SLOTS.map(([sl, nm]) => {
-    const opts = mslOpts(ac, c, sl); if (opts.length < 2) return '';
-    return `<div class="mslrow"><div class="mn">${nm}</div><div class="mopts">${opts.map(o => `<button class="mopt ${F[c][sl] === o.id ? 'on' : ''}" ${o.ok ? '' : 'disabled'} data-c="${c}" data-s="${sl}" data-o="${o.id}" title="${esc(o.note)}">${esc(o.name)}${o.ok ? '' : ` <i>🔒 ${esc(GENS[o.gen].name)}</i>`}</button>`).join('')}</div><div class="mnote">${esc(opts.find(o => o.id === F[c][sl])?.note ?? '')}</div></div>`;
-  }).join('');
-  R.innerHTML = `<h2 class="title">Missiles</h2><div class="sub">${esc(ac.name)} · ${esc(genOf(ac).name)} · changes are free and saved for this aircraft</div>
-    ${cls('SR', 'Short-range missile (SRM)', 'Heat-seeking dogfight missile on the wingtips or side bays.')}
-    ${cls('MR', 'Medium-range missile (MRM)', 'Radar missile for beyond-visual-range shots.')}
-    <button class="cta alt" id="mslReset">Reset to default</button><button class="cta alt" id="backSlots">Back to aircraft overview</button>`;
-  R.querySelectorAll('.mopt').forEach(b => b.addEventListener('click', () => {
+  const tier = armsTier(ac, f.eq), P = pickFor(ac, f.eq, f.pick), T = ['Mk I', 'Mk II', 'Mk III'], part = ac.era === 'jet' ? 'missile stack' : 'ordnance';
+  const sec = w => {
+    const all = storesOf(ac, w); if (!all.length) return '';
+    return `<div class="sec-h">${esc(WEAPONS[w].name)}</div>` + all.map(id => {
+      const W = ARSENAL[id], need = armsOf(ac).w[id], ok = need <= tier, on = P[w] === id;
+      const aam = W.cat === 'aam', ir = aam && (W.type === 'ir' || W.seek === 'ir');
+      const specs = aam ? `<div class="mspec">Range ${bar(W.range ?? 1)} Agility ${bar((W.gLim ?? 1) * (W.cone ?? 1), 2.2)} Damage ${bar(W.dmg ?? 1, 1.6)} ${ir ? 'Flare' : 'Chaff'} resist ${bar(1.15 - (ir ? W.flareK ?? 1 : W.chaffK ?? 1), 1)}</div>`
+        : `<div class="mspec">Damage ${bar(W.dmg ?? 1, 1.6)} Blast ${bar(W.blast ?? 1, 1.6)} ${W.guide ? `· ${({ laser: 'laser: keep the lock', gps: 'GPS: fire and forget, fixed targets', iir: 'imaging IR: fire and forget', tv: 'TV: fire and forget' })[W.guide]}` : ''}</div>`;
+      return `<button class="mopt arsenal ${on ? 'on' : ''}" ${ok ? '' : 'disabled'} data-w="${w}" data-id="${id}"><b>${esc(W.name)}</b> <i>${esc(NATIONS[W.nat] ?? '')}${ok ? '' : ` · 🔒 ${part} ${T[need]}`}</i>${specs}<span class="mnote">${esc(W.note)}${W.counter ? `<br><b>Beat it:</b> ${esc(W.counter)}` : ''}</span></button>`;
+    }).join('');
+  };
+  R.innerHTML = `<h2 class="title">Arsenal</h2><div class="sub">${esc(ac.name)} · the weapons it really carries. Upgrade the ${part} for more pylons (${armsOf(ac).pairs.map(n => n * 2).join(' / ')} stations) and newer weapons. Your pick is used in the loadout.</div>
+    ${WEAPON_IDS.map(sec).join('')}
+    <button class="cta alt" id="backSlots">Back to aircraft overview</button>`;
+  R.querySelectorAll('.arsenal').forEach(b => b.addEventListener('click', () => {
     if (b.disabled) return;
-    f.msl = mslFit(ac, f.msl); f.msl[b.dataset.c][b.dataset.s] = b.dataset.o; persist(); sfx('click'); renderLeft(); renderRight();
+    f.pick = { ...pickFor(ac, f.eq, f.pick), [b.dataset.w]: b.dataset.id }; persist(); sfx('click'); renderLeft(); renderRight();
+    if (ac.era === 'jet' && hangar.id === ac.id) hangar.swap('missiles', { ...f.eq, load: fixLoad(ac, f.eq, f.load), pick: pickFor(ac, f.eq, f.pick) }); // show the stores on the jet
   }));
-  $('mslReset').addEventListener('click', () => { delete f.msl; persist(); sfx('click'); renderLeft(); renderRight(); });
   $('backSlots').addEventListener('click', () => selectSlot(null));
 }
 
@@ -310,6 +324,7 @@ function selectSlot(id) {
   if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq);
   ui.slot = id; ui.preview = null;
   hangar.highlight(id === 'msl' ? 'missiles' : id);
+  if (id === 'msl' && byId(save.current).era === 'jet' && hangar.id === save.current) { const ac = byId(save.current), f = myAc(); hangar.swap('missiles', { ...f.eq, load: fixLoad(ac, f.eq, f.load), pick: pickFor(ac, f.eq, f.pick) }); }
   if (isSheet()) openSheet(!!id);
   sfx('click');
   renderLeft(); renderRight();
@@ -414,24 +429,49 @@ function curLoad() {
   const ac = byId(testId || save.current), parts = loadoutParts();
   return fixLoad(ac, parts, testId ? testLoad : myAc().load);
 }
-function renderLoadout(hint = '') {
-  const ac = byId(testId || save.current), parts = loadoutParts(), load = curLoad(), n = pairsFor(ac, parts);
-  const { ammo } = ammoFor(load);
-  const sum = Object.entries(ammo).map(([w, k]) => `${k} ${WEAPONS[w].short}`).join(' · ');
-  const label = k => k === 0 ? `<b>Pair 1 · outer</b>light stores` : `<b>Pair ${k + 1} · inner</b>any store`;
-  $('loadout').innerHTML = `<div class="lh"><b>LOADOUT · ${esc(ac.name.toUpperCase())}</b><span class="bl">${sum}</span><button id="readyBtn" class="${lobbyReady ? 'on' : ''}">${net?.room ? (net.isHost ? 'START MATCH' : lobbyReady ? 'READY ✓' : 'READY') : lobbyReady ? 'READY ✓' : 'READY'}</button></div>`
-    + load.map((cur, k) => `<div class="pr"><div class="lab">${label(k)}</div><div class="ws">${WEAPON_IDS.filter(w => ac.era === "jet" || !WEAPONS[w].jet).map(w => { const c = canCarry(ac, w, k); return `<button class="w ${w === cur ? 'sel' : ''}" data-k="${k}" data-w="${w}" ${c.ok ? '' : 'disabled'} title="${esc(c.ok ? WEAPONS[w].blurb : c.why)}">${esc(WEAPONS[w].name)}</button>`; }).join('')}</div></div>`).join('')
-    + `<div class="bl" id="loadHint">${esc(hint || (n < 3 ? `More pylons unlock with the ${ac.era === 'jet' ? 'missiles' : 'ordnance'} upgrade.` : ''))}</div>`;
+function curPick() { const ac = byId(testId || save.current), f = testId ? save.fleet[testId] : myAc(); return pickFor(ac, loadoutParts(), f?.pick); }
+function renderLoadout(hint = '', el = $('loadout')) {
+  const swap = el.id === 'swapLoad';
+  const ac = byId(testId || save.current), parts = loadoutParts(), load = curLoad(), n = pairsFor(ac, parts), P = curPick();
+  const { ammo } = ammoFor(load, P), nm = w => ARSENAL[P[w]]?.name.split(' (')[0] ?? WEAPONS[w].name;
+  const sum = Object.entries(ammo).map(([w, k]) => `${k} × ${nm(w)}`).join(' · ');
+  const label = k => k === 0 && ac.era === 'jet' ? `<b>Pair 1 · outer</b>light stores` : `<b>Pair ${k + 1}</b>${k === 0 ? 'outer' : 'inner'}`;
+  const types = WEAPON_IDS.filter(w => storesOf(ac, w).length);
+  el.innerHTML = `<div class="lh"><b>LOADOUT · ${esc(ac.name.toUpperCase())}</b><span class="bl">${esc(sum)}</span>${swap ? `<button id="swapApply" class="on" ${battle?.canSwap() || !battle?.player.alive ? '' : ''}>APPLY</button>` : `<button id="readyBtn" class="${lobbyReady ? 'on' : ''}">${net?.room ? (net.isHost ? 'START MATCH' : lobbyReady ? 'READY ✓' : 'READY') : lobbyReady ? 'READY ✓' : 'READY'}</button>`}</div>`
+    + load.map((cur, k) => `<div class="pr"><div class="lab">${label(k)}</div><div class="ws">${types.map(w => { const c = canCarry(ac, w, k, parts); const many = storesOf(ac, w, armsTier(ac, parts)).length > 1; return `<button class="w ${w === cur ? 'sel' : ''}" data-k="${k}" data-w="${w}" ${c.ok ? '' : 'disabled'} title="${esc(c.ok ? `${ARSENAL[P[w]]?.name}: ${ARSENAL[P[w]]?.note}${many ? ' (click again to switch model)' : ''}` : c.why)}">${esc(nm(w))}${many && w === cur ? ' ⇄' : ''}</button>`; }).join('')}</div></div>`).join('')
+    + `<div class="bl" ${swap ? '' : 'id="loadHint"'}>${esc(hint || (n < armsOf(ac).pairs[2] ? `More pylons unlock with the ${ac.era === 'jet' ? 'missile stack' : 'ordnance'} upgrade (up to ${armsOf(ac).pairs[2] * 2} stations).` : ''))}</div>`;
 }
-$('loadout').addEventListener('click', e => {
+function loadoutClick(e) {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
+  const el = e.currentTarget, swap = el.id === 'swapLoad';
+  if (b.id === 'swapApply') { battle?.requestSwap({ ac: save.current, parts: myAc().eq, load: curLoad(), pick: curPick() }); sfx('buy'); renderSwap(); return; }
   if (b.id === 'readyBtn' && net?.room) { onlineReady(); return; }
   if (b.id === 'readyBtn') { lobbyReady = true; sfx('buy'); renderLoadout(); if (lobbyFull) countdown(); else $('lobbyStatus').textContent = 'Ready. Waiting for the lobby to fill…'; return; }
-  const load = curLoad(); load[+b.dataset.k] = b.dataset.w;
+  const ac = byId(testId || save.current), f = testId ? (save.fleet[testId] ??= { eq: loadoutParts(), own: {} }) : myAc(), w = b.dataset.w;
+  const load = curLoad();
+  if (load[+b.dataset.k] === w) { // already fitted: switch to the next model of this type
+    const list = storesOf(ac, w, armsTier(ac, loadoutParts())), P = curPick();
+    if (list.length > 1) { f.pick = { ...P, [w]: list[(list.indexOf(P[w]) + 1) % list.length] }; persist(); }
+  }
+  load[+b.dataset.k] = w;
   if (testId) testLoad = load; else { myAc().load = load; persist(); }
   if (net?.room) sendProfile();
-  sfx('click'); renderLoadout(WEAPONS[b.dataset.w].blurb);
-});
+  const W = ARSENAL[curPick()[w]];
+  sfx('click'); renderLoadout(W ? `${W.name}: ${W.note}` : WEAPONS[w].blurb, el);
+}
+$('loadout').addEventListener('click', loadoutClick);
+$('swapLoad').addEventListener('click', loadoutClick);
+// In-match hangar (pause menu): another owned aircraft of the same era and/or a new loadout, applied when you
+// respawn or while parked on your own runway.
+function renderSwap() {
+  if (!battle || testId || save.modeSel === 'mission') { $('swapBox').style.display = 'none'; return; }
+  $('swapBox').style.display = '';
+  const P = battle.player, era = P.ac.era, own = AIRCRAFT.filter(a => save.fleet[a.id] && a.era === era);
+  $('swapNote').textContent = !P.alive ? (P.swap ? 'Applied at your respawn' : 'Applies when you respawn') : battle.canSwap() ? 'On your runway: applies now' : 'Land on your airbase or wait to respawn to apply';
+  $('swapAc').innerHTML = own.map(a => `<button data-ac="${a.id}" class="${a.id === save.current ? 'sel' : ''}">${esc(a.name)}</button>`).join('');
+  renderLoadout('', $('swapLoad'));
+}
+$('swapAc').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; save.current = b.dataset.ac; persist(); sfx('click'); renderSwap(); });
 $('loadout').addEventListener('mouseover', e => { const b = e.target.closest('button.w'); const h = $('loadHint'); if (b && h) h.textContent = b.title; });
 
 // ---------- battle ----------
@@ -457,14 +497,14 @@ function startBattle() {
     $('help').style.display = 'block';
   }
   const online = netMatch; netMatch = null;
-  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, gAssist: !!save.gAssist, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, msl: (testId ? save.fleet[testId]?.msl : myAc().msl) || null, load: curLoad() }, endBattle);
+  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, gAssist: !!save.gAssist, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, pick: curPick(), load: curLoad() }, endBattle);
   battle.resize(view.w, view.h);
   renderer.shadowMap.enabled = false;
 }
 // Pause-menu cheat sheet, built from the player's current bindings.
 function renderKeyList() {
   const k = id => save.binds[id].filter(Boolean).map(c => `<kbd>${esc(codeLabel(c))}</kbd>`).join('/') || '<kbd>—</kbd>';
-  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · <kbd>1</kbd>–<kbd>7</kbd> pick weapon · ${k('boost')} boost · ${k('brake')} air brake<br>`
+  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · <kbd>1</kbd>–<kbd>7</kbd> pick weapon · ${k('radar')} radar on/off · ${k('boost')} boost · ${k('brake')} air brake<br>`
     + `${k('push')} ${k('pull')} pitch · ${k('rollL')} ${k('rollR')} roll · ${k('yawL')} ${k('yawR')} rudder · ${k('flares')} flares · ${k('target')} next target · ${k('camera')} view · <kbd>Esc</kbd> ${k('pause')} pause<br>`
     + (save.ctlMode === 'aim' && !isTouch() ? `Mouse aim: point the mouse and the jet flies there · ${k('boost')} afterburner · ${k('brake')} slow down · hold ${k('freelook')} to look around · ${k('zoom')} zoom · ${k('target')} lock target<br>`
       : save.mouseLook ? `Mouse looks around (the jet flies on the keys) · hold ${k('freelook')} to fly with the mouse instead · ${k('recenter')} puts the camera back behind the jet<br>`
@@ -517,6 +557,7 @@ function setMenu(on) {
   if (mode !== 'battle' || !battle) return;
   $('help').style.display = on ? 'block' : 'none';
   battle.paused = on;
+  if (on) renderSwap();
   $('pauseCap').textContent = battle.net ? 'Online match · the battle keeps going while this menu is open · press Resume' : 'Paused · press Resume or click the sky to fly · Esc opens this menu';
   if (on && document.pointerLockElement) document.exitPointerLock?.();
 }
@@ -597,7 +638,7 @@ let net = null, netMatch = null;
 const onlineMode = () => (save.modeSel === 'mission' ? 'sector' : save.modeSel);
 function myProfile() {
   const ac = save.current, f = save.fleet[ac];
-  return { ac, parts: f.eq, load: curLoad(), msl: f.msl ?? null, ready: lobbyReady, mode: onlineMode(), stage: save.stageSel };
+  return { ac, parts: f.eq, load: curLoad(), pick: pickFor(byId(ac), f.eq, f.pick), ready: lobbyReady, mode: onlineMode(), stage: save.stageSel };
 }
 function sendProfile() { net?.profile(myProfile()); }
 $('onlineBtn').addEventListener('click', () => {
@@ -648,7 +689,7 @@ function onlineReady() {
   if (waiting.length) { $('lobbyStatus').textContent = `Waiting for ${waiting.map(p => p.name).join(', ')} to press READY`; sfx('click'); return; }
   const P = net.room.players.find(p => p.id === net.id).profile;
   const S = { mode: P.mode, stage: P.stage };
-  const humans = net.room.players.filter(p => p.profile).map(p => ({ id: p.id, team: p.team, name: p.name, ac: p.profile.ac, parts: p.profile.parts, load: p.profile.load, msl: p.profile.msl }));
+  const humans = net.room.players.filter(p => p.profile).map(p => ({ id: p.id, team: p.team, name: p.name, ac: p.profile.ac, parts: p.profile.parts, load: p.profile.load, pick: p.profile.pick }));
   humans.sort((a, b) => (b.id === net.id) - (a.id === net.id)); // the host's aircraft sets the bots' tier
   net.start({ mode: S.mode, stage: S.stage, roster: makeRoster(S, humans) });
 }
@@ -810,3 +851,9 @@ function boot() {
   window.__game = { get battle() { return battle; }, get net() { return net; }, get hangar() { return hangar; }, save, startLobby, startBattle, selectSlot, endBattle, Q, renderer, get dynScale() { return dynScale; }, setQuality: q => { save.qSel = q; applyQuality(); } };
 }
 try { boot(); } catch (e) { $('loading').textContent = 'Could not start WebGL: ' + e.message; console.error(e); }
+
+// Free play / career switch (separate saves; the page reloads into the other profile)
+$('freeBtn').textContent = FREE ? 'Career' : 'Free play';
+$('freeBtn').title = FREE ? 'Back to your career save' : 'Every aircraft, part and weapon unlocked (separate save)';
+if (FREE) { const t = document.createElement('div'); t.textContent = 'FREE PLAY · everything unlocked'; t.style.cssText = 'font:600 12px "Chakra Petch",system-ui;letter-spacing:.12em;color:#ffc42e;background:rgba(10,18,30,.7);padding:3px 12px;border:1px solid rgba(255,196,46,.5);pointer-events:none'; t.id = 'freeTag'; $('bottom').prepend(t); }
+$('freeBtn').addEventListener('click', () => { try { localStorage.setItem('aetherwing-mode', FREE ? 'career' : 'free'); } catch { } location.reload(); });

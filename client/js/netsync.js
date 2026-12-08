@@ -4,7 +4,7 @@
 // Weapons fired by aircraft you don't own are flown here as "ghosts": they look the same but never deal
 // damage. Messages are plain JSON (see server/index.js for the relay).
 import * as THREE from 'three';
-import { AGK } from './arms.js?v=38';
+import { AGK } from './arms.js?v=41';
 
 const V = () => new THREE.Vector3();
 const DELAY = .12, SEND_ME = 1 / 20, SEND_WORLD = 1 / 10;
@@ -14,7 +14,7 @@ const t1 = V(), t2 = V(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion
 function packPlane(p) {
   const c = p.ctl;
   return [p.idx, n1(p.pos.x), n1(p.pos.y), n1(p.pos.z), n3(p.q.x), n3(p.q.y), n3(p.q.z), n3(p.q.w), n1(p.vel.x), n1(p.vel.y), n1(p.vel.z),
-    (p.alive ? 1 : 0) | (c.fire ? 2 : 0) | (p.boosting ? 4 : 0) | (c.brake ? 8 : 0), Math.round(p.hp)];
+    (p.alive ? 1 : 0) | (c.fire ? 2 : 0) | (p.boosting ? 4 : 0) | (c.brake ? 8 : 0) | (p.radarOn === false ? 16 : 0), Math.round(p.hp)];
 }
 
 export const NetSync = {
@@ -63,6 +63,7 @@ export const NetSync = {
         case 'uhit': if (this.isHost) for (const [id, d] of m.list) { const u = this.ground.units.find(x => x.id === id); if (u && this.ground.hurt(u, d)) this.unitKilled(u, this.deref(m.by)); } break;
         case 'ukill': { const u = this.ground.units.find(x => x.id === m.u); if (u && !this.isHost) { u.alive = false; u.hp = 0; u.vel.set(0, 0, 0); this.unitKilled(u, this.deref(m.by)); } break; }
         case 'left': this.netLeft(m); break;
+        case 'swap': { const p = this.planes[m.p]; if (p && !this.owned(p)) this.reequip(p, m.s, true); break; }
       }
     } finally { this._netRx = false; }
   },
@@ -109,7 +110,7 @@ export const NetSync = {
       p.vel.set(A[8], A[9], A[10]); p.pos.set(A[1], A[2], A[3]).addScaledVector(p.vel, Math.max(0, ex)); p.q.set(A[4], A[5], A[6], A[7]);
     }
     const L = B[B.length - 1].d, bits = L[11];
-    p.speed = p.vel.length(); p.ctl.fire = !!(bits & 2); p.boosting = !!(bits & 4); p.ctl.brake = !!(bits & 8); p.hp = L[12];
+    p.speed = p.vel.length(); p.ctl.fire = !!(bits & 2); p.boosting = !!(bits & 4); p.ctl.brake = !!(bits & 8); p.radarOn = !(bits & 16); p.hp = L[12];
     if (bits & 1 && !p.alive) { // respawned
       p.alive = true; p.dying = 0; p.mesh.visible = true; p.invuln = 3; p.dmgBy.clear();
       p.pos.set(L[1], L[2], L[3]); p.nb = [B[B.length - 1]];
@@ -121,8 +122,8 @@ export const NetSync = {
     const o = this.deref(m.o); if (!o) return;
     const target = this.deref(m.tgt), pos = V().fromArray(m.pos), vel = V().fromArray(m.vel);
     let kind = null, extra = {};
-    if (m.k === 'RKT') extra = { rocket: true, life: 5, arm: .15, dmg: 0, fuse: 11 };
-    else if (AGK[m.k]) { kind = AGK[m.k]; extra = { life: kind.life, arm: kind.arm, dmg: 0, fuse: 0 }; }
+    if (m.k === 'RKT') extra = { rocket: true, life: 5, arm: .15, dmg: 0, fuse: 11, wid: o.pick?.rkt };
+    else if (AGK[m.k]) { kind = o.agk?.[m.k] ?? AGK[m.k]; extra = { life: kind.life, arm: kind.arm, dmg: 0, fuse: 0 }; }
     else if (m.k === 'SAM') { kind = this.SAMK; extra = { life: kind.life, arm: .8, dmg: 0, fuse: kind.fuse }; }
     else { kind = o.wpn?.[m.k]; if (!kind) return; extra = { life: kind.life, arm: kind.arm, dmg: 0, fuse: kind.fuse }; }
     this.missiles.push({ isMissile: !extra.rocket, kind, pos, vel, owner: o, team: o.team, t: 0, target, decoy: null, lost: false, search: 1e9, slot: m.slot ?? 0, alt0: pos.y, ghost: true, rocket: false, ...extra });

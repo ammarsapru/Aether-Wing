@@ -1,0 +1,154 @@
+// Real weapons, and which aircraft carries which (plain data: no rendering, safe for a match server).
+//
+// Each store belongs to a weapon TYPE (weapons.js: ir, radar, lr, rkt, bomb, gbu, agm) that the game logic
+// flies. Air-to-air missiles override their family's base figures (battle.js MSL_BASE) with multipliers and
+// flags; ground stores override weapons.js AG. Sizes (len, r) are real, in metres.
+//
+// AAM fields: range (× rMax/rEff), thrust, burn, gLim, gimbal, cone, lock (× lock time), dmg, fuse (×),
+//   flareK / chaffK (how easily decoyed: 1 = baseline, lower = harder), notchK (radar: chance to lose a
+//   beaming target low against the ground), seek 'ir' | 'radar' (an IR seeker on a medium-range body, R-27ET),
+//   sarh (launcher must keep the lock), pulse, ramjet, loft, low (low smoke), aspect (rear-aspect only, deg).
+// AG fields: dmg / blast (×), range (m, guided), guide: 'none' | 'laser' (keep the target marked) |
+//   'gps' (fire and forget at the target's position at release: moving targets drive out of it) |
+//   'iir' / 'tv' (fire and forget, tracks a moving target).
+// look: render hints for the store model (geo-side, see storegeo.js).
+
+const A = (o) => ({ cat: 'aam', ...o });
+const G = (o) => ({ cat: 'ag', ...o });
+
+export const ARSENAL = {
+  // ---------- short-range IR (type ir) ----------
+  aim9m:  A({ type: 'ir', name: 'AIM-9M Sidewinder', nat: 'US', len: 2.87, r: .064, look: { tail: 'roll', can: 1 },
+    note: 'All-aspect IR. Reliable, decoyed by well-timed flares.', counter: 'Flares inside 3 s of impact plus a hard break turn.' }),
+  aim9x:  A({ type: 'ir', name: 'AIM-9X Sidewinder', nat: 'US', len: 3.02, r: .064, look: { tail: 'small', can: 0 }, range: 1.15, cone: 1.8, gimbal: 1.4, gLim: 1.15, lock: 1.05, flareK: .32,
+    note: 'Imaging IR, thrust vectoring, 90° off-boresight. Sees through most flares.', counter: 'Out-turn it early or drag it to the edge of its range; flares rarely work.' }),
+  r73:    A({ type: 'ir', name: 'R-73 (AA-11 Archer)', nat: 'RU', len: 2.9, r: .085, look: { tail: 'big', can: 2 }, cone: 1.6, gimbal: 1.25, flareK: .75,
+    note: 'High off-boresight IR with thrust vectoring.', counter: 'Flares plus a hard break turn.' }),
+  r74m:   A({ type: 'ir', name: 'R-74M2', nat: 'RU', len: 2.9, r: .085, look: { tail: 'big', can: 2 }, range: 1.15, cone: 1.75, gimbal: 1.35, gLim: 1.1, flareK: .42, low: true,
+    note: 'R-73 successor for the Su-57: better seeker, low-smoke motor.', counter: 'Out-turn it; flares only work at close range.' }),
+  pl5e:   A({ type: 'ir', name: 'PL-5E II', nat: 'CN', len: 2.9, r: .064, look: { tail: 'roll', can: 1 }, range: .9, flareK: .85,
+    note: 'All-aspect IR, older generation.', counter: 'Flares plus a break turn.' }),
+  pl10:   A({ type: 'ir', name: 'PL-10', nat: 'CN', len: 3.0, r: .08, look: { tail: 'small', can: 0, strake: 1 }, range: 1.25, cone: 1.8, gimbal: 1.4, gLim: 1.15, flareK: .3, lock: 1.05,
+    note: 'Imaging IR, 90° off-boresight, very agile.', counter: 'Energy and distance; flares rarely work.' }),
+  magic2: A({ type: 'ir', name: 'Magic 2', nat: 'FR', len: 2.75, r: .079, look: { tail: 'big', can: 2 }, range: .85, lock: .85, flareK: .85,
+    note: 'Quick-locking all-aspect IR dogfight missile.', counter: 'Flares plus a break turn.' }),
+  mica_ir: A({ type: 'ir', name: 'MICA IR', nat: 'FR', len: 3.1, r: .08, look: { tail: 'small', can: 0, strake: 1 }, range: 1.6, cone: 1.4, gimbal: 1.3, flareK: .4, burn: 1.3,
+    note: 'Imaging IR with the range of a radar missile, thrust vectoring.', counter: 'Beyond 2 km turn cold and run; flares rarely work.' }),
+  iris_t: A({ type: 'ir', name: 'IRIS-T', nat: 'EU', len: 2.94, r: .064, look: { tail: 'small', can: 2 }, range: 1.2, cone: 1.8, gimbal: 1.45, gLim: 1.2, flareK: .28,
+    note: 'Imaging IR, thrust vectoring, can even shoot down missiles.', counter: 'Distance and energy; flares rarely work.' }),
+  asraam: A({ type: 'ir', name: 'ASRAAM', nat: 'UK', len: 2.9, r: .083, look: { tail: 'small', can: 0 }, range: 1.45, thrust: 1.25, cone: 1.5, gimbal: 1.3, flareK: .35, low: true,
+    note: 'Fast imaging IR with a large motor: the longest-reaching dogfight missile.', counter: 'Turn cold early and run; flares rarely work.' }),
+
+  // ---------- medium-range radar (type radar) ----------
+  aim7m:  A({ type: 'radar', name: 'AIM-7M Sparrow', nat: 'US', len: 3.66, r: .1, look: { mid: 'big', tail: 'big' }, sarh: true, range: 1.05, chaffK: .8, notchK: 1.2,
+    note: 'Semi-active: your radar must keep the lock until impact.', counter: 'Break the shooter\'s lock, chaff, or turn 90° to its path (notch) low over the ground.' }),
+  aim120c: A({ type: 'radar', name: 'AIM-120C AMRAAM', nat: 'US', len: 3.66, r: .089, look: { mid: 'clip', tail: 'clip' }, range: 1.15, chaffK: .75, notchK: .9,
+    note: 'Active radar, fire and forget.', counter: 'Chaff and a notch (beam it) when it goes active; or outrun it.' }),
+  aim120d: A({ type: 'radar', name: 'AIM-120D AMRAAM', nat: 'US', len: 3.66, r: .089, look: { mid: 'clip', tail: 'clip' }, range: 1.5, burn: 1.25, loft: true, chaffK: .5, notchK: .6, gLim: 1.05,
+    note: 'Longer-range AMRAAM with a lofted path and a better seeker.', counter: 'Turn cold and run at range; up close a late notch and chaff.' }),
+  r27r:   A({ type: 'radar', name: 'R-27R (AA-10 Alamo)', nat: 'RU', len: 4.08, r: .115, look: { mid: 'butterfly', tail: 'big', can: 2 }, sarh: true, range: 1.0, chaffK: .85, notchK: 1.25,
+    note: 'Semi-active radar: the launcher must keep its lock.', counter: 'Break the lock, chaff, or notch low.' }),
+  r27er:  A({ type: 'radar', name: 'R-27ER', nat: 'RU', len: 4.78, r: .13, look: { mid: 'butterfly', tail: 'big', can: 2 }, sarh: true, range: 1.45, burn: 1.5, chaffK: .8, notchK: 1.15, dmg: 1.1,
+    note: 'Extended-range semi-active: big motor, long reach.', counter: 'Break the lock or notch; chaff helps.' }),
+  r27et:  A({ type: 'radar', name: 'R-27ET', nat: 'RU', len: 4.5, r: .13, look: { mid: 'butterfly', tail: 'big', can: 2, nose: 'dome' }, seek: 'ir', range: 1.3, burn: 1.5, flareK: .7, lock: .9,
+    note: 'Long-range IR: no radar warning, chaff does nothing.', counter: 'Flares and a hard turn; watch for its smoke.' }),
+  r77:    A({ type: 'radar', name: 'R-77 (AA-12 Adder)', nat: 'RU', len: 3.6, r: .1, look: { mid: 'clip', tail: 'grid' }, range: 1.05, gLim: 1.1, chaffK: .8, notchK: .95,
+    note: 'Active radar with lattice tail fins: agile at the end game.', counter: 'Chaff and a notch when it goes active.' }),
+  r77m:   A({ type: 'radar', name: 'R-77M', nat: 'RU', len: 3.7, r: .1, look: { mid: 'clip', tail: 'grid' }, range: 1.6, pulse: true, loft: true, chaffK: .5, notchK: .6, gLim: 1.1,
+    note: 'Dual-pulse R-77 for the Su-57: long reach, fast at the end.', counter: 'Turn cold at range; up close a late notch and chaff.' }),
+  sd10:   A({ type: 'radar', name: 'SD-10A', nat: 'CN', len: 3.85, r: .1, look: { mid: 'clip', tail: 'clip' }, range: 1.0, chaffK: .85, notchK: 1.0,
+    note: 'Export PL-12: active radar.', counter: 'Chaff and a notch.' }),
+  pl12:   A({ type: 'radar', name: 'PL-12', nat: 'CN', len: 3.85, r: .1, look: { mid: 'clip', tail: 'clip' }, range: 1.1, chaffK: .8, notchK: .9,
+    note: 'Active radar, fire and forget.', counter: 'Chaff and a notch.' }),
+  pl15:   A({ type: 'radar', name: 'PL-15', nat: 'CN', len: 4.0, r: .105, look: { mid: 'none', tail: 'clip' }, range: 1.8, pulse: true, loft: true, chaffK: .45, notchK: .55, dmg: 1.1,
+    note: 'Dual-pulse, AESA seeker, very long reach.', counter: 'Turn cold and run early; late notch and chaff up close.' }),
+  pl15e:  A({ type: 'radar', name: 'PL-15E', nat: 'CN', len: 4.0, r: .105, look: { mid: 'none', tail: 'clip' }, range: 1.4, pulse: true, loft: true, chaffK: .55, notchK: .65,
+    note: 'Export PL-15 with a shorter motor.', counter: 'Turn cold early; notch and chaff up close.' }),
+  mica_em: A({ type: 'radar', name: 'MICA EM', nat: 'FR', len: 3.1, r: .08, look: { mid: 'none', tail: 'small', strake: 1 }, range: .95, gLim: 1.2, lock: .85, chaffK: .75, notchK: .9,
+    note: 'Light active-radar missile, very agile, quick to lock.', counter: 'Chaff and a notch.' }),
+  super530d: A({ type: 'radar', name: 'Super 530D', nat: 'FR', len: 3.8, r: .13, look: { mid: 'big', tail: 'big' }, sarh: true, range: 1.15, thrust: 1.15, chaffK: .8, notchK: 1.1,
+    note: 'Fast semi-active missile, good against high climbing targets.', counter: 'Break the lock, chaff, notch low.' }),
+  meteor: A({ type: 'radar', name: 'Meteor', nat: 'EU', len: 3.65, r: .089, look: { mid: 'none', tail: 'clip', intake: 1 }, ramjet: true, range: 2.0, chaffK: .45, notchK: .55, dmg: 1.05,
+    note: 'Ramjet: keeps its speed the whole way, the largest no-escape zone of any missile.', counter: 'Very hard: notch late and chaff, or never let it launch.' }),
+
+  // ---------- long-range radar (type lr) ----------
+  aim54c: A({ type: 'lr', name: 'AIM-54C Phoenix', nat: 'US', len: 3.96, r: .19, look: { mid: 'none', tail: 'big', big: 1 }, range: 1.0, chaffK: .8, notchK: 1.0, dmg: 1.15,
+    note: 'Huge long-range missile; lofts high, sluggish against fighters up close.', counter: 'Turn hard when it dives in; chaff and notch.' }),
+  r37m:   A({ type: 'lr', name: 'R-37M (AA-13 Axehead)', nat: 'RU', len: 4.2, r: .19, look: { mid: 'none', tail: 'grid', big: 1 }, range: 1.25, chaffK: .6, notchK: .75, dmg: 1.1,
+    note: 'Very long-range hypersonic missile for big targets.', counter: 'Hard turn as it dives in, chaff and notch.' }),
+
+  // ---------- rockets (type rkt) ----------
+  hydra:  G({ type: 'rkt', name: 'Hydra 70 (LAU-61)', nat: 'US', len: 2.0, r: .21, note: '70 mm rockets fired in pairs.' }),
+  zuni:   G({ type: 'rkt', name: 'Zuni 127 mm (LAU-10)', nat: 'US', len: 2.5, r: .23, per: 4, dmg: 1.5, blast: 1.3, note: 'Heavy 127 mm rockets: fewer, bigger hits.' }),
+  s8:     G({ type: 'rkt', name: 'S-8 (B-8M1 pod)', nat: 'RU', len: 2.75, r: .26, per: 8, dmg: .9, note: '80 mm rockets, large pods.' }),
+  sneb:   G({ type: 'rkt', name: 'SNEB 68 mm', nat: 'FR', len: 2.0, r: .2, note: '68 mm rockets.' }),
+  m70:    G({ type: 'rkt', name: 'M70 135 mm', nat: 'SE', len: 2.4, r: .22, per: 4, dmg: 1.4, blast: 1.2, note: 'Bofors 135 mm rockets.' }),
+  hvar:   G({ type: 'rkt', name: 'HVAR 5-inch', nat: 'US', len: 1.73, r: .065, rail: 1, note: 'WWII 5-inch rockets on zero-length rails.' }),
+  rp3:    G({ type: 'rkt', name: 'RP-3 60 lb', nat: 'UK', len: 1.8, r: .075, rail: 1, dmg: 1.2, note: 'WWII rockets with 60 lb warheads.' }),
+  type3:  G({ type: 'rkt', name: 'Type 3 No.6 rockets', nat: 'JP', len: 1.4, r: .065, rail: 1, dmg: .8, note: 'Japanese air-to-ground rockets.' }),
+
+  // ---------- free-fall bombs (type bomb) ----------
+  mk82:   G({ type: 'bomb', name: 'Mk 82 (500 lb)', nat: 'US', len: 2.2, r: .137, note: 'General-purpose 500 lb bomb. Aim with CCIP.' }),
+  mk84:   G({ type: 'bomb', name: 'Mk 84 (2000 lb)', nat: 'US', len: 3.28, r: .229, dmg: 1.6, blast: 1.55, note: 'Heavy 2000 lb bomb: huge blast.' }),
+  fab500: G({ type: 'bomb', name: 'FAB-500 M-62', nat: 'RU', len: 2.47, r: .2, look: { fab: 1 }, dmg: 1.35, blast: 1.3, note: '500 kg general-purpose bomb.' }),
+  ofab250: G({ type: 'bomb', name: 'OFAB-250-270', nat: 'RU', len: 1.96, r: .16, look: { fab: 1 }, dmg: .85, per: 4, note: '250 kg fragmentation bombs, four per pair.' }),
+  gb250:  G({ type: 'bomb', name: 'Type 250-3', nat: 'CN', len: 2.1, r: .15, dmg: .9, note: '250 kg low-drag bomb.' }),
+  anm64:  G({ type: 'bomb', name: 'AN-M64 (500 lb)', nat: 'US', len: 1.5, r: .18, look: { ww2: 1 }, note: 'WWII 500 lb general-purpose bomb.' }),
+  gp500:  G({ type: 'bomb', name: '500 lb MC bomb', nat: 'UK', len: 1.5, r: .17, look: { ww2: 1 }, note: 'WWII medium-capacity 500 lb bomb.' }),
+  type98: G({ type: 'bomb', name: 'Type 98 No.25', nat: 'JP', len: 1.8, r: .15, look: { ww2: 1 }, dmg: .9, note: 'Japanese 250 kg bomb.' }),
+
+  // ---------- guided bombs (type gbu) ----------
+  gbu12:  G({ type: 'gbu', name: 'GBU-12 Paveway II', nat: 'US', guide: 'laser', len: 3.27, r: .137, look: { kit: 'laser' }, note: 'Laser-guided 500 lb bomb: keep the target locked until it hits.' }),
+  gbu31:  G({ type: 'gbu', name: 'GBU-31 JDAM', nat: 'US', guide: 'gps', len: 3.88, r: .229, look: { kit: 'jdam' }, dmg: 1.6, blast: 1.5, range: 7000, note: 'GPS 2000 lb bomb: fire and forget on a fixed target.' }),
+  gbu32:  G({ type: 'gbu', name: 'GBU-32 JDAM', nat: 'US', guide: 'gps', len: 3.0, r: .178, look: { kit: 'jdam' }, dmg: 1.2, blast: 1.2, range: 7000, note: 'GPS 1000 lb bomb for internal bays: fire and forget.' }),
+  gbu39:  G({ type: 'gbu', name: 'GBU-39 SDB', nat: 'US', guide: 'gps', len: 1.8, r: .095, look: { kit: 'sdb' }, per: 4, dmg: .7, blast: .6, range: 9000, note: 'Small Diameter Bomb: four per station, glides far, fire and forget.' }),
+  kab500l: G({ type: 'gbu', name: 'KAB-500L', nat: 'RU', guide: 'laser', len: 3.05, r: .175, look: { kit: 'laser', fab: 1 }, dmg: 1.2, note: 'Laser-guided 500 kg bomb: keep the target locked.' }),
+  kab500s: G({ type: 'gbu', name: 'KAB-500S', nat: 'RU', guide: 'gps', len: 3.0, r: .175, look: { kit: 'jdam', fab: 1 }, dmg: 1.2, blast: 1.2, range: 7000, note: 'GLONASS-guided 500 kg bomb: fire and forget.' }),
+  lt2:    G({ type: 'gbu', name: 'LT-2', nat: 'CN', guide: 'laser', len: 3.4, r: .16, look: { kit: 'laser' }, dmg: 1.1, note: 'Laser-guided 500 kg bomb: keep the target locked.' }),
+  ls6:    G({ type: 'gbu', name: 'LS-6', nat: 'CN', guide: 'gps', len: 3.2, r: .16, look: { kit: 'sdb' }, range: 9000, note: 'Satellite-guided glide bomb with pop-out wings: fire and forget.' }),
+  paveway4: G({ type: 'gbu', name: 'Paveway IV', nat: 'UK', guide: 'laser', len: 3.1, r: .14, look: { kit: 'laser' }, dmg: 1.05, note: 'Dual-mode 500 lb bomb: keep the target lasered for moving targets.' }),
+  aasm:   G({ type: 'gbu', name: 'AASM Hammer', nat: 'FR', guide: 'iir', len: 3.1, r: .137, look: { kit: 'jdam' }, range: 9000, note: 'Rocket-boosted guided bomb with an IR seeker: fire and forget, hits movers.' }),
+
+  // ---------- air-to-ground missiles (type agm) ----------
+  agm65:  G({ type: 'agm', name: 'AGM-65D Maverick', nat: 'US', guide: 'iir', len: 2.49, r: .15, look: { tail: 'big', nose: 'dome' }, note: 'IR-imaging missile: fire and forget, then lock the next target.' }),
+  rb75:   G({ type: 'agm', name: 'Rb 75 (Maverick)', nat: 'SE', guide: 'tv', len: 2.49, r: .15, look: { tail: 'big', nose: 'dome' }, note: 'TV-guided Maverick: fire and forget.' }),
+  brimstone: G({ type: 'agm', name: 'Brimstone', nat: 'UK', guide: 'iir', len: 1.8, r: .089, look: { tail: 'small', nose: 'dome' }, per: 3, dmg: .8, range: 8000, note: 'Small radar/laser missile, three per launcher: fire and forget.' }),
+  kh38mt: G({ type: 'agm', name: 'Kh-38MT', nat: 'RU', guide: 'iir', len: 4.2, r: .155, look: { tail: 'big', mid: 'clip', nose: 'dome' }, dmg: 1.3, range: 9000, note: 'IR-guided missile for the Su-57 bay: fire and forget.' }),
+  kh29t:  G({ type: 'agm', name: 'Kh-29T', nat: 'RU', guide: 'tv', len: 3.9, r: .2, look: { tail: 'big', can: 2, nose: 'dome' }, dmg: 1.5, blast: 1.3, note: 'Heavy TV-guided missile: fire and forget.' }),
+  cm400:  G({ type: 'agm', name: 'CM-400AKG', nat: 'CN', guide: 'iir', len: 4.9, r: .2, look: { tail: 'big' }, dmg: 1.4, range: 9500, note: 'Very fast strike missile: fire and forget.' }),
+};
+
+// Which stores each aircraft really carries, and the missile-stack tier (0 Mk I … 2 Mk III) that unlocks each.
+// pairs: station pairs per tier (a pair = left + right).
+export const ARMS = {
+  // props: ordnance-part tier
+  kestrel: { pairs: [1, 2, 2], w: { hvar: 0, anm64: 0 } },
+  gale:    { pairs: [1, 2, 2], w: { rp3: 0, gp500: 0 } },
+  reisen:  { pairs: [1, 1, 2], w: { type3: 0, type98: 0 } },
+  // jets: missile-stack tier
+  lance:   { pairs: [2, 3, 3], w: { aim9m: 0, aim9x: 1, aim120c: 0, aim120d: 2, hydra: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, gbu39: 2, agm65: 1 } },
+  thunder: { pairs: [2, 2, 3], w: { pl5e: 0, pl10: 2, sd10: 1, pl15e: 2, mk82: 0, gb250: 0, lt2: 1, cm400: 2 } },
+  borei:   { pairs: [2, 3, 4], w: { r73: 0, r27r: 0, r27er: 1, r27et: 1, r77: 2, s8: 0, fab500: 0, ofab250: 0 } },
+  rafale:  { pairs: [2, 3, 4], w: { magic2: 0, mica_ir: 1, mica_em: 0, meteor: 2, mk82: 0, gbu12: 0, aasm: 1 } },
+  f35:     { pairs: [2, 2, 3], w: { aim9x: 0, aim120c: 0, aim120d: 1, gbu12: 0, gbu31: 0, gbu39: 1 } },
+  j35:     { pairs: [2, 3, 3], w: { pl10: 0, pl12: 0, pl15: 1, ls6: 1 } },
+  wraith:  { pairs: [2, 3, 4], w: { aim9m: 0, aim9x: 1, aim120c: 0, aim120d: 2, gbu32: 1, gbu39: 2 } },
+  f15:     { pairs: [2, 3, 4], w: { aim9m: 0, aim9x: 1, aim7m: 0, aim120c: 1, aim120d: 2 } },
+  mig29:   { pairs: [2, 3, 3], w: { r73: 0, r27r: 0, r77: 2, s8: 0, fab500: 0, ofab250: 0, kh29t: 2 } },
+  typhoon: { pairs: [2, 3, 4], w: { asraam: 0, iris_t: 1, aim120c: 0, meteor: 2, paveway4: 0, brimstone: 1 } },
+  f14:     { pairs: [2, 3, 4], w: { aim9m: 0, aim7m: 0, aim54c: 1, mk82: 1, mk84: 2, gbu12: 2 } },
+  j20:     { pairs: [2, 3, 3], w: { pl10: 0, pl12: 0, pl15: 1, ls6: 2 } },
+  m2k:     { pairs: [2, 3, 3], w: { magic2: 0, mica_ir: 2, super530d: 0, mica_em: 1, sneb: 0, mk82: 0, gbu12: 1 } },
+  f18:     { pairs: [2, 3, 4], w: { aim9m: 0, aim9x: 2, aim7m: 0, aim120c: 1, zuni: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, agm65: 1 } },
+  gripen:  { pairs: [2, 3, 3], w: { iris_t: 0, aim120c: 0, meteor: 2, m70: 0, mk82: 0, gbu12: 0, rb75: 1 } },
+  su57:    { pairs: [2, 3, 3], w: { r74m: 0, r77: 0, r77m: 1, r37m: 2, kab500s: 1, kh38mt: 1 } },
+};
+
+export const NATIONS = { US: 'United States', RU: 'Russia', CN: 'China', FR: 'France', UK: 'United Kingdom', EU: 'European', SE: 'Sweden', JP: 'Japan' };
+
+// The weapons an aircraft can fit at its current tier, by type (newest unlock first).
+export function armsTier(ac, parts) { return parts?.[ac.era === 'jet' ? 'missiles' : 'ordnance'] ?? 0; }
+export function armsOf(ac) { return ARMS[ac.id] ?? { pairs: [1, 2, 3], w: {} }; }
+export function storesOf(ac, type, tier = 9) {
+  return Object.entries(armsOf(ac).w).filter(([id, t]) => ARSENAL[id]?.type === type && t <= tier).sort((a, b) => b[1] - a[1]).map(([id]) => id);
+}
