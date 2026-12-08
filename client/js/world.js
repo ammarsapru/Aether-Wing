@@ -2,9 +2,9 @@
 // animated scenery. Each stage (see stages.js) supplies its palette, terrain and a builder.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAGE_DEFS, STAGES } from './stages.js?v=49';
-import { toonOn } from './materials.js?v=49';
-import { Q } from './quality.js?v=49';
+import { STAGE_DEFS, STAGES } from './stages.js?v=50';
+import { toonOn } from './materials.js?v=50';
+import { Q } from './quality.js?v=50';
 
 export { STAGES };
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
@@ -89,7 +89,7 @@ function makeMats(night) {
   };
 }
 
-import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=49';
+import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=50';
 export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 
 export class World {
@@ -173,8 +173,8 @@ export class World {
         if (P.app) { // approach corridor: no hill reaches above ~2.3 deg from the runway end for 7 km out
           const d = (z - P.z) * P.app - P.hz;
           if (d > -P.blend && d < 9000) {
-            const lw = 1 - smooth(320, 900, Math.abs(x - P.x)); // ease the ground to the runway height over 2.5 km
-            h = lerp(h, lerp(P.h, h, smooth(0, 2500, d)), lw);
+            const lw = 1 - smooth(320, 900, Math.abs(x - P.x)); // ease the ground to the runway height over ~4 km
+            h = lerp(h, lerp(P.h, h, smooth(200, 4500, d)), lw);
             h = Math.min(h, P.h + Math.max(0, d) * .04 + Math.max(0, Math.abs(x - P.x) - 320) * .35 + Math.max(0, d - 7000) * .3);
           }
         }

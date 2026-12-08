@@ -209,8 +209,47 @@ export class GroundView {
       const tw = new THREE.Mesh(new THREE.BoxGeometry(8, 26, 8), this.mat.hangar); tw.position.set(B.w / 2 + 60, 13, 230); g.add(tw);
       const cab = new THREE.Mesh(new THREE.BoxGeometry(12, 5, 12), this.mat.glass); cab.position.set(B.w / 2 + 60, 28, 230); g.add(cab);
       const fl = new THREE.Mesh(new THREE.BoxGeometry(6, 3.5, .2), this.mat.team[B.team]); fl.position.set(B.w / 2 + 60, 34, 230); g.add(fl);
+      this.lights(g, B, y);
       this.root.add(g);
     }
+  }
+  // Runway lighting: white edge lights, green threshold bar on the approach end, red end bar, an approach
+  // light line with crossbars 900 m out over the corridor (on poles where the ground falls away), and a
+  // PAPI beside the touchdown zone whose four lamps turn red/white with the camera's glide angle (update).
+  lights(g, B, y) {
+    const W = this.force.world, app = -Math.sign(B.z) || 1, L = B.len / 2;
+    const lamp = new THREE.SphereGeometry(.55, 6, 4), pole = new THREE.CylinderGeometry(.12, .12, 1, 5);
+    const cols = { w: new THREE.MeshBasicMaterial({ color: 0xfff2cc }), g: new THREE.MeshBasicMaterial({ color: 0x40ff80 }), r: new THREE.MeshBasicMaterial({ color: 0xff4040 }), a: new THREE.MeshBasicMaterial({ color: 0xffe08a }) };
+    const pts = { w: [], g: [], r: [], a: [] }, poles = [];
+    for (let z = -L; z <= L + .1; z += 60) for (const sx of [1, -1]) pts.w.push([sx * (B.w / 2 + 3), .6, z]);
+    for (let x = -B.w / 2; x <= B.w / 2 + .1; x += 5) { pts.g.push([x, .6, app * (L + 2)]); pts.r.push([x, .6, -app * (L + 2)]); }
+    for (let d = 60; d <= 900; d += 30) {
+      const bar = d === 300 || d === 600 ? 9 : 1;
+      for (let k = -bar + 1; k < bar; k += 2) {
+        const x = k * 2.2, z = app * (L + d), gh = W.height(B.x + x, B.z + z) - y, ly = Math.max(.6, gh + .6);
+        if (ly - gh > 14) continue; // (no lamps on towers where the ground drops away)
+        pts.a.push([x, ly, z]);
+        if (ly - gh > 1.2) poles.push([x, (ly + gh) / 2, z, ly - gh]);
+      }
+    }
+    for (const k in pts) {
+      if (!pts[k].length) continue;
+      const m = new THREE.InstancedMesh(lamp, cols[k], pts[k].length), M4 = new THREE.Matrix4();
+      pts[k].forEach((p, i) => m.setMatrixAt(i, M4.makeTranslation(p[0], p[1], p[2])));
+      g.add(m);
+    }
+    if (poles.length) {
+      const m = new THREE.InstancedMesh(pole, this.mat.dark, poles.length), M4 = new THREE.Matrix4(), S = new THREE.Matrix4();
+      poles.forEach((p, i) => m.setMatrixAt(i, M4.makeTranslation(p[0], p[1], p[2]).multiply(S.makeScale(1, p[3], 1))));
+      g.add(m);
+    }
+    // PAPI: 4 boxes left of the runway (the lamp nearest the runway turns white last) 300 m in from the threshold, aimed at 2.5 / 2.83 / 3.17 / 3.5 deg
+    const papi = [];
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 1.2), cols.w.clone());
+      m.position.set(-app * (B.w / 2 + 18 + i * 9), 1, app * (L - 300)); g.add(m); papi.push(m);
+    }
+    (this.papis ??= []).push({ papi, z: B.z + app * (L - 300), y: y + 1, app, ang: [3.5, 3.17, 2.83, 2.5].map(a => a * Math.PI / 180) });
   }
   build(u) {
     const g = new THREE.Group(), M = this.mat, body = M.body[u.team], tm = M.team[u.team];
@@ -227,6 +266,10 @@ export class GroundView {
     this.root.add(g); return g;
   }
   update(dt, cam) {
+    for (const P of this.papis ?? []) { // red below each lamp's angle, white above: 2 white + 2 red = on the path
+      const d = (cam.position.z - P.z) * P.app, el = Math.atan2(cam.position.y - P.y, Math.max(d, 1));
+      P.papi.forEach((m, i) => m.material.color.setHex(d > 0 && el > P.ang[i] ? 0xfff2cc : 0xff3030));
+    }
     for (const u of this.force.units) {
       let g = this.objs.get(u);
       const near = cam.position.distanceToSquared(u.pos) < 9000 * 9000;

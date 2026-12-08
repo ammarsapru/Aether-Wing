@@ -1,21 +1,21 @@
-import { view, pt, local } from './view.js?v=49';
+import { view, pt, local } from './view.js?v=50';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=49';
-import { World, SECTORS, SUN_DIR } from './world.js?v=49';
-import { FX } from './fx.js?v=49';
-import { PlaneLOD } from './lod.js?v=49';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=49';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=49';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=49';
-import { makeMode, botRole, seatUsed } from './modes.js?v=49';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=49';
-import { ARSENAL } from './arsenal.js?v=49';
-import { GroundForce, GroundView, PADS } from './ground.js?v=49';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=49';
-import { Landing } from './landing.js?v=49';
-import { NetSync } from './netsync.js?v=49';
-import { cmProgram, cmLength } from './cm.js?v=49';
+import { battleModel } from './models.js?v=50';
+import { World, SECTORS, SUN_DIR } from './world.js?v=50';
+import { FX } from './fx.js?v=50';
+import { PlaneLOD } from './lod.js?v=50';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=50';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=50';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=50';
+import { makeMode, botRole, seatUsed } from './modes.js?v=50';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=50';
+import { ARSENAL } from './arsenal.js?v=50';
+import { GroundForce, GroundView, PADS } from './ground.js?v=50';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=50';
+import { Landing } from './landing.js?v=50';
+import { NetSync } from './netsync.js?v=50';
+import { cmProgram, cmLength } from './cm.js?v=50';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
