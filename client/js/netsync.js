@@ -4,7 +4,7 @@
 // Weapons fired by aircraft you don't own are flown here as "ghosts": they look the same but never deal
 // damage. Messages are plain JSON (see server/index.js for the relay).
 import * as THREE from 'three';
-import { AGK } from './arms.js?v=48';
+import { AGK } from './arms.js?v=49';
 
 const V = () => new THREE.Vector3();
 const DELAY = .12, SEND_ME = 1 / 20, SEND_WORLD = 1 / 10;

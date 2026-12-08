@@ -1,21 +1,21 @@
-import { view, pt, local } from './view.js?v=48';
+import { view, pt, local } from './view.js?v=49';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=48';
-import { World, SECTORS, SUN_DIR } from './world.js?v=48';
-import { FX } from './fx.js?v=48';
-import { PlaneLOD } from './lod.js?v=48';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=48';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=48';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=48';
-import { makeMode, botRole, seatUsed } from './modes.js?v=48';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=48';
-import { ARSENAL } from './arsenal.js?v=48';
-import { GroundForce, GroundView, PADS } from './ground.js?v=48';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=48';
-import { Landing } from './landing.js?v=48';
-import { NetSync } from './netsync.js?v=48';
-import { cmProgram, cmLength } from './cm.js?v=48';
+import { battleModel } from './models.js?v=49';
+import { World, SECTORS, SUN_DIR } from './world.js?v=49';
+import { FX } from './fx.js?v=49';
+import { PlaneLOD } from './lod.js?v=49';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=49';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=49';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=49';
+import { makeMode, botRole, seatUsed } from './modes.js?v=49';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=49';
+import { ARSENAL } from './arsenal.js?v=49';
+import { GroundForce, GroundView, PADS } from './ground.js?v=49';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=49';
+import { Landing } from './landing.js?v=49';
+import { NetSync } from './netsync.js?v=49';
+import { cmProgram, cmLength } from './cm.js?v=49';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -1434,7 +1434,9 @@ export class Battle {
         }
         const back = len * 1.25 + 6, up = len * .3 + 2;
         this._ce ||= new THREE.Euler();
-        this._cq.setFromEuler(this._ce.set(this.camPitch, this.camYaw, 0, 'YXZ'));
+        // look back (hold): swing the view round behind the jet; it eases back on release
+        this._lb = (this._lb || 0) + ((this.held('lookBack') ? Math.PI : 0) - (this._lb || 0)) * (1 - Math.exp(-9 * dt));
+        this._cq.setFromEuler(this._ce.set(this.camPitch * Math.cos(this._lb), this.camYaw + this._lb, 0, 'YXZ'));
         const R = tq2.copy(this._cq).multiply(lq);
         cam.position.copy(tv1.set(0, up, -back).applyQuaternion(R).add(P.pos));
         const gy = this.world.height(cam.position.x, cam.position.z) + 3;

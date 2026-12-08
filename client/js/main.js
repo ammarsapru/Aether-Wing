@@ -2,23 +2,23 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=48';
-import { setStyle, inkU } from './materials.js?v=48';
-import { Hangar } from './hangar.js?v=48';
-import { Battle, makeRoster } from './battle.js?v=48';
-import { Net, DEFAULT_SERVER } from './net.js?v=48';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=48';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=48';
-import { MODES, modeInfo } from './modes.js?v=48';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=48';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=48';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=48';
-import { STAGES } from './stages.js?v=48';
-import { view, updateView } from './view.js?v=48';
-import { TouchControls, isTouch } from './touch.js?v=48';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=48';
-import { Q, setQuality, probeQuality } from './quality.js?v=48';
-import { initMusic } from './music.js?v=48';
+import { GradePass, gradeU } from './grade.js?v=49';
+import { setStyle, inkU } from './materials.js?v=49';
+import { Hangar } from './hangar.js?v=49';
+import { Battle, makeRoster } from './battle.js?v=49';
+import { Net, DEFAULT_SERVER } from './net.js?v=49';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=49';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=49';
+import { MODES, modeInfo } from './modes.js?v=49';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=49';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=49';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=49';
+import { STAGES } from './stages.js?v=49';
+import { view, updateView } from './view.js?v=49';
+import { TouchControls, isTouch } from './touch.js?v=49';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=49';
+import { Q, setQuality, probeQuality } from './quality.js?v=49';
+import { initMusic } from './music.js?v=49';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -506,7 +506,7 @@ function startBattle() {
 // Pause-menu cheat sheet, built from the player's current bindings.
 function renderKeyList() {
   const k = id => save.binds[id].filter(Boolean).map(c => `<kbd>${esc(codeLabel(c))}</kbd>`).join('/') || '<kbd>—</kbd>';
-  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · <kbd>1</kbd>–<kbd>7</kbd> pick weapon · ${k('radar')} radar on/off · ${k('map')} full map · ${k('gear')} landing gear · ${k('boost')} boost · ${k('brake')} air brake<br>`
+  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · <kbd>1</kbd>–<kbd>7</kbd> pick weapon · ${k('radar')} radar on/off · ${k('map')} full map · ${k('gear')} landing gear · ${k('lookBack')} look back · ${k('boost')} boost · ${k('brake')} air brake<br>`
     + `${k('push')} ${k('pull')} pitch · ${k('rollL')} ${k('rollR')} roll · ${k('yawL')} ${k('yawR')} rudder · ${k('flares')} flares · ${k('target')} next target · ${k('camera')} view · <kbd>Esc</kbd> ${k('pause')} pause<br>`
     + (save.ctlMode === 'aim' && !isTouch() ? `Mouse aim: point the mouse and the jet flies there · ${k('boost')} afterburner · ${k('brake')} slow down · hold ${k('freelook')} to look around · ${k('zoom')} zoom · ${k('target')} lock target<br>`
       : save.mouseLook ? `Mouse looks around (the jet flies on the keys) · hold ${k('freelook')} to fly with the mouse instead · ${k('recenter')} puts the camera back behind the jet<br>`
