@@ -2,9 +2,9 @@
 // animated scenery. Each stage (see stages.js) supplies its palette, terrain and a builder.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAGE_DEFS, STAGES } from './stages.js?v=43';
-import { toonOn } from './materials.js?v=43';
-import { Q } from './quality.js?v=43';
+import { STAGE_DEFS, STAGES } from './stages.js?v=44';
+import { toonOn } from './materials.js?v=44';
+import { Q } from './quality.js?v=44';
 
 export { STAGES };
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
@@ -89,7 +89,7 @@ function makeMats(night) {
   };
 }
 
-import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=43';
+import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=44';
 export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 
 export class World {
@@ -188,6 +188,7 @@ export class World {
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.mapPix = this.mapPixels(p, n, col);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });
     this.terrainMat = mat;
     this.terrainChunks(g, mat);
@@ -246,6 +247,25 @@ export class World {
     }
     g.dispose();
     this.terrainMesh = this.chunks[0].levels[0]; // (kept for callers that only want the material)
+  }
+  // Top-down map image (GN x GN RGBA, row j = world z, column i = world x): the terrain's own ground
+  // colours, hill-shaded from the north-west, water tinted by depth, plus faint contour lines.
+  mapPixels(p, n, col) {
+    const px = new Uint8ClampedArray(GN * GN * 4), W = this.pal.water || {}, H = this.hgrid;
+    const deep = new THREE.Color(W.deep ?? 0x0d4f7a), shal = new THREE.Color(W.shallow ?? 0x2bb3b0), c = new THREE.Color();
+    const L = new THREE.Vector3(.55, .75, .4).normalize(), srgb = v => 255 * Math.pow(Math.min(1, Math.max(0, v)), 1 / 2.2);
+    for (let k = 0; k < p.count; k++) {
+      const i = Math.round((p.getX(k) + EXT) / GS), j = Math.round((p.getZ(k) + EXT) / GS), h = H[j * GN + i];
+      let sh = .55 + .75 * Math.max(0, n.getX(k) * L.x + n.getY(k) * L.y + n.getZ(k) * L.z);
+      if (h < 0) { c.copy(shal).lerp(deep, Math.min(1, -h / 50)); sh = 1; }
+      else c.setRGB(col[k * 3], col[k * 3 + 1], col[k * 3 + 2]);
+      // contour every 100 m
+      const hn = [H[j * GN + Math.min(GN - 1, i + 1)], H[Math.min(GN - 1, j + 1) * GN + i]];
+      if (h > 0 && hn.some(v => Math.floor(v / 100) !== Math.floor(h / 100))) sh *= .82;
+      const o = (j * GN + i) * 4;
+      px[o] = srgb(c.r * sh); px[o + 1] = srgb(c.g * sh); px[o + 2] = srgb(c.b * sh); px[o + 3] = 255;
+    }
+    return { px, n: GN, gs: GS, ext: EXT };
   }
   height(x, z) {
     const fx = (x + EXT) / GS, fz = (z + EXT) / GS;

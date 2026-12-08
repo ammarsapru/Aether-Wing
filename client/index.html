@@ -190,6 +190,7 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 .ttop{position:absolute;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translateX(-50%);display:flex;gap:8px;pointer-events:none}
 .tb.sm{position:static;width:46px;height:40px;border-radius:10px;font-size:12px}
 #help .touchhelp{display:none}
+#mapBtn{position:absolute;left:calc(50% + 86px);bottom:12px;min-height:36px;padding:8px 14px;background:rgba(10,18,30,.78);border:1px solid var(--line);color:#e8f2ff;font:600 13px "Chakra Petch",system-ui;cursor:pointer}
 #menuBtn{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;padding:8px 14px;background:rgba(10,18,30,.78);border:1px solid var(--line);color:#e8f2ff;font:600 13px "Chakra Petch",system-ui;cursor:pointer;z-index:5}
 #menuBtn:hover{border-color:#5cd0ff}
 #help.touchmode .keyhelp{display:none}#help.touchmode .touchhelp{display:block}
@@ -344,7 +345,7 @@ html.land .sthead h2{font-size:24px}
 </div>
 
 <div id="battleUI" class="screen">
-  <button id="menuBtn" class="pe">☰ Menu · Esc</button>
+  <button id="menuBtn" class="pe">☰ Menu · Esc</button><button id="mapBtn" class="pe">Map · M</button>
   <div id="help" class="panel pe">
     <div class="cap keyhelp" id="pauseCap">Paused · press Resume or click the sky to fly · Esc opens this menu</div><div class="cap touchhelp">Touch controls</div>
     <div class="keyhelp" id="keyList"></div>
@@ -427,6 +428,6 @@ html.land .sthead h2{font-size:24px}
 #controls{z-index:70}
 </style>
 
-<script type="module" src="./js/main.js?v=43"></script>
+<script type="module" src="./js/main.js?v=44"></script>
 </body>
 </html>

@@ -2,23 +2,23 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=43';
-import { setStyle, inkU } from './materials.js?v=43';
-import { Hangar } from './hangar.js?v=43';
-import { Battle, makeRoster } from './battle.js?v=43';
-import { Net, DEFAULT_SERVER } from './net.js?v=43';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=43';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=43';
-import { MODES, modeInfo } from './modes.js?v=43';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=43';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=43';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=43';
-import { STAGES } from './stages.js?v=43';
-import { view, updateView } from './view.js?v=43';
-import { TouchControls, isTouch } from './touch.js?v=43';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=43';
-import { Q, setQuality, probeQuality } from './quality.js?v=43';
-import { initMusic } from './music.js?v=43';
+import { GradePass, gradeU } from './grade.js?v=44';
+import { setStyle, inkU } from './materials.js?v=44';
+import { Hangar } from './hangar.js?v=44';
+import { Battle, makeRoster } from './battle.js?v=44';
+import { Net, DEFAULT_SERVER } from './net.js?v=44';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=44';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=44';
+import { MODES, modeInfo } from './modes.js?v=44';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=44';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=44';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=44';
+import { STAGES } from './stages.js?v=44';
+import { view, updateView } from './view.js?v=44';
+import { TouchControls, isTouch } from './touch.js?v=44';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=44';
+import { Q, setQuality, probeQuality } from './quality.js?v=44';
+import { initMusic } from './music.js?v=44';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -488,12 +488,12 @@ function startBattle() {
   $('hudc').style.display = 'block';
   touch?.dispose(); touch = null;
   $('help').classList.toggle('touchmode', isTouch());
-  $('menuBtn').style.display = isTouch() ? 'none' : 'block';
+  $('menuBtn').style.display = $('mapBtn').style.display = isTouch() ? 'none' : 'block';
   renderKeyList(); $('gl').style.cursor = isTouch() ? '' : 'crosshair';
   if (isTouch()) {
     touch = new TouchControls($('battleUI'), {
       missile: () => battle?.fireOrdnance(battle.player), cm: () => battle?.dropFlares(battle.player), target: () => battle?.cycleTarget(), wswitch: () => battle?.cycleWeapon(),
-      camera: () => { if (battle) battle.camMode = (battle.camMode + 1) % 2; }, full: fullscreen,
+      camera: () => { if (battle) battle.camMode = (battle.camMode + 1) % 2; }, full: fullscreen, map: () => battle?.toggleMap(),
       menu: () => setMenu($('help').style.display === 'none'),
     });
     $('help').style.display = 'block';
@@ -506,7 +506,7 @@ function startBattle() {
 // Pause-menu cheat sheet, built from the player's current bindings.
 function renderKeyList() {
   const k = id => save.binds[id].filter(Boolean).map(c => `<kbd>${esc(codeLabel(c))}</kbd>`).join('/') || '<kbd>—</kbd>';
-  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · <kbd>1</kbd>–<kbd>7</kbd> pick weapon · ${k('radar')} radar on/off · ${k('boost')} boost · ${k('brake')} air brake<br>`
+  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · <kbd>1</kbd>–<kbd>7</kbd> pick weapon · ${k('radar')} radar on/off · ${k('map')} full map · ${k('boost')} boost · ${k('brake')} air brake<br>`
     + `${k('push')} ${k('pull')} pitch · ${k('rollL')} ${k('rollR')} roll · ${k('yawL')} ${k('yawR')} rudder · ${k('flares')} flares · ${k('target')} next target · ${k('camera')} view · <kbd>Esc</kbd> ${k('pause')} pause<br>`
     + (save.ctlMode === 'aim' && !isTouch() ? `Mouse aim: point the mouse and the jet flies there · ${k('boost')} afterburner · ${k('brake')} slow down · hold ${k('freelook')} to look around · ${k('zoom')} zoom · ${k('target')} lock target<br>`
       : save.mouseLook ? `Mouse looks around (the jet flies on the keys) · hold ${k('freelook')} to fly with the mouse instead · ${k('recenter')} puts the camera back behind the jet<br>`
@@ -572,6 +572,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' || (!e.repeat && save.binds.pause.includes(e.code))) { e.preventDefault(); setMenu(!battle.paused); }
 });
 $('menuBtn').addEventListener('click', () => setMenu(true));
+$('mapBtn').addEventListener('click', e => { e.stopPropagation(); battle?.toggleMap(); e.currentTarget.blur(); });
 // Clicking the sky while paused resumes, even where the page can't capture the mouse.
 $('gl').addEventListener('mousedown', e => { if (mode === 'battle' && battle?.paused && !touch && e.button === 0) { setMenu(false); initAudio(); } });
 $('resumeBtn').addEventListener('click', () => {

@@ -1,20 +1,20 @@
-import { view, pt, local } from './view.js?v=43';
+import { view, pt, local } from './view.js?v=44';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=43';
-import { World, SECTORS, SUN_DIR } from './world.js?v=43';
-import { FX } from './fx.js?v=43';
-import { PlaneLOD } from './lod.js?v=43';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=43';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=43';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=43';
-import { makeMode, botRole, seatUsed } from './modes.js?v=43';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=43';
-import { ARSENAL } from './arsenal.js?v=43';
-import { GroundForce, GroundView, PADS } from './ground.js?v=43';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=43';
-import { NetSync } from './netsync.js?v=43';
-import { cmProgram, cmLength } from './cm.js?v=43';
+import { battleModel } from './models.js?v=44';
+import { World, SECTORS, SUN_DIR } from './world.js?v=44';
+import { FX } from './fx.js?v=44';
+import { PlaneLOD } from './lod.js?v=44';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=44';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=44';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=44';
+import { makeMode, botRole, seatUsed } from './modes.js?v=44';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=44';
+import { ARSENAL } from './arsenal.js?v=44';
+import { GroundForce, GroundView, PADS } from './ground.js?v=44';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=44';
+import { NetSync } from './netsync.js?v=44';
+import { cmProgram, cmLength } from './cm.js?v=44';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -241,7 +241,7 @@ export class Battle {
     const TAPS = {
       missile: () => this.fireOrdnance(this.player), flares: () => this.dropFlares(this.player),
       target: () => this.cycleTarget(), camera: () => { this.camMode = (this.camMode + 1) % 2; },
-      recenter: () => { this._recenter = .45; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(),
+      recenter: () => { this._recenter = .45; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(), map: () => this.toggleMap(),
       ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, () => this.selectWeapon(this.player, n - 1)])),
     };
     const bound = new Set(Object.values(this.binds).flat().filter(Boolean));
@@ -1621,6 +1621,7 @@ export class Battle {
     else { this.drawRadar(c, W - 130, H - 130, 105); this.drawFeed(c, W); this.hudPanel(c, 'squad', this.squadKey(), 24, 20, 220, 118, g => this.drawSquad(g)); }
     this.hudPanel(c, 'top', this.mode.id + this.mode.topKey(), W / 2 - 170, 70, 340, 50, g => this.mode.drawTop(g, W));
     this.mode.playerHUD?.(c, W, H);
+    if (this.mapOpen) this.drawFullMap(c, W, H);
     // popups
     let py = H * .62;
     for (const pp of this.popups) {
@@ -1780,6 +1781,68 @@ export class Battle {
     c.save(); c.font = `800 ${size}px "Chakra Petch",system-ui`; c.textAlign = 'center'; c.fillStyle = col; c.shadowColor = col; c.shadowBlur = 12; c.fillText(text, x, y); c.restore();
   }
 
+  // ---------- map ----------
+  // The terrain picture (world.mapPix) as a canvas, built once per battle; null where there is no DOM.
+  mapImage() {
+    if (this._mapImg !== undefined) return this._mapImg;
+    const M = this.world.mapPix; this._mapImg = null;
+    if (!M || typeof document === 'undefined') return null;
+    const cv = document.createElement('canvas'); cv.width = cv.height = M.n;
+    cv.getContext('2d').putImageData(new ImageData(M.px, M.n, M.n), 0, 0);
+    cv.meta = M; return this._mapImg = cv;
+  }
+  toggleMap(on = !this.mapOpen) { this.mapOpen = on; sfx('click'); }
+  // Full map: whole stage north-up, the combat area, both airbases, the mode's objectives, every ally and
+  // the enemies your radar sees, missiles in flight, and you.
+  drawFullMap(c, W, H) {
+    const P = this.player, img = this.mapImage(), size = Math.min(W - 40, H - 120), cx = W / 2, cy = H / 2 + 10;
+    const ext = img?.meta.ext ?? 16000, s = size / (2 * ext);
+    const map = (wx, wz) => [cx - wx * s, cy - wz * s];
+    c.save();
+    c.fillStyle = 'rgba(2,6,12,.72)'; c.fillRect(0, 0, W, H);
+    c.beginPath(); c.rect(cx - size / 2, cy - size / 2, size, size); c.save(); c.clip();
+    if (img) { c.imageSmoothingEnabled = true; c.save(); c.translate(cx, cy); c.scale(-s * img.meta.gs, -s * img.meta.gs); c.translate(-img.meta.n / 2 + .5, -img.meta.n / 2 + .5); c.drawImage(img, 0, 0); c.restore(); }
+    // 4 km grid
+    c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 1; c.beginPath();
+    for (let g = -ext; g <= ext; g += 4000) { const [gx] = map(g, 0), [, gy] = map(0, g); c.moveTo(gx, cy - size / 2); c.lineTo(gx, cy + size / 2); c.moveTo(cx - size / 2, gy); c.lineTo(cx + size / 2, gy); }
+    c.stroke();
+    // combat area
+    { const [ax, ay] = map(14000, 14000); c.strokeStyle = 'rgba(255,211,77,.8)'; c.setLineDash([8, 6]); c.lineWidth = 1.5; c.strokeRect(ax, ay, 28000 * s, 28000 * s); c.setLineDash([]); }
+    this.mode.drawRadar(c, map, 6000, 6000 * s);
+    c.font = '700 12px "Chakra Petch",system-ui'; c.textAlign = 'center';
+    for (const t of [0, 1]) { // airbases
+      const B = this.ground.bases[t]; if (!B) continue; const [bx, by] = map(B.x, B.z), mine = t === P.team;
+      c.fillStyle = mine ? 'rgba(125,255,176,.9)' : 'rgba(255,77,94,.9)';
+      c.save(); c.translate(bx, by); c.fillRect(-B.w * s / 2 - 1, -B.len * s / 2, B.w * s + 2, B.len * s); c.restore();
+      c.fillText(mine ? 'HOME BASE · rearm' : 'ENEMY BASE', bx, by - B.len * s / 2 - 6);
+    }
+    for (const m of this.missiles) { const [mx, my] = map(m.pos.x, m.pos.z); c.fillStyle = '#fff'; c.fillRect(mx - 1.5, my - 1.5, 3, 3); }
+    const arrow = (e, col, sz) => {
+      const f = tv1.copy(FWD).applyQuaternion(e.q), [ex, ey] = map(e.pos.x, e.pos.z), a = Math.atan2(-f.x, f.z);
+      c.save(); c.translate(ex, ey); c.rotate(a); c.fillStyle = col; c.beginPath(); c.moveTo(0, -sz); c.lineTo(-sz * .7, sz * .8); c.lineTo(0, sz * .35); c.lineTo(sz * .7, sz * .8); c.closePath(); c.fill(); c.restore();
+    };
+    for (const e of this.planes) {
+      if (!e.alive || e === P) continue;
+      const ally = e.team === P.team;
+      if (!ally && e.pos.distanceTo(P.pos) > P.stats.radar * 1.6) continue;
+      arrow(e, ally ? (e.sq === P.sq ? '#bfe3ff' : '#5fb4ff') : '#ff4d5e', e === P.target ? 8 : 6);
+      if (ally || e === P.target) { const [ex, ey] = map(e.pos.x, e.pos.z); c.fillStyle = 'rgba(255,255,255,.75)'; c.font = '600 10px "Chakra Petch",system-ui'; c.fillText(e.name, ex, ey + 16); }
+    }
+    if (P.alive) { // you, with your radar range
+      const [px, py] = map(P.pos.x, P.pos.z);
+      c.strokeStyle = 'rgba(125,255,176,.35)'; c.beginPath(); c.arc(px, py, P.stats.radar * 1.6 * s, 0, 7); c.stroke();
+      c.strokeStyle = '#000'; c.lineWidth = 3; arrow(P, '#7dffb0', 11);
+    }
+    c.restore(); // clip
+    c.strokeStyle = 'rgba(125,255,176,.6)'; c.lineWidth = 1.5; c.strokeRect(cx - size / 2, cy - size / 2, size, size);
+    c.fillStyle = '#e8f3ff'; c.font = '700 16px "Chakra Petch",system-ui'; c.textAlign = 'left';
+    c.fillText(this.world.stage?.name ?? 'Map', cx - size / 2, cy - size / 2 - 12);
+    c.textAlign = 'right'; c.font = '600 12px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(232,243,255,.75)';
+    c.fillText(`${this.touchUI ? 'Tap MAP' : 'Press ' + codeLabel(this.binds.map?.[0] || this.binds.map?.[1] || 'KeyM')} to close · grid 4 km · yellow line: combat area`, cx + size / 2, cy - size / 2 - 12);
+    c.textAlign = 'center'; c.font = '800 14px "Chakra Petch",system-ui'; c.fillStyle = '#e8f3ff'; c.fillText('N', cx, cy - size / 2 + 18);
+    c.restore();
+  }
+
   drawRadar(c, x, y, r) {
     const P = this.player;
     const fwd = tv1.copy(FWD).applyQuaternion(P.q);
@@ -1796,6 +1859,17 @@ export class Battle {
       const rx = dx * cs - dz * sn, rz = dx * sn + dz * cs;
       return [x - rx / range * r, y - rz / range * r];
     };
+    { // terrain under the scope, turned with the heading like everything else
+      const img = this.mapImage(); if (img) {
+        const k = r / range, cs = Math.cos(-hdg), sn = Math.sin(-hdg), M = img.meta;
+        c.save(); c.globalAlpha = .75; c.imageSmoothingEnabled = true;
+        c.translate(x, y); c.transform(-k * cs, -k * sn, k * sn, -k * cs, 0, 0);
+        c.translate(-P.pos.x - M.ext - M.gs / 2, -P.pos.z - M.ext - M.gs / 2); c.scale(M.gs, M.gs);
+        c.drawImage(img, 0, 0); c.restore();
+        c.fillStyle = 'rgba(4,16,12,.18)'; c.fillRect(x - r, y - r, 2 * r, 2 * r);
+        c.strokeStyle = 'rgba(125,255,176,.35)'; c.beginPath(); c.arc(x, y, r / 2, 0, 7); c.stroke();
+      }
+    }
     this.mode.drawRadar(c, map, range, r);
     { // own airbase (rearm): pinned to the rim when out of radar range
       const B = this.ground.bases[P.team]; let [bx, by] = map(B.x, B.z); const dx = bx - x, dy = by - y, d = Math.hypot(dx, dy);

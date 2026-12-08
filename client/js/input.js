@@ -26,6 +26,7 @@ export const ACTIONS = [
   ['lookR', 'Look right', ['KeyE', ''], 'hold'],
   ['lookU', 'Look up', ['KeyZ', ''], 'hold'],
   ['lookD', 'Look down', ['KeyX', ''], 'hold'],
+  ['map', 'Full map (open / close)', ['KeyM', ''], 'tap'],
   ['pause', 'Pause menu (Esc always works)', ['KeyP', ''], 'tap'],
 ];
 
@@ -35,7 +36,7 @@ export const WT_BINDS = {
   pull: ['KeyS', 'ArrowDown'], push: ['KeyW', 'ArrowUp'], rollL: ['KeyA', 'ArrowLeft'], rollR: ['KeyD', 'ArrowRight'], yawL: ['KeyQ', ''], yawR: ['KeyE', ''],
   fire: ['Mouse0', ''], missile: ['Space', 'Mouse4'], boost: ['ShiftLeft', ''], brake: ['ControlLeft', 'KeyB'], flares: ['KeyF', 'Mouse3'],
   target: ['KeyX', 'Mouse1'], wswitch: ['KeyT', ''], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['KeyH', ''],
-  lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], pause: ['KeyP', ''], radar: ['KeyN', ''],
+  lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], pause: ['KeyP', ''], radar: ['KeyN', ''], map: ['KeyM', ''],
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, ['Digit' + n, 'Numpad' + n]])),
 };
 export function defaultBinds(style = 'classic') {

@@ -1,4 +1,4 @@
-import { view, pt, local } from './view.js?v=43';
+import { view, pt, local } from './view.js?v=44';
 // On-screen flight controls for touch screens: floating stick on the left,
 // action buttons on the right. Exposes a plain state object the battle reads.
 // Touch mode follows the input the player actually used last (a tap vs a mouse click), so a PC with a
@@ -29,6 +29,7 @@ export class TouchControls {
         <button class="tb sm" data-tap="target">TGT</button>
         <button class="tb sm" data-tap="wswitch">WPN</button>
         <button class="tb sm" data-tap="camera">CAM</button>
+        <button class="tb sm" data-tap="map">MAP</button>
         <button class="tb sm" data-tap="full">⤢</button>
         <button class="tb sm" data-tap="menu">☰</button>
       </div>`;
