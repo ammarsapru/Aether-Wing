@@ -2,12 +2,12 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=47';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=47';
-import { Stamper } from './decals.js?v=47';
-import { byId, defaultParts } from './data.js?v=47';
-import { storeParts, storeDims } from './storegeo.js?v=47';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance } from './anim.js?v=47';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=48';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=48';
+import { Stamper } from './decals.js?v=48';
+import { byId, defaultParts } from './data.js?v=48';
+import { storeParts, storeDims } from './storegeo.js?v=48';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=48';
 
 const D = Math.PI / 180;
 
@@ -186,7 +186,7 @@ function buildProp(ac, parts, mats) {
 
   // CORE: fuselage, canopy, cockpit details
   {
-    const B = new PartBuilder(mats);
+    const B = new PartBuilder(mats); let gearRig = null;
     const fusG = pfLoft(C.fus, { sub: 1 });
     B.add('skin', fusG);
     // canopy glass: superellipse dome on the cockpit sill
@@ -233,8 +233,19 @@ function buildProp(ac, parts, mats) {
       const fil = wing([{ s: top - .04, le: f0[1] + 1.4, chord: 1.6, t: .07, y: 0 }, { s: f0[0] + .35, le: f0[1] + .02, chord: .3, t: .06, y: 0 }], 6);
       fil.rotateZ(Math.PI / 2); B.add('skin', fil);
     }
-    // tail wheel stub
-    { const tz = C.fin[0][1] - C.fin[0][2] * .35, f = pfAt(C, tz); B.add('metal', at(new THREE.SphereGeometry(.1, 8, 6), 0, f.yb - .02, tz)); }
+    // retractable tail-dragger gear: mains under the wing just ahead of the leading edge (wide track, folding
+    // inward), a small tail wheel folding aft. The prop must clear the runway in the three-point attitude.
+    {
+      const tz = C.fin[0][1] - C.fin[0][2] * .35, ft = pfAt(C, tz), sm = Math.min(1.8, span * .3), wm = wAt(sm), mz = wm.le + .15;
+      const gm = -(C.bladeR + .3), gt = ft.yb - .32, th = Math.atan2(gt - gm, mz - tz);
+      const R = new RigBuilder(mats);
+      const legs = [{ x: 0, y: ft.yb + .05, z: tz, r: .14, w: .1, fold: V3(1, 0, 0), gy: gt, brace: -.3 }];
+      for (const sx of [1, -1]) legs.push({ x: sx * sm, y: wm.y, z: mz, r: .36, w: .2, fold: V3(0, 0, -sx), side: sx, brace: .45, gy: gm });
+      rigGear(R, { gy: gm, legs });
+      info.anim = { gear: true, propOnly: true };
+      info.gearH = -(gm * Math.cos(th) + mz * Math.sin(th)); info.gearPitch = th;
+      gearRig = R;
+    }
     { // fuselage markings: code letters and squadron emblem
       const S = new Stamper(B), P = palette(ac.id, mats), up = V3(0, 1, 0);
       const zA = cz.z1 - .85, zB = cz.z1 - 1.95, yA = pfAt(C, zA), yB = pfAt(C, zB);
@@ -245,6 +256,7 @@ function buildProp(ac, parts, mats) {
       }
     }
     groups.core = B.build('core');
+    { const rg = gearRig?.build(); if (rg) groups.core.add(rg); }
     info.cockpit = new THREE.Vector3(0, cTop - .15, pz);
   }
 
@@ -1222,6 +1234,29 @@ function storeGeo(R, w, id, x, y, z, hide) {
   for (const [mat, g] of storeParts(id, w)) R.add(mat, at(g, x, y, z), hide);
 }
 
+// Landing gear layout from the airframe: nose leg under the cockpit, main legs behind the wing root, and
+// the ground about 0.7 m under the lowest part of the body (0.25 m under a ventral fin). C.gear overrides
+// any of { nz, mz, mx, gy }. Also gives battle.js the wheel height (info.gearH) the jet sits at.
+const TWIN_NOSE = new Set(['mig29', 'f14', 'f18', 'su57', 'j20', 'rafale', 'f15']);
+function jetGear(C, id) {
+  const W = C.wing, cz = C.canopy, o = C.gear ?? {}, bot = z => fusAt(C, z, 'bot');
+  const fw = z => { for (let i = 0; i < C.fus.length - 1; i++) { const a = C.fus[i], b = C.fus[i + 1]; if (z <= a.z && z >= b.z) return a.w + (b.w - a.w) * (a.z - z) / (a.z - b.z || 1); } return .5; };
+  let low = Infinity;
+  for (const st of [C.fus, ...(C.inlets ?? []).map(i => i.st), ...(C.extra ?? []).map(e => e.st)]) for (const q of st) low = Math.min(low, (q.y ?? 0) - q.hb);
+  for (const e of C.engines) low = Math.min(low, e.y - e.r);
+  const vent = C.ventral ? C.ventral.y - C.ventral.s1 * Math.cos(C.ventral.splay || 0) : Infinity;
+  const gy = o.gy ?? Math.min(low - .7, vent - .25);
+  const nz = o.nz ?? cz.z0 * .55 + cz.z1 * .45, mz = o.mz ?? W.le0 - W.c0 * .6;
+  const engX = Math.max(0, ...C.engines.map(e => e.x ? Math.abs(e.x) + e.r * .6 : 0));
+  const mx = o.mx ?? THREE.MathUtils.clamp(Math.max(fw(mz) * .8, engX + .3, 1.0), 1, 3);
+  const ny = bot(nz) + .1, my = Math.min(W.y, bot(mz) + .3), big = C.length > 18;
+  const legs = [{ x: 0, y: ny, z: nz, r: big ? .36 : .3, w: .18, fold: V3(-1, 0, 0), twin: TWIN_NOSE.has(id) }];
+  for (const sx of [1, -1]) legs.push({ x: sx * mx, y: my, z: mz, r: big ? .5 : .42, w: big ? .3 : .24, fold: V3(0, 0, -sx), side: sx });
+  const dh = Math.min(.5, (ny - gy) * .35);
+  const doors = [1, -1].map(sx => ({ x: sx * .26, y: ny + .05, z: nz - .2, h: dh, l: 1.3 }));
+  return { gy, legs, doors };
+}
+
 function buildJet(ac, parts, mats) {
   const C = JET_CFG[ac.id];
   const T = parts;
@@ -1305,6 +1340,7 @@ function buildJet(ac, parts, mats) {
     info.anim.brake = rigBrakes(R, ac.id, C, z => fusAt(C, z, 'top'), z => fusAt(C, z, 'bot'));
     const bd = rigBayDoors(R, C, z => fusAt(C, z, 'bot'));
     info.anim.bay = bd.main; info.anim.side = bd.side;
+    const gs = jetGear(C, ac.id); rigGear(R, gs); info.anim.gear = true; info.gearH = -gs.gy;
     groups.core = B.build('core');
     { const rg = R.build(); if (rg) groups.core.add(rg); }
     info.cockpit = new THREE.Vector3(0, cz.y + .35, pz);

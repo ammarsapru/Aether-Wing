@@ -9,13 +9,14 @@
 // p.ev event queue the game logic fills), so a remote (networked) plane animates the same way.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { taper, both, box, cyl, missileGeo } from './geo.js?v=47';
-import { inkMaterial } from './materials.js?v=47';
-import { BAY_T } from './data.js?v=47';
+import { taper, both, box, cyl, missileGeo } from './geo.js?v=48';
+import { inkMaterial } from './materials.js?v=48';
+import { BAY_T } from './data.js?v=48';
 
-export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29 };
+export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29, GEAR: 30, GEARC: 31 };
 // MSL..MSL+7: per-slot missile collapse (hidden = 1); EJ..EJ+7: per-slot bay ejector / trapeze travel;
-// SDOOR, SDOOR+1: F-22 side-bay doors (+x / -x side); SWEEP: F-14 variable-sweep wings (both sides)
+// SDOOR, SDOOR+1: F-22 side-bay doors (+x / -x side); SWEEP: F-14 variable-sweep wings (both sides);
+// GEAR: landing-gear fold angle (0 = down and locked), GEARC: legs pulled into their wells (0..1)
 const NV = 8; // vec4 slots = 32 parts
 const D = Math.PI / 180;
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -35,7 +36,8 @@ vec3 rigN(vec3 n){
   return n;
 }
 `;
-const newRigU = () => ({ value: Array.from({ length: NV }, () => new THREE.Vector4()) });
+// (Vector4 starts w = 1; the last slot holds the gear, which must start at 0 = down and locked)
+const newRigU = () => ({ value: Array.from({ length: NV }, (_, i) => new THREE.Vector4(0, 0, 0, i === NV - 1 ? 0 : 1)) });
 
 // The rig is drawn with the aircraft's own skin material (toon patch, panel lines) plus vertex colours
 // that tint each piece to its intended material (metal petals, chrome seeker heads, ...).
@@ -264,6 +266,41 @@ export function rigBayMissile(R, i, q, sx, len, r, bot) {
   }
   return { pos: out, t: kind, a };
 }
+// Landing gear. spec = { gy: ground y under the wheels, legs: [{ x, y (top of the leg), z, r (wheel), w (tyre
+// width), fold: unit axis the leg swings about as it retracts, twin (two wheels), side (main leg: wheel
+// outboard, door inboard), brace (drag-brace rake, m), gy (own ground y) }], doors: [{ x, y, z, h, l }] }. Built down and locked; GEAR
+// swings every leg up about its top, then GEARC pulls it into the well (collapse toward the hinge), so a leg
+// never shows through the skin whatever the airframe.
+export const GEAR_FOLD = 92 * D;
+export function rigGear(R, spec) {
+  for (const L of spec.legs) {
+    const top = V3(L.x, L.y, L.z), axleY = (L.gy ?? spec.gy) + L.r, len = L.y - axleY;
+    if (len < .15) continue;
+    const A = [RIG.GEAR, top, L.fold], B = [RIG.GEARC, top, null], add = (m, g) => R.add(m, g, A, B);
+    const sr = L.r > .3 ? .075 : .06;
+    add('metal', cyl(sr, sr, len * .6, 8).rotateX(Math.PI / 2).translate(L.x, L.y - len * .3, L.z));       // strut
+    add('chrome', cyl(sr * .7, sr * .7, len * .48, 8).rotateX(Math.PI / 2).translate(L.x, axleY + len * .24, L.z)); // oleo
+    add('dark', box(.05, len * .22, .14).translate(L.x, axleY + len * .25, L.z + (L.z > 0 ? -.1 : .1)));       // torque link
+    // drag brace: from the middle of the strut to the well, raked fore or aft
+    const bz = L.brace ?? (L.z > 0 ? .55 : -.5), bl = Math.hypot(len * .45, bz);
+    add('metal', cyl(.035, .035, bl, 6).rotateX(Math.atan2(-len * .45, bz)).translate(L.x, L.y - len * .225, L.z + bz / 2));
+    const wheels = L.twin ? [-1, 1] : L.side ? [L.side] : [0];
+    for (const k of wheels) {
+      const wx = L.x + k * (L.w / 2 + sr + .01);
+      add('dark', cyl(L.r, L.r, L.w, 18).rotateY(Math.PI / 2).translate(wx, axleY, L.z));
+      add('metal', cyl(L.r * .55, L.r * .55, L.w + .02, 12).rotateY(Math.PI / 2).translate(wx, axleY, L.z));
+    }
+    if (L.side) add('metal', cyl(.04, .04, L.w / 2 + sr + .02, 6).rotateY(Math.PI / 2).translate(L.x + L.side * (L.w / 4 + sr / 2), axleY, L.z)); // axle
+    if (L.side) { // leg door: a skin panel on the inboard face of the main leg
+      const dh = len * .75;
+      add('skin', box(.025, dh, Math.min(.9, L.r * 2.4)).translate(L.x - L.side * (sr + .03), L.y - dh / 2, L.z));
+    }
+  }
+  for (const D0 of spec.doors ?? []) { // well doors standing open beside the bay; they close with the legs
+    const h = V3(D0.x, D0.y, D0.z), p = box(.025, D0.h, D0.l).translate(D0.x, D0.y - D0.h / 2, D0.z);
+    R.add('skin', p, [RIG.GEARC, h, null]);
+  }
+}
 export function rigConsts(id) { return { vec: (VEC[id] ?? 0) * D, toe: TOE.has(id) }; }
 
 // ---------- runtime ----------
@@ -288,6 +325,11 @@ export function animateRig(p, dt, full) {
   if (!r || !A) return;
   const u = r.u, s = r.st, c = p.ctl;
   const set = (k, v) => u[k >> 2].setComponent(k & 3, v);
+  if (A.gear) { // p.gearT: 1 = down and locked, 0 = up (plain logic state, also sent over the net)
+    const up = 1 - clamp(p.gearT ?? 0, 0, 1);
+    set(RIG.GEAR, smooth(up / .7) * GEAR_FOLD); set(RIG.GEARC, smooth((up - .55) / .45));
+  }
+  if (A.propOnly) return;
   const nP = Math.min(8, p.info.pylons.length), slots = A.slots;
   // rails: jets fire SRMs from slots 0-1 and MRMs from 2+ (battle.js fireOrdnance), props in order
   const jet = p.mr != null && p.ac?.era === 'jet', sr = p.ord - (p.mr || 0);

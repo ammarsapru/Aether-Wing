@@ -12,7 +12,8 @@ const t1 = V(), t2 = V(), t3 = V();
 
 // Airbases: team 0 spawns at -z and flies +z, team 1 the mirror. Runway along z, threshold toward the map.
 export const BASES = [{ team: 0, x: 0, z: -11200, len: 1900, w: 70 }, { team: 1, x: 0, z: 11200, len: 1900, w: 70 }];
-export const PADS = BASES.map(b => ({ x: b.x, z: b.z, hx: b.w / 2 + 140, hz: b.len / 2 + 120, blend: 450 }));
+// app: the side the approach comes in from (the map side); world.js keeps hills and scenery out of it
+export const PADS = BASES.map(b => ({ x: b.x, z: b.z, hx: b.w / 2 + 140, hz: b.len / 2 + 120, blend: 450, app: -Math.sign(b.z) }));
 
 // hp, radius (m, for hits), points (Ground strike score), name
 export const UNIT = {

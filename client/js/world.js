@@ -2,9 +2,9 @@
 // animated scenery. Each stage (see stages.js) supplies its palette, terrain and a builder.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAGE_DEFS, STAGES } from './stages.js?v=47';
-import { toonOn } from './materials.js?v=47';
-import { Q } from './quality.js?v=47';
+import { STAGE_DEFS, STAGES } from './stages.js?v=48';
+import { toonOn } from './materials.js?v=48';
+import { Q } from './quality.js?v=48';
 
 export { STAGES };
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
@@ -89,7 +89,7 @@ function makeMats(night) {
   };
 }
 
-import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=47';
+import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=48';
 export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 
 export class World {
@@ -170,6 +170,14 @@ export class World {
         P.h ??= Math.max(25, D.height(P.x, P.z));
         const dx = Math.max(0, Math.abs(x - P.x) - P.hx), dz = Math.max(0, Math.abs(z - P.z) - P.hz);
         h = lerp(P.h, h, smooth(0, P.blend, Math.hypot(dx, dz)));
+        if (P.app) { // approach corridor: no hill reaches above ~2.3 deg from the runway end for 7 km out
+          const d = (z - P.z) * P.app - P.hz;
+          if (d > -P.blend && d < 9000) {
+            const lw = 1 - smooth(320, 900, Math.abs(x - P.x)); // ease the ground to the runway height over 2.5 km
+            h = lerp(h, lerp(P.h, h, smooth(0, 2500, d)), lw);
+            h = Math.min(h, P.h + Math.max(0, d) * .04 + Math.max(0, Math.abs(x - P.x) - 320) * .35 + Math.max(0, d - 7000) * .3);
+          }
+        }
       }
       H[j * GN + i] = h;
     }
@@ -281,7 +289,8 @@ export class World {
 
   // ---------- instanced scenery ----------
   // shape at centre (x,y,z) with size (sx,sy,sz), turned rotY around the vertical axis.
-  onPad(x, z, m = 0) { return this.pads.some(P => Math.abs(x - P.x) < P.hx + m && Math.abs(z - P.z) < P.hz + m); }
+  onPad(x, z, m = 0) { return this.pads.some(P => Math.abs(x - P.x) < P.hx + m && Math.abs(z - P.z) < P.hz + m) || this.inApproach(x, z, m); }
+  inApproach(x, z, m = 0) { return this.pads.some(P => { if (!P.app) return false; const d = (z - P.z) * P.app - P.hz; return d > -m && d < 7000 && Math.abs(x - P.x) < 320 + m; }); }
   add(shape, mat, x, y, z, sx, sy, sz, rotY = 0, color = 0xffffff, collide = true) {
     if (this.pads.length && this.onPad(x, z, Math.max(sx, sz) / 2 + 30)) return; // keep scenery off the airbases
     const key = shape + '|' + mat;

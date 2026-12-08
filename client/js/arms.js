@@ -2,11 +2,11 @@
 // air-to-ground missiles, SAM launches, ground lock, CCIP and the airbase rearm. Game logic only (plain data
 // on planes, units and projectiles); installed onto Battle.prototype by battle.js.
 import * as THREE from 'three';
-import { WEAPONS, AG, ammoFor } from './weapons.js?v=47';
-import { ARSENAL } from './arsenal.js?v=47';
-import { UNIT } from './ground.js?v=47';
-import { BAY_T } from './data.js?v=47';
-import { sfx } from './audio.js?v=47';
+import { WEAPONS, AG, ammoFor } from './weapons.js?v=48';
+import { ARSENAL } from './arsenal.js?v=48';
+import { UNIT } from './ground.js?v=48';
+import { BAY_T } from './data.js?v=48';
+import { sfx } from './audio.js?v=48';
 
 const V = () => new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
@@ -337,6 +337,6 @@ Arms.drawGroundHUD = function (c, W, H) {
       c.fillText(`CCIP ${P.ccipT.toFixed(1)}s`, s.x, s.y + 26);
     }
   }
-  if (P.padT > 0 && !P.padDone) this.blink(c, `REARMING ${Math.min(100, Math.round(P.padT / 2.5 * 100))}%`, W / 2, H * .32, G, 18);
+  if (!P.human && P.padT > 0 && !P.padDone) this.blink(c, `REARMING ${Math.min(100, Math.round(P.padT / 2.5 * 100))}%`, W / 2, H * .32, G, 18);
   c.restore();
 };

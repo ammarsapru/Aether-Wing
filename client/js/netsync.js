@@ -4,7 +4,7 @@
 // Weapons fired by aircraft you don't own are flown here as "ghosts": they look the same but never deal
 // damage. Messages are plain JSON (see server/index.js for the relay).
 import * as THREE from 'three';
-import { AGK } from './arms.js?v=47';
+import { AGK } from './arms.js?v=48';
 
 const V = () => new THREE.Vector3();
 const DELAY = .12, SEND_ME = 1 / 20, SEND_WORLD = 1 / 10;
@@ -14,7 +14,7 @@ const t1 = V(), t2 = V(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion
 function packPlane(p) {
   const c = p.ctl;
   return [p.idx, n1(p.pos.x), n1(p.pos.y), n1(p.pos.z), n3(p.q.x), n3(p.q.y), n3(p.q.z), n3(p.q.w), n1(p.vel.x), n1(p.vel.y), n1(p.vel.z),
-    (p.alive ? 1 : 0) | (c.fire ? 2 : 0) | (p.boosting ? 4 : 0) | (c.brake ? 8 : 0) | (p.radarOn === false ? 16 : 0), Math.round(p.hp)];
+    (p.alive ? 1 : 0) | (c.fire ? 2 : 0) | (p.boosting ? 4 : 0) | (c.brake ? 8 : 0) | (p.radarOn === false ? 16 : 0) | (p.gearCmd ? 32 : 0) | (p.landed ? 64 : 0), Math.round(p.hp)];
 }
 
 export const NetSync = {
@@ -110,7 +110,7 @@ export const NetSync = {
       p.vel.set(A[8], A[9], A[10]); p.pos.set(A[1], A[2], A[3]).addScaledVector(p.vel, Math.max(0, ex)); p.q.set(A[4], A[5], A[6], A[7]);
     }
     const L = B[B.length - 1].d, bits = L[11];
-    p.speed = p.vel.length(); p.ctl.fire = !!(bits & 2); p.boosting = !!(bits & 4); p.ctl.brake = !!(bits & 8); p.radarOn = !(bits & 16); p.hp = L[12];
+    p.speed = p.vel.length(); p.ctl.fire = !!(bits & 2); p.boosting = !!(bits & 4); p.ctl.brake = !!(bits & 8); p.radarOn = !(bits & 16); p.gearCmd = !!(bits & 32); p.landed = !!(bits & 64); p.hp = L[12];
     if (bits & 1 && !p.alive) { // respawned
       p.alive = true; p.dying = 0; p.mesh.visible = true; p.invuln = 3; p.dmgBy.clear();
       p.pos.set(L[1], L[2], L[3]); p.nb = [B[B.length - 1]];

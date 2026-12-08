@@ -1,20 +1,21 @@
-import { view, pt, local } from './view.js?v=47';
+import { view, pt, local } from './view.js?v=48';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=47';
-import { World, SECTORS, SUN_DIR } from './world.js?v=47';
-import { FX } from './fx.js?v=47';
-import { PlaneLOD } from './lod.js?v=47';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=47';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=47';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=47';
-import { makeMode, botRole, seatUsed } from './modes.js?v=47';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=47';
-import { ARSENAL } from './arsenal.js?v=47';
-import { GroundForce, GroundView, PADS } from './ground.js?v=47';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=47';
-import { NetSync } from './netsync.js?v=47';
-import { cmProgram, cmLength } from './cm.js?v=47';
+import { battleModel } from './models.js?v=48';
+import { World, SECTORS, SUN_DIR } from './world.js?v=48';
+import { FX } from './fx.js?v=48';
+import { PlaneLOD } from './lod.js?v=48';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=48';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=48';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=48';
+import { makeMode, botRole, seatUsed } from './modes.js?v=48';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=48';
+import { ARSENAL } from './arsenal.js?v=48';
+import { GroundForce, GroundView, PADS } from './ground.js?v=48';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=48';
+import { Landing } from './landing.js?v=48';
+import { NetSync } from './netsync.js?v=48';
+import { cmProgram, cmLength } from './cm.js?v=48';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -160,6 +161,7 @@ export class Battle {
         gunT: 0, gunIdx: 0, ord: 0, ordT: 0, lockT: 0, locked: false, target: null, flareT: 0, flares: 3, boost: 1,
         ai: { think: Math.random() * .3, mode: 'patrol', phase: Math.random() * 6.28, skill: seat.skill ?? .55 + Math.random() * .4, jink: 0 },
         invuln: 0, dying: 0, info: mesh.userData.info,
+        gearH: mesh.userData.info.gearH ?? 1.8, gearPitch: mesh.userData.info.gearPitch ?? 0, gearCmd: false, gearT: 0, landed: false,
         ev: [], // game events for the render side (weapon launch, countermeasures); drained by fx.planeFx
       };
       p.pick = pickFor(ac, parts, seat.pick); // the real store flown for each weapon type (arsenal.js)
@@ -177,11 +179,11 @@ export class Battle {
   // Mid-match change of aircraft and/or loadout: allowed while waiting to respawn (applied at the respawn)
   // or parked on your own runway (applied now). seat = { ac, parts, load, pick }. Online, the owner applies it
   // and tells everyone else, who rebuild that jet the same way.
-  canSwap(p = this.player) { return !p.alive || (p.padT > 0 && p.speed < 160); }
+  canSwap(p = this.player) { return !p.alive || (p.human ? p.landed && p.speed < 3 : p.padT > 0 && p.speed < 160); }
   requestSwap(seat, p = this.player) {
     if (p.alive && this.canSwap(p)) { this.reequip(p, seat); this.toast(`${p.ac.name} · ${this.groupLabelList(p)}`, 'sub'); }
     else if (!p.alive) { p.swap = seat; this.toast('New aircraft and loadout ready for your respawn', 'sub'); }
-    else this.toast('Land on your airbase (or wait to respawn) to change aircraft or loadout', 'bad');
+    else this.toast('Land on your airbase and stop (or wait to respawn) to change aircraft or loadout', 'bad');
   }
   groupLabelList(p) { return p.groups.map(g => `${p.ammoMax[g]} ${this.groupLabel(g)}`).join(' · '); }
   reequip(p, seat, remote = false) {
@@ -211,6 +213,7 @@ export class Battle {
     p.vel.copy(FWD).applyQuaternion(p.q).multiplyScalar(p.speed); p.gLoad = 1; p.aoa = 0; p.w = null; p.rates.p = p.rates.r = p.rates.y = 0;
     p.hp = p.stats.hp; p.alive = true; p.dying = 0; p.wreck = null; p.cmQ = null; p.dmgBy.clear();
     this.rearm(p); p.flares = p.stats.cmCount; p.gTarget = null; p.gLockT = 0; p.gLocked = false; p.padT = 0; p.boost = 1; p.cloakT = 0;
+    p.landed = false; p.gearCmd = false; p.gearT = 0; p.svcT = 0; p.svcDone = false; p.gPitch = 0;
     p.invuln = initial ? 0 : 3; p.target = null; p.lockT = 0; p.locked = false; p.launchQ = [];
     p.mesh.visible = true;
     p.ai.mode = 'patrol';
@@ -241,7 +244,7 @@ export class Battle {
     const TAPS = {
       missile: () => this.fireOrdnance(this.player), flares: () => this.dropFlares(this.player),
       target: () => this.cycleTarget(), camera: () => { this.camMode = (this.camMode + 1) % 2; },
-      recenter: () => { this._recenter = .45; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(), map: () => this.toggleMap(),
+      recenter: () => { this._recenter = .45; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(), map: () => this.toggleMap(), gear: () => this.toggleGear(),
       ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, () => this.selectWeapon(this.player, n - 1)])),
     };
     const bound = new Set(Object.values(this.binds).flat().filter(Boolean));
@@ -260,7 +263,7 @@ export class Battle {
     this._bl = () => { for (const c in this.keys) this.keys[c] = false; }; // no stuck keys or buttons after alt-tab
     this._mm = e => {
       if (this.aim) {
-        const k = .0028 * this.sens, lim = this.mouse.locked ? 400 : 60;
+        const k = .0023 * this.sens, lim = this.mouse.locked ? 400 : 60;
         const dx = clamp(e.movementX, -lim, lim) * k, dy = clamp(e.movementY, -lim, lim) * k * (this.setup.invert ? -1 : 1);
         if (this.held('freelook')) { this.lookOffY -= dx; this.lookOffP = clamp(this.lookOffP + dy, -1.4, 1.4); }
         else if (this.aimYaw != null) { this.aimYaw -= dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimPitch = wrapPI(this.aimPitch + dy); } // (no pitch stop: the view follows you over the top of a loop)
@@ -395,6 +398,7 @@ export class Battle {
   // p.vel is the truth; p.speed = |vel|. p.w = body rates (rad/s); p.rates.p keeps the legacy meaning
   // "pull intensity × stats.turn" for fx/decoy code; p.gLoad = load factor (G), p.aoa = alpha (rad).
   fly(p, dt) {
+    if (p.landed) { this.groundRoll(p, dt); if (p.landed || !p.alive) { this.flyEnd(p, dt); return; } }
     const s = p.stats, c = p.ctl, F = s.fm, g = F.g;
     if (c.boost && p.boost > 0) p.boost = Math.max(0, p.boost - dt / s.boostTime); else if (!c.boost) p.boost = Math.min(1, p.boost + dt / 14);
     const boosting = c.boost && p.boost > 0;
@@ -435,7 +439,7 @@ export class Battle {
     let cl = aa <= F.alphaS ? F.CLa * alpha : Math.sign(alpha) * F.CLmax * Math.max(.3, 1 - (aa - F.alphaS) * 1.4);
     if (aa > Math.PI / 2) cl = 0;
     const sa = Math.sin(Math.min(aa, Math.PI / 2)), sS = Math.sin(F.alphaS);
-    const cd = F.CD0 * (c.brake ? 3.6 : 1) + F.Ki * cl * cl + .5 * beta * beta + .9 * Math.max(0, sa * sa - sS * sS);
+    const cd = F.CD0 * (c.brake ? 3.6 : 1) + this.gearDrag(p) + F.Ki * cl * cl + .5 * beta * beta + .9 * Math.max(0, sa * sa - sS * sS);
     // --- forces (accelerations) ---
     const a = fA.set(0, -g, 0).addScaledVector(fwd, thr).addScaledVector(ld, qd * cl).addScaledVector(sd, -qd * 1.6 * beta).addScaledVector(vh, -qd * cd);
     const nz = (a.dot(up) + g * up.y) / g;               // accelerometer G (gravity removed)
@@ -468,9 +472,14 @@ export class Battle {
     if (p.pos.y > 7000) { p.pos.y = 7000; if (p.vel.y > 0) p.vel.y = 0; }
     // terrain / sea
     const ground = this.world.height(p.pos.x, p.pos.z);
-    if (p.alive && (p.pos.y < ground + 4 || this.world.collide(p.pos))) { this.kill(p, null, true); }
+    if (p.alive && p.gearT > .98 && this.stripUnder(p)) { // wheels down over a runway: touch down or crash
+      if (p.pos.y < ground + p.gearH && !this.touchdown(p, ground)) this.kill(p, null, true);
+    } else if (p.alive && (p.pos.y < ground + 4 || this.world.collide(p.pos))) { this.kill(p, null, true); }
     // soft map boundary
     if (Math.abs(p.pos.x) > 14000 || Math.abs(p.pos.z) > 14000 || this.mode.outside(p)) p.outside = true; else p.outside = false;
+    this.flyEnd(p, dt);
+  }
+  flyEnd(p, dt) {
     p.mesh.position.copy(p.pos); p.mesh.quaternion.copy(p.q);
     // prop / flames
     for (const pr of p.info.props) {
@@ -504,17 +513,21 @@ export class Battle {
     // (the flight path's own error = the nose's plus the sideslip the rudder is holding: that part is banked away)
     const side = Math.max(0, off * Math.abs(Math.sin(wrapPI(toT - toLevel))) + Math.abs(p.beta || 0) - AIM_RUDDER);
     // (inverted or near vertical, e.g. over the top of a loop, there is no horizon to level to: just pull to the point)
+    // With no horizon the bank to the point is all there is, but its direction is noise when the point sits
+    // on the nose (straight up, the slightest mouse tremor swung it round the clock and the jet rocked): it is
+    // faded in from ~1 deg off and fully trusted past ~5 deg; pitch and rudder take the last few degrees.
+    const noHz = u.y < .25 && off <= .5, tw = clamp((off - .015) / .07, 0, 1);
     const t = off > .5 || u.y < .25 ? 1 : clamp(side / .2, 0, 1), lat = t * (2 - t);
-    const rollErr = toLevel + wrapPI(toT - toLevel) * lat;
+    const rollErr = noHz ? toT * tw : toLevel + wrapPI(toT - toLevel) * lat;
     // roll: ask for a roll RATE of ~3.5 rad/s per rad of error, as a fraction of what the jet can do right now
     const v = p.speed, rho = Math.exp(-(p.pos.y - F.href) / F.H);
     const rAuth = F.rollMax * clamp(.12 + .88 * rho * v * v / (F.vRoll * F.vRoll), .12, 1);
     c.r = clamp(rollErr * 3.5 / Math.max(rAuth, .5), -1, 1);
     // pitch: flight-path rate ~2.4 rad/s per rad of error, turned into a load factor and then a stick fraction
     const pErr = off < 1.2 ? Math.atan2(d.y, Math.max(d.z, .05)) : off * clamp(Math.cos(toTgt) * 1.5 - .3, 0, 1);
-    const dn = 2.4 * pErr * Math.max(v, 60) / F.g;
+    const dn = 2.1 * pErr * Math.max(v, 60) / F.g;
     c.p = clamp(dn >= 0 ? dn / (F.gmax - 1) : dn / (1 - F.gmin), -1, 1);
-    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 12, -1, 1) * (off < .3 ? 1 : .4);
+    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 8, -1, 1) * (off < .3 ? 1 : .4); // (12 made the nose twitch with every tremor)
     // energy discipline: below corner speed ease the pull; near the stall unload (same rules as the bots)
     const vs = Math.sqrt(F.g / (F.Lk * F.CLmax * rho)), e = v / (vs * Math.sqrt(F.gmax));
     if (e < 1 && c.p > 0) c.p = Math.min(c.p, clamp((e - .3) / .55, .12, 1));
@@ -1244,13 +1257,14 @@ export class Battle {
     this._mwarn = false; this._mwTTI = 99;
     for (const p of this.planes) {
       if (p.alive && !this.owned(p)) { // flown on another player's game: interpolated, guns are looks only
-        this.netPlane(p, dt); p.invuln = Math.max(0, p.invuln - dt); p.flareT -= dt; this.stepCM(p, dt);
+        this.netPlane(p, dt); this.gearStep(p, dt); p.invuln = Math.max(0, p.invuln - dt); p.flareT -= dt; this.stepCM(p, dt);
         if (this.state === 'live') this.fireGuns(p, dt);
         this.effects(p, dt);
       } else if (p.alive) {
         if (!p.isPlayer) { if (this.state !== 'intro') this.aiControl(p, dt); else { p.ctl.p = p.ctl.r = p.ctl.y = 0; } }
         p.invuln = Math.max(0, p.invuln - dt); p.flareT -= dt; p.ordT -= dt; this.stepCM(p, dt);
-        this.regenAmmo(p, dt); this.airbase(p, dt);
+        this.regenAmmo(p, dt); if (p.human) this.service(p, dt); else this.airbase(p, dt);
+        this.gearStep(p, dt);
         p.cloakT = Math.max(0, (p.cloakT || 0) - dt);
         if (p.flares < p.stats.cmCount) { p.flareRe = (p.flareRe || 0) + dt; if (p.flareRe > 15) { p.flareRe = 0; p.flares++; } }
         if (p.launchQ?.length) this.stepLaunches(p, dt); // (before fly: spawned and stepped in sync with the jet, like a direct shot)
@@ -1757,7 +1771,7 @@ export class Battle {
       c.fillStyle = Y; c.font = '700 14px "Chakra Petch",system-ui'; c.fillText('ENEMY LOCK', W / 2, H * .25);
     }
     c.restore();
-    this.drawGroundHUD(c, W, H);
+    this.drawGroundHUD(c, W, H); this.drawLandingHUD(c, W, H);
   }
 
   tape(c, x, y, val, label, step, col, valCol) {
@@ -2006,4 +2020,5 @@ export class Battle {
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
 }
 Object.assign(Battle.prototype, Arms); // weapon stores and ground attack (arms.js)
+Object.assign(Battle.prototype, Landing); // gear, touchdown, rollout, takeoff, service stop (landing.js)
 for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(NetSync))) Object.defineProperty(Battle.prototype, k, d); // online sync (netsync.js)

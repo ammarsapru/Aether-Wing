@@ -1,11 +1,11 @@
-import { view, pt, local } from './view.js?v=47';
+import { view, pt, local } from './view.js?v=48';
 // Hangar scene: turntable, lighting, and the part assembly animations.
 import * as THREE from 'three';
-import { buildPart } from './models.js?v=47';
-import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=47';
-import { makeMaterials, holoMaterial, softTexture } from './materials.js?v=47';
-import { byId, slotsFor } from './data.js?v=47';
-import { sfx } from './audio.js?v=47';
+import { buildPart } from './models.js?v=48';
+import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=48';
+import { makeMaterials, holoMaterial, softTexture } from './materials.js?v=48';
+import { byId, slotsFor } from './data.js?v=48';
+import { sfx } from './audio.js?v=48';
 
 const ease = {
   outBack: t => { const c = 1.9; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; },
@@ -215,6 +215,10 @@ export class Hangar {
       this.holder.add(g);
       if (assemble) this.attach(g, slot, 0.15 + i * 0.2, i === 0);
     });
+    { // stand it on its wheels on the turntable (the gear, built down, is the lowest part of the core)
+      let lo = Infinity; this.parts.core.traverse(o => { if (o.isMesh && o.userData.rig) { o.geometry.computeBoundingBox(); lo = Math.min(lo, o.geometry.boundingBox.min.y); } });
+      if (Number.isFinite(lo)) this.holder.position.y = .31 - lo * this.scale;
+    }
     this.baseDist = ac.era === 'jet' ? 30 : 25; this.orbit.tDist = this.baseDist;
   }
 
