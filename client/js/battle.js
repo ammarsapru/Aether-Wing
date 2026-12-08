@@ -1,21 +1,21 @@
-import { view, pt, local } from './view.js?v=51';
+import { view, pt, local } from './view.js?v=52';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=51';
-import { World, SECTORS, SUN_DIR } from './world.js?v=51';
-import { FX } from './fx.js?v=51';
-import { PlaneLOD } from './lod.js?v=51';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=51';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=51';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=51';
-import { makeMode, botRole, seatUsed } from './modes.js?v=51';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=51';
-import { ARSENAL } from './arsenal.js?v=51';
-import { GroundForce, GroundView, PADS } from './ground.js?v=51';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=51';
-import { Landing } from './landing.js?v=51';
-import { NetSync } from './netsync.js?v=51';
-import { cmProgram, cmLength } from './cm.js?v=51';
+import { battleModel } from './models.js?v=52';
+import { World, SECTORS, SUN_DIR } from './world.js?v=52';
+import { FX } from './fx.js?v=52';
+import { PlaneLOD } from './lod.js?v=52';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=52';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=52';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=52';
+import { makeMode, botRole, seatUsed } from './modes.js?v=52';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=52';
+import { ARSENAL } from './arsenal.js?v=52';
+import { GroundForce, GroundView, PADS } from './ground.js?v=52';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=52';
+import { Landing } from './landing.js?v=52';
+import { NetSync } from './netsync.js?v=52';
+import { cmProgram, cmLength } from './cm.js?v=52';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -179,11 +179,11 @@ export class Battle {
   // Mid-match change of aircraft and/or loadout: allowed while waiting to respawn (applied at the respawn)
   // or parked on your own runway (applied now). seat = { ac, parts, load, pick }. Online, the owner applies it
   // and tells everyone else, who rebuild that jet the same way.
-  canSwap(p = this.player) { return !p.alive || (p.human ? p.landed && p.speed < 3 : p.padT > 0 && p.speed < 160); }
+  canSwap(p = this.player) { return !p.alive || (p.human ? p.landed && p.speed < 15 : p.padT > 0 && p.speed < 160); }
   requestSwap(seat, p = this.player) {
     if (p.alive && this.canSwap(p)) { this.reequip(p, seat); this.toast(`${p.ac.name} · ${this.groupLabelList(p)}`, 'sub'); }
     else if (!p.alive) { p.swap = seat; this.toast('New aircraft and loadout ready for your respawn', 'sub'); }
-    else this.toast('Land on your airbase and stop (or wait to respawn) to change aircraft or loadout', 'bad');
+    else { p.swap = seat; this.toast('New aircraft and loadout ready · land on your airbase (or respawn) to switch', 'sub'); }
   }
   groupLabelList(p) { return p.groups.map(g => `${p.ammoMax[g]} ${this.groupLabel(g)}`).join(' · '); }
   reequip(p, seat, remote = false) {
@@ -193,7 +193,9 @@ export class Battle {
     const vis = p.mesh.visible;
     this.scene.remove(p.mesh);
     const mesh = battleModel(ac.id, { ...parts, load, pick }, p.isPlayer ? null : TEAM_COL[p.team]);
-    Object.assign(p, { ac, parts, mesh, info: mesh.userData.info, stats: effectiveStats(ac, parts), pick, w: null, launchQ: null, cmQ: null });
+    Object.assign(p, { ac, parts, mesh, info: mesh.userData.info, stats: effectiveStats(ac, parts), pick, w: null, launchQ: null, cmQ: null,
+      gearH: mesh.userData.info.gearH ?? 1.8, gearPitch: mesh.userData.info.gearPitch ?? 0 });
+    if (p.landed) p.pos.y = this.world.height(p.pos.x, p.pos.z) + p.gearH;
     this.armPlane(p, load); this.rearm(p);
     p.wpn = ac.era === 'jet' ? { SR: buildReal('SR', pick.ir), MR: buildReal('MR', pick.radar), LR: buildReal('LR', pick.lr) } : null;
     p.flame = ac.era === 'jet' ? this.fx.flameFor(p.info.nozzles, parts.engine ?? 0) : this.fx.stackFlames(p.info.stacks, parts.engine ?? 0);

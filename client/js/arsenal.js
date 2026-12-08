@@ -119,29 +119,30 @@ export const ARSENAL = {
 };
 
 // Which stores each aircraft really carries, and the missile-stack tier (0 Mk I … 2 Mk III) that unlocks each.
-// pairs: station pairs per tier (a pair = left + right).
+// pairs: station pairs per tier (a pair = left + right). Every jet carries its real number of stations from
+// the start (the F-15C its 8 missiles); the missile-stack upgrades unlock better stores, not more pylons.
 export const ARMS = {
   // props: ordnance-part tier
-  kestrel: { pairs: [1, 2, 2], w: { hvar: 0, anm64: 0 } },
-  gale:    { pairs: [1, 2, 2], w: { rp3: 0, gp500: 0 } },
-  reisen:  { pairs: [1, 1, 2], w: { type3: 0, type98: 0 } },
+  kestrel: { pairs: [2, 2, 2], w: { hvar: 0, anm64: 0 } },
+  gale:    { pairs: [2, 2, 2], w: { rp3: 0, gp500: 0 } },
+  reisen:  { pairs: [2, 2, 2], w: { type3: 0, type98: 0 } },
   // jets: missile-stack tier
-  lance:   { pairs: [2, 3, 3], w: { aim9m: 0, aim9x: 1, aim120c: 0, aim120d: 2, hydra: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, gbu39: 2, agm65: 1 } },
-  thunder: { pairs: [2, 2, 3], w: { pl5e: 0, pl10: 2, sd10: 1, pl15e: 2, mk82: 0, gb250: 0, lt2: 1, cm400: 2 } },
-  borei:   { pairs: [2, 3, 4], w: { r73: 0, r27r: 0, r27er: 1, r27et: 1, r77: 2, s8: 0, fab500: 0, ofab250: 0 } },
-  rafale:  { pairs: [2, 3, 4], w: { magic2: 0, mica_ir: 1, mica_em: 0, meteor: 2, mk82: 0, gbu12: 0, aasm: 1 } },
-  f35:     { pairs: [2, 2, 3], w: { aim9x: 0, aim120c: 0, aim120d: 1, gbu12: 0, gbu31: 0, gbu39: 1 } },
-  j35:     { pairs: [2, 3, 3], w: { pl10: 0, pl12: 0, pl15: 1, ls6: 1 } },
-  wraith:  { pairs: [2, 3, 4], w: { aim9m: 0, aim9x: 1, aim120c: 0, aim120d: 2, gbu32: 1, gbu39: 2 } },
-  f15:     { pairs: [2, 3, 4], w: { aim9m: 0, aim9x: 1, aim7m: 0, aim120c: 1, aim120d: 2 } },
-  mig29:   { pairs: [2, 3, 3], w: { r73: 0, r27r: 0, r77: 2, s8: 0, fab500: 0, ofab250: 0, kh29t: 2 } },
-  typhoon: { pairs: [2, 3, 4], w: { asraam: 0, iris_t: 1, aim120c: 0, meteor: 2, paveway4: 0, brimstone: 1 } },
-  f14:     { pairs: [2, 3, 4], w: { aim9m: 0, aim7m: 0, aim54c: 1, mk82: 1, mk84: 2, gbu12: 2 } },
-  j20:     { pairs: [2, 3, 3], w: { pl10: 0, pl12: 0, pl15: 1, ls6: 2 } },
-  m2k:     { pairs: [2, 3, 3], w: { magic2: 0, mica_ir: 2, super530d: 0, mica_em: 1, sneb: 0, mk82: 0, gbu12: 1 } },
-  f18:     { pairs: [2, 3, 4], w: { aim9m: 0, aim9x: 2, aim7m: 0, aim120c: 1, zuni: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, agm65: 1 } },
-  gripen:  { pairs: [2, 3, 3], w: { iris_t: 0, aim120c: 0, meteor: 2, m70: 0, mk82: 0, gbu12: 0, rb75: 1 } },
-  su57:    { pairs: [2, 3, 3], w: { r74m: 0, r77: 0, r77m: 1, r37m: 2, kab500s: 1, kh38mt: 1 } },
+  lance:   { pairs: [3, 3, 3], w: { aim9m: 0, aim9x: 1, aim120c: 0, aim120d: 2, hydra: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, gbu39: 2, agm65: 1 } },
+  thunder: { pairs: [3, 3, 3], w: { pl5e: 0, pl10: 2, sd10: 1, pl15e: 2, mk82: 0, gb250: 0, lt2: 1, cm400: 2 } },
+  borei:   { pairs: [4, 4, 4], w: { r73: 0, r27r: 0, r27er: 1, r27et: 1, r77: 2, s8: 0, fab500: 0, ofab250: 0 } },
+  rafale:  { pairs: [4, 4, 4], w: { magic2: 0, mica_ir: 1, mica_em: 0, meteor: 2, mk82: 0, gbu12: 0, aasm: 1 } },
+  f35:     { pairs: [3, 3, 3], w: { aim9x: 0, aim120c: 0, aim120d: 1, gbu12: 0, gbu31: 0, gbu39: 1 } },
+  j35:     { pairs: [3, 3, 3], w: { pl10: 0, pl12: 0, pl15: 1, ls6: 1 } },
+  wraith:  { pairs: [4, 4, 4], w: { aim9m: 0, aim9x: 1, aim120c: 0, aim120d: 2, gbu32: 1, gbu39: 2 } },
+  f15:     { pairs: [4, 4, 4], w: { aim9m: 0, aim9x: 1, aim7m: 0, aim120c: 1, aim120d: 2 } },
+  mig29:   { pairs: [3, 3, 3], w: { r73: 0, r27r: 0, r77: 2, s8: 0, fab500: 0, ofab250: 0, kh29t: 2 } },
+  typhoon: { pairs: [4, 4, 4], w: { asraam: 0, iris_t: 1, aim120c: 0, meteor: 2, paveway4: 0, brimstone: 1 } },
+  f14:     { pairs: [4, 4, 4], w: { aim9m: 0, aim7m: 0, aim54c: 1, mk82: 1, mk84: 2, gbu12: 2 } },
+  j20:     { pairs: [3, 3, 3], w: { pl10: 0, pl12: 0, pl15: 1, ls6: 2 } },
+  m2k:     { pairs: [3, 3, 3], w: { magic2: 0, mica_ir: 2, super530d: 0, mica_em: 1, sneb: 0, mk82: 0, gbu12: 1 } },
+  f18:     { pairs: [4, 4, 4], w: { aim9m: 0, aim9x: 2, aim7m: 0, aim120c: 1, zuni: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, agm65: 1 } },
+  gripen:  { pairs: [3, 3, 3], w: { iris_t: 0, aim120c: 0, meteor: 2, m70: 0, mk82: 0, gbu12: 0, rb75: 1 } },
+  su57:    { pairs: [3, 3, 3], w: { r74m: 0, r77: 0, r77m: 1, r37m: 2, kab500s: 1, kh38mt: 1 } },
 };
 
 export const NATIONS = { US: 'United States', RU: 'Russia', CN: 'China', FR: 'France', UK: 'United Kingdom', EU: 'European', SE: 'Sweden', JP: 'Japan' };

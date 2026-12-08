@@ -3,14 +3,14 @@
 // p.landed, p.svcT (service clock) and the wheel height p.gearH / three-point pitch p.gearPitch copied from
 // the model info when the plane spawns. The rig (anim.js) draws the gear from p.gearT.
 import * as THREE from 'three';
-import { sfx } from './audio.js?v=51';
+import { sfx } from './audio.js?v=52';
 
 const clamp = THREE.MathUtils.clamp, D = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0), FWD = new THREE.Vector3(0, 0, 1);
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
 export const GEAR_TIME = 3.2;   // s for a full cycle
 export const GLIDE = 3 * D;      // approach path
-const SVC = [['REFUEL', 2.2], ['REPAIR', 2.6], ['REARM', 2.6]]; // service stop stages, s
+const SVC = [['REARMING', 1.2]]; // service stop: then a respawn in the air
 export const SVC_T = SVC.reduce((a, s) => a + s[1], 0);
 
 export const Landing = {
@@ -62,7 +62,7 @@ export const Landing = {
     p.landed = true; p.pos.y = ground + p.gearH; p.vel.y = 0; p.svcT = 0; p.svcDone = false; p.liftT = null;
     if (p.isPlayer) {
       const grade = sink < 1.5 ? 'Butter' : sink < 3 ? 'Smooth' : sink < 5 ? 'Firm' : 'Hard';
-      this.toast(`Touchdown · ${grade} (${sink.toFixed(1)} m/s) · hold BRAKE to stop`, sink < 5 ? 'sub' : 'bad');
+      this.toast(`Touchdown · ${grade} (${sink.toFixed(1)} m/s) · hold BRAKE`, sink < 5 ? 'sub' : 'bad');
       sfx('hit');
     }
     if (sink > 5) p.hp = Math.max(1, p.hp - (sink - 5) * p.stats.hp * .08);
@@ -120,25 +120,24 @@ export const Landing = {
     }
   },
 
-  // Stopped on your own runway: refuel, repair, rearm, one after the other.
+  // Slowed down on your own runway: back into the fight, repaired, refuelled and rearmed (a respawn that is
+  // not a death; a pending aircraft / loadout change is applied).
   service(p, dt) {
     const B = this.ground.bases[p.team];
-    if (!p.landed || p.speed > 3 || !this.onStrip(p, B)) { if (!p.svcDone) p.svcT = 0; p.padT = 0; return; }
-    if (p.svcDone) { p.padT = 0; return; }
-    const t0 = p.svcT ?? 0, t1 = (p.svcT = t0 + dt);
-    p.padT = t1; // (legacy: canSwap / HUD "on the pad")
-    let a = 0;
-    for (const [name, d] of SVC) {
-      const done = t0 < a + d && t1 >= a + d, f = clamp((t1 - a) / d, 0, 1);
-      if (name === 'REFUEL') p.boost = Math.max(p.boost, f);
-      if (name === 'REPAIR' && t1 > a) p.hp = Math.max(p.hp, p.hp + (p.stats.hp - p.hp) * clamp(dt / Math.max(a + d - t0, dt), 0, 1));
-      if (name === 'REARM' && done) { this.rearm(p); p.flares = p.stats.cmCount; }
-      a += d;
-    }
-    if (t1 >= SVC_T) {
-      p.svcDone = true; p.hp = p.stats.hp; p.boost = 1;
-      if (p.isPlayer) { this.toast('Refueled, repaired and rearmed · hold BOOST and pull up to take off', 'sub'); sfx('xp'); }
-    }
+    if (!p.landed || p.svcDone || p.speed > 15 || !this.onStrip(p, B)) { p.svcT = 0; p.padT = 0; return; }
+    p.svcT = (p.svcT ?? 0) + dt; p.padT = p.svcT;
+    if (p.svcT < SVC_T) return;
+    this.respawnOnRunway(p);
+    if (p.isPlayer) { this.toast('Repaired, refuelled and rearmed · hold BOOST and pull up to take off', 'sub'); sfx('xp'); }
+  },
+  // A fresh aircraft (respawn rules: repaired, rearmed, pending swap applied) parked at the takeoff end of
+  // its own runway, gear down, pointing toward the battle.
+  respawnOnRunway(p) {
+    this.respawn(p); if (p.isPlayer) this._camInit = false;
+    const B = this.ground.bases[p.team], app = -Math.sign(B.z) || 1; // takeoff toward the map side
+    p.pos.set(B.x, 0, B.z - app * (B.len / 2 - 60)); p.pos.y = this.world.height(p.pos.x, p.pos.z) + p.gearH;
+    p.q.setFromAxisAngle(UP, app > 0 ? 0 : Math.PI); p.vel.set(0, 0, 0); p.speed = 0; p.w = null;
+    p.landed = true; p.gearCmd = true; p.gearT = 1; p.gPitch = p.gearPitch ?? 0; p.svcT = 0; p.svcDone = true; p.invuln = 3;
   },
   svcStage(p) {
     let a = 0;
@@ -172,7 +171,7 @@ export const Landing = {
         c.strokeStyle = G; c.strokeRect(x - w / 2, y + 6, w, 8); c.fillRect(x - w / 2, y + 6, w * tot, 8);
       } else if (P.boosting) c.fillText('Pull up at ' + Math.round(this.vRotate(P) * 3.6) + ' km/h', x, H * .32);
       else if (P.svcDone) c.fillText('READY · hold BOOST, pull up at ' + Math.round(this.vRotate(P) * 3.6) + ' km/h', x, H * .32);
-      else if (P.speed > 3 && this.onStrip(P, B)) c.fillText('Hold BRAKE · stop to refuel, repair and rearm', x, H * .32);
+      else if (P.speed > 15 && this.onStrip(P, B)) c.fillText('Hold BRAKE · slow down to rearm and get back in the fight', x, H * .32);
       else if (!this.onStrip(P, B)) c.fillText('Enemy runway · no service here', x, H * .32);
       c.restore(); return;
     }
