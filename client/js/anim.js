@@ -9,9 +9,9 @@
 // p.ev event queue the game logic fills), so a remote (networked) plane animates the same way.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { taper, both, box, cyl, missileGeo } from './geo.js?v=42';
-import { inkMaterial } from './materials.js?v=42';
-import { BAY_T } from './data.js?v=42';
+import { taper, both, box, cyl, missileGeo } from './geo.js?v=43';
+import { inkMaterial } from './materials.js?v=43';
+import { BAY_T } from './data.js?v=43';
 
 export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29 };
 // MSL..MSL+7: per-slot missile collapse (hidden = 1); EJ..EJ+7: per-slot bay ejector / trapeze travel;
