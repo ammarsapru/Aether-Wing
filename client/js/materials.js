@@ -116,7 +116,7 @@ export function makeMaterials(paint, teamColor) {
     olive: skinMaterial(0x6b7454, { metal: 0.25, rough: 0.6, panel: 0 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x0d0f12, metalness: 0.2, roughness: 0.8 }),
     glass: new THREE.MeshStandardMaterial({ color: paint.glass ?? 0x1a2a38, metalness: 0.95, roughness: 0.04, transparent: true, opacity: 0.72, envMapIntensity: 2.2 }),
-    hot: new THREE.MeshStandardMaterial({ color: 0x220800, emissive: 0xff6a1a, emissiveIntensity: 2.2, roughness: 0.6 }),
+    hot: new THREE.MeshStandardMaterial({ color: 0x1a0904, emissive: 0xc0401a, emissiveIntensity: .45, roughness: 0.6 }), // turbine face: a dull ember, the plume fx carries the afterburner
     navR: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.3, 0.3) }),
     navG: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 4, 0.6) }),
     navW: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 4) }),
