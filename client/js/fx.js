@@ -1,12 +1,12 @@
-import { view, pt, local } from './view.js?v=41';
+import { view, pt, local } from './view.js?v=42';
 // In-flight effects: particles, tracers, flames, explosions.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { softTexture, toonOn } from './materials.js?v=41';
-import { missileGeo } from './geo.js?v=41';
-import { storeParts, STORE_COLORS } from './storegeo.js?v=41';
-import { animateRig, rigBayStart } from './anim.js?v=41';
-import { Q } from './quality.js?v=41';
+import { softTexture, toonOn } from './materials.js?v=42';
+import { missileGeo } from './geo.js?v=42';
+import { storeParts, STORE_COLORS } from './storegeo.js?v=42';
+import { animateRig, rigBayStart } from './anim.js?v=42';
+import { Q } from './quality.js?v=42';
 // missile motor ignition (all styles): flash size/grow (m, m/s) and life (s), smoke puff count and size (m)
 const XAX = new THREE.Vector3(1, 0, 0);
 const IGN = { size: 1.6, grow: 5, life: .1, puffs: 3, puff: .8 }, TRAIL_RAMP = 1.6; // trail: thin at launch, full after (1 - .1) / RAMP s

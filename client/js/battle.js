@@ -1,20 +1,20 @@
-import { view, pt, local } from './view.js?v=41';
+import { view, pt, local } from './view.js?v=42';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=41';
-import { World, SECTORS, SUN_DIR } from './world.js?v=41';
-import { FX } from './fx.js?v=41';
-import { PlaneLOD } from './lod.js?v=41';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=41';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=41';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=41';
-import { makeMode, botRole, seatUsed } from './modes.js?v=41';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=41';
-import { ARSENAL } from './arsenal.js?v=41';
-import { GroundForce, GroundView, PADS } from './ground.js?v=41';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=41';
-import { NetSync } from './netsync.js?v=41';
-import { cmProgram, cmLength } from './cm.js?v=41';
+import { battleModel } from './models.js?v=42';
+import { World, SECTORS, SUN_DIR } from './world.js?v=42';
+import { FX } from './fx.js?v=42';
+import { PlaneLOD } from './lod.js?v=42';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=42';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=42';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=42';
+import { makeMode, botRole, seatUsed } from './modes.js?v=42';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=42';
+import { ARSENAL } from './arsenal.js?v=42';
+import { GroundForce, GroundView, PADS } from './ground.js?v=42';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=42';
+import { NetSync } from './netsync.js?v=42';
+import { cmProgram, cmLength } from './cm.js?v=42';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -358,11 +358,12 @@ export class Battle {
         const ground = this.world.obstacle(p.pos.x, p.pos.z);
         if (p.pos.y + p.vel.y * 3 < ground + 220 && dir.y < .2) { dir.y = .3; dir.normalize(); }
       }
-      if (pitch || roll || yaw) {
-        // keys fly the jet directly; the aim point rides along with the nose, so nothing pulls back on release
-        c.p = pitch; c.r = roll; c.y = yaw;
-        this.aimFromNose(p);
-      } else this.aimSteer(p, dir);
+      // the mouse flies the jet to the aim point; a held key overrides only its own axis while held.
+      // The aim point (and so the camera) never moves because of a key: release and the jet heads back to it.
+      this.aimSteer(p, dir);
+      if (pitch) c.p = pitch;
+      if (roll) c.r = roll;
+      if (yaw) c.y = yaw;
       c.p = clamp(c.p, -1, 1); c.r = clamp(c.r, -1, 1); c.y = clamp(c.y, -1, 1);
       c.boost = this.held('boost') || !!k.ShiftRight; c.brake = this.held('brake'); c.fire = this.held('fire');
       return;

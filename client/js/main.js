@@ -2,22 +2,24 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=41';
-import { setStyle, inkU } from './materials.js?v=41';
-import { Hangar } from './hangar.js?v=41';
-import { Battle, makeRoster } from './battle.js?v=41';
-import { Net, DEFAULT_SERVER } from './net.js?v=41';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=41';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=41';
-import { MODES, modeInfo } from './modes.js?v=41';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=41';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=41';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=41';
-import { STAGES } from './stages.js?v=41';
-import { view, updateView } from './view.js?v=41';
-import { TouchControls, isTouch } from './touch.js?v=41';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=41';
-import { Q, setQuality, probeQuality } from './quality.js?v=41';
+import { GradePass, gradeU } from './grade.js?v=42';
+import { setStyle, inkU } from './materials.js?v=42';
+import { Hangar } from './hangar.js?v=42';
+import { Battle, makeRoster } from './battle.js?v=42';
+import { Net, DEFAULT_SERVER } from './net.js?v=42';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=42';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=42';
+import { MODES, modeInfo } from './modes.js?v=42';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=42';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=42';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=42';
+import { STAGES } from './stages.js?v=42';
+import { view, updateView } from './view.js?v=42';
+import { TouchControls, isTouch } from './touch.js?v=42';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=42';
+import { Q, setQuality, probeQuality } from './quality.js?v=42';
+import { initMusic } from './music.js?v=42';
+const music = initMusic();
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -482,7 +484,7 @@ function fullscreen() {
   else (d.requestFullscreen?.() ?? d.webkitRequestFullscreen?.())?.then?.(() => screen.orientation?.lock?.('landscape').catch(() => { })).catch?.(() => toast('Fullscreen is not available here'));
 }
 function startBattle() {
-  mode = 'battle'; show('battleUI');
+  mode = 'battle'; show('battleUI'); music.setAway(true);
   $('hudc').style.display = 'block';
   touch?.dispose(); touch = null;
   $('help').classList.toggle('touchmode', isTouch());
@@ -556,7 +558,7 @@ addEventListener('wheel', e => { if (!ctlWait) return; e.preventDefault(); setBi
 function setMenu(on) {
   if (mode !== 'battle' || !battle) return;
   $('help').style.display = on ? 'block' : 'none';
-  battle.paused = on;
+  battle.paused = on; music.setAway(!on);
   if (on) renderSwap();
   $('pauseCap').textContent = battle.net ? 'Online match · the battle keeps going while this menu is open · press Resume' : 'Paused · press Resume or click the sky to fly · Esc opens this menu';
   if (on && document.pointerLockElement) document.exitPointerLock?.();
@@ -628,7 +630,7 @@ function endBattle(res) {
 }
 $('resBack').addEventListener('click', () => {
   if (net?.room) { sfx('click'); if (net.isHost) net.endMatch(); openOnlineLobby(); return; }
-  renderStageBtn(); mode = 'home'; show('home'); sfx('click'); refreshHome(true);
+  renderStageBtn(); mode = 'home'; show('home'); music.setAway(false); sfx('click'); refreshHome(true);
 });
 
 // ---------- online ----------
@@ -680,7 +682,7 @@ function openOnlineLobby() {
 }
 function leaveOnline() {
   net?.leave(); net?.close(); net = null; $('lobby').classList.remove('online');
-  mode = 'home'; show('home'); refreshHome(true);
+  mode = 'home'; show('home'); music.setAway(false); refreshHome(true);
 }
 $('lobbyLeave').addEventListener('click', () => { sfx('click'); leaveOnline(); });
 function onlineReady() {

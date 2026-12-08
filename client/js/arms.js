@@ -2,11 +2,11 @@
 // air-to-ground missiles, SAM launches, ground lock, CCIP and the airbase rearm. Game logic only (plain data
 // on planes, units and projectiles); installed onto Battle.prototype by battle.js.
 import * as THREE from 'three';
-import { WEAPONS, AG, ammoFor } from './weapons.js?v=41';
-import { ARSENAL } from './arsenal.js?v=41';
-import { UNIT } from './ground.js?v=41';
-import { BAY_T } from './data.js?v=41';
-import { sfx } from './audio.js?v=41';
+import { WEAPONS, AG, ammoFor } from './weapons.js?v=42';
+import { ARSENAL } from './arsenal.js?v=42';
+import { UNIT } from './ground.js?v=42';
+import { BAY_T } from './data.js?v=42';
+import { sfx } from './audio.js?v=42';
 
 const V = () => new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
