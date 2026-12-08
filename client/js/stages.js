@@ -2,7 +2,7 @@
 // scenery (balloons, airships, boats, lanterns, searchlights). Landmarks are generic, original
 // low-poly interpretations of public-domain history; no real brands or logos.
 import * as THREE from 'three';
-import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=37';
+import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=38';
 
 export const STAGES = [
   { id: 'valley', name: 'Castle Valley', place: 'Highland river gorge, storm front', blurb: 'A misty river gorge under a storm sky: thread the arches of three stone viaducts, skim the waterfalls and circle the island keep below a spired citadel.',

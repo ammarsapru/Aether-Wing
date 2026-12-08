@@ -3,7 +3,7 @@
 // A loadout is one weapon id per station PAIR (left + right pylon). Jets have 1 + missiles-part-tier pairs
 // (up to 3, matching JET_CFG.pylonsAt), props 1 + ordnance-part-tier pairs. Pair 0 is the light outer
 // station: it only takes light stores (IR missiles, rockets). Heavy pairs take anything the tier allows.
-import { genIdx } from './data.js?v=37';
+import { genIdx } from './data.js?v=38';
 
 // per: stores carried per PAIR. gen: earliest tier (index into GENS) that can carry it.
 // cls: AA missile family for battle.js (SR = IR, MR = radar, LR = long-range radar). ag: air-to-ground.

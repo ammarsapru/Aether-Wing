@@ -1,19 +1,19 @@
-import { view, pt, local } from './view.js?v=37';
+import { view, pt, local } from './view.js?v=38';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=37';
-import { World, SECTORS, SUN_DIR } from './world.js?v=37';
-import { FX } from './fx.js?v=37';
-import { PlaneLOD } from './lod.js?v=37';
-import { AIRCRAFT, byId, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=37';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=37';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=37';
-import { makeMode, botRole, seatUsed } from './modes.js?v=37';
-import { fixLoad, botLoad, AG } from './weapons.js?v=37';
-import { GroundForce, GroundView, PADS } from './ground.js?v=37';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=37';
-import { NetSync } from './netsync.js?v=37';
-import { cmProgram, cmLength } from './cm.js?v=37';
+import { battleModel } from './models.js?v=38';
+import { World, SECTORS, SUN_DIR } from './world.js?v=38';
+import { FX } from './fx.js?v=38';
+import { PlaneLOD } from './lod.js?v=38';
+import { AIRCRAFT, byId, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=38';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=38';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=38';
+import { makeMode, botRole, seatUsed } from './modes.js?v=38';
+import { fixLoad, botLoad, AG } from './weapons.js?v=38';
+import { GroundForce, GroundView, PADS } from './ground.js?v=38';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=38';
+import { NetSync } from './netsync.js?v=38';
+import { cmProgram, cmLength } from './cm.js?v=38';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
