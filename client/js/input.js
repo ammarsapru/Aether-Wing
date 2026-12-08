@@ -28,12 +28,12 @@ export const ACTIONS = [
   ['pause', 'Pause menu (Esc always works)', ['KeyP', ''], 'tap'],
 ];
 
-// War Thunder style (mouse aim): the mouse points, the jet flies to the point. W/S throttle (afterburner /
-// air brake), A/D roll and Q/E rudder override, C free look, X lock target, Z or right click zoom, V view.
+// Mouse aim: the mouse points, the jet flies to the point. W/S pitch, A/D roll and Q/E rudder take over
+// from the mouse while held; Shift afterburner, Ctrl/B air brake, C free look, X lock target, Z or right click zoom.
 export const WT_BINDS = {
-  pull: ['ArrowDown', ''], push: ['ArrowUp', ''], rollL: ['KeyA', 'ArrowLeft'], rollR: ['KeyD', 'ArrowRight'], yawL: ['KeyQ', ''], yawR: ['KeyE', ''],
-  fire: ['Mouse0', ''], missile: ['Space', 'Mouse4'], boost: ['KeyW', 'ShiftLeft'], brake: ['KeyS', 'KeyH'], flares: ['KeyF', 'Mouse3'],
-  target: ['KeyX', 'Mouse1'], wswitch: ['KeyR', ''], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['', ''],
+  pull: ['KeyS', 'ArrowDown'], push: ['KeyW', 'ArrowUp'], rollL: ['KeyA', 'ArrowLeft'], rollR: ['KeyD', 'ArrowRight'], yawL: ['KeyQ', ''], yawR: ['KeyE', ''],
+  fire: ['Mouse0', ''], missile: ['Space', 'Mouse4'], boost: ['ShiftLeft', ''], brake: ['ControlLeft', 'KeyB'], flares: ['KeyF', 'Mouse3'],
+  target: ['KeyX', 'Mouse1'], wswitch: ['KeyT', ''], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['KeyH', ''],
   lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], pause: ['KeyP', ''],
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, ['Digit' + n, 'Numpad' + n]])),
 };

@@ -24,7 +24,8 @@ const WRECK_K = {
   spin: { cd: .0022, lift: 0, liftT: 1, vane: 0, rate: [0, 2.7, .35], rampT: 1.6, fire: .5 },
   explode: { cd: .002, lift: 0, liftT: 1, vane: 0, rate: [0, 0, 0], rampT: 1, fire: 0 },
 };
-const FLARE_CD = .004; // flare drag: a = -cd·|v|·v
+const FLARE_CD = .004;
+const AIM_RUDDER = .05; // mouse aim: sideways error (rad) flown with rudder alone // flare drag: a = -cd·|v|·v
 const MATCH_TIME = 360, SCORE_TO_WIN = 70, RESPAWN = 6;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0);
@@ -224,7 +225,7 @@ export class Battle {
         const k = .0028 * this.sens, lim = this.mouse.locked ? 400 : 60;
         const dx = clamp(e.movementX, -lim, lim) * k, dy = clamp(e.movementY, -lim, lim) * k * (this.setup.invert ? -1 : 1);
         if (this.held('freelook')) { this.lookOffY -= dx; this.lookOffP = clamp(this.lookOffP + dy, -1.4, 1.4); }
-        else if (this.aimYaw != null) { this.aimYaw -= dx; this.aimPitch = clamp(this.aimPitch + dy, -1.45, 1.45); }
+        else if (this.aimYaw != null) { this.aimYaw -= dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimPitch = wrapPI(this.aimPitch + dy); } // (no pitch stop: the view follows you over the top of a loop)
         return;
       }
       if ((this.mouseLook !== this.held('freelook')) && this.camMode === 0) {
@@ -294,6 +295,16 @@ export class Battle {
     this.scene.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose?.(); });
   }
 
+  // Point the mouse-aim direction along the jet's nose, choosing the yaw/pitch pair (there are two for every
+  // direction: (y, p) and (y + π, π - p)) nearest the current one, so the view never jumps 180° over the top.
+  aimFromNose(p) {
+    const n = tv3.copy(FWD).applyQuaternion(p.q);
+    const y1 = Math.atan2(n.x, n.z), p1 = -Math.asin(clamp(n.y, -1, 1));
+    const y2 = wrapPI(y1 + Math.PI), p2 = wrapPI(Math.PI - p1);
+    const d = (y, q) => Math.abs(wrapPI(y - (this.aimYaw ?? y1))) + Math.abs(wrapPI(q - (this.aimPitch ?? p1)));
+    if (Math.abs(n.y) > .999 || d(y1, p1) <= d(y2, p2)) { this.aimYaw = y1; this.aimPitch = p1; } else { this.aimYaw = y2; this.aimPitch = p2; }
+  }
+
   playerControls(dt) {
     const p = this.player, k = this.keys, c = p.ctl;
     const inv = this.setup.invert ? -1 : 1;
@@ -305,11 +316,16 @@ export class Battle {
     if (this.aim && this.aimYaw != null) {
       // instructor: steer toward the aim point; keys override their own axis
       const cp = Math.cos(this.aimPitch), dir = tv3.set(Math.sin(this.aimYaw) * cp, -Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cp);
-      const ground = this.world.obstacle(p.pos.x, p.pos.z);
-      if (p.pos.y + p.vel.y * 3 < ground + 220 && dir.y < .2) { dir.y = .3; dir.normalize(); } // won't fly you into the ground
-      this.aimSteer(p, dir);
-      if (pitch) c.p = pitch; if (roll) c.r = roll; if (yaw) c.y = clamp(c.y + yaw, -1, 1);
-      c.p = clamp(c.p, -1, 1); c.r = clamp(c.r, -1, 1);
+      if (this.setup.gAssist) { // optional (Settings): won't fly you into the ground
+        const ground = this.world.obstacle(p.pos.x, p.pos.z);
+        if (p.pos.y + p.vel.y * 3 < ground + 220 && dir.y < .2) { dir.y = .3; dir.normalize(); }
+      }
+      if (pitch || roll || yaw) {
+        // keys fly the jet directly; the aim point rides along with the nose, so nothing pulls back on release
+        c.p = pitch; c.r = roll; c.y = yaw;
+        this.aimFromNose(p);
+      } else this.aimSteer(p, dir);
+      c.p = clamp(c.p, -1, 1); c.r = clamp(c.r, -1, 1); c.y = clamp(c.y, -1, 1);
       c.boost = this.held('boost') || !!k.ShiftRight; c.brake = this.held('brake'); c.fire = this.held('fire');
       return;
     }
@@ -444,8 +460,12 @@ export class Battle {
     const push = off < .45 && Math.abs(toTgt) > 2.2, toT = push ? wrapPI(toTgt + Math.PI) : toTgt;
     // bank only as much as the SIDEWAYS part of the error asks for: a point straight above or below the nose
     // is reached with pitch alone, a point off to the side tilts the wings in proportion (full bank past ~7 deg)
-    const side = off * Math.abs(Math.sin(wrapPI(toT - toLevel)));
-    const t = off > .5 ? 1 : clamp(side / .12, 0, 1), lat = t * (2 - t);
+    // fine aim (gunnery): the rudder swings the nose up to ~4 deg sideways with the wings held where they are,
+    // so small mouse movements never rock the wings; only the part of the error the rudder can't take banks
+    // (the flight path's own error = the nose's plus the sideslip the rudder is holding: that part is banked away)
+    const side = Math.max(0, off * Math.abs(Math.sin(wrapPI(toT - toLevel))) + Math.abs(p.beta || 0) - AIM_RUDDER);
+    // (inverted or near vertical, e.g. over the top of a loop, there is no horizon to level to: just pull to the point)
+    const t = off > .5 || u.y < .25 ? 1 : clamp(side / .2, 0, 1), lat = t * (2 - t);
     const rollErr = toLevel + wrapPI(toT - toLevel) * lat;
     // roll: ask for a roll RATE of ~3.5 rad/s per rad of error, as a fraction of what the jet can do right now
     const v = p.speed, rho = Math.exp(-(p.pos.y - F.href) / F.H);
@@ -455,7 +475,7 @@ export class Battle {
     const pErr = off < 1.2 ? Math.atan2(d.y, Math.max(d.z, .05)) : off * clamp(Math.cos(toTgt) * 1.5 - .3, 0, 1);
     const dn = 2.4 * pErr * Math.max(v, 60) / F.g;
     c.p = clamp(dn >= 0 ? dn / (F.gmax - 1) : dn / (1 - F.gmin), -1, 1);
-    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 4, -1, 1) * (off < .3 ? 1 : .4);
+    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 12, -1, 1) * (off < .3 ? 1 : .4);
     // energy discipline: below corner speed ease the pull; near the stall unload (same rules as the bots)
     const vs = Math.sqrt(F.g / (F.Lk * F.CLmax * rho)), e = v / (vs * Math.sqrt(F.gmax));
     if (e < 1 && c.p > 0) c.p = Math.min(c.p, clamp((e - .3) / .55, .12, 1));
@@ -1328,7 +1348,7 @@ export class Battle {
         if (this.aim && !spec) {
           if (this.aimYaw == null || this._aimInit !== this._camInitId) { this.aimYaw = nYaw; this.aimPitch = nPitch; this._aimInit = this._camInitId; }
           if (!this.held('freelook')) { const r = Math.exp(-8 * dt); this.lookOffY *= r; this.lookOffP *= r; }
-          this.camYaw = this.aimYaw + this.lookOffY; this.camPitch = clamp(this.aimPitch + this.lookOffP, -1.5, 1.5);
+          this.camYaw = this.aimYaw + this.lookOffY; this.camPitch = this.aimPitch + this.lookOffP;
         }
         if (this._recenter > 0) {
           this._recenter -= dt;

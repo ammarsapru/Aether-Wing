@@ -320,7 +320,7 @@ html.land .sthead h2{font-size:24px}
   <div id="right" class="panel pe"></div>
   <div id="bottom" class="pe">
     <div id="acname" class="title">KESTREL P-1</div>
-    <button id="stageBtn"><span class="sw" id="stageSw"></span><span id="stageLbl">Stage 1</span></button>
+    <button id="stageBtn"><span class="sw" id="stageSw"></span><span style="opacity:.65;font-size:.8em;letter-spacing:.08em">MODE &amp; MAP ▸</span><span id="stageLbl">Stage 1</span></button>
     <div class="row"><button id="statsBtn">Stats</button><button id="onlineBtn">ONLINE</button><button id="launch">LAUNCH SORTIE</button></div>
     <div id="hint">Drag to orbit the aircraft · scroll to zoom · pick a part to inspect and upgrade it</div>
   </div>
@@ -393,6 +393,7 @@ html.land .sthead h2{font-size:24px}
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Control style <select id="ctlMode" style="font:15px 'Chakra Petch';background:#0c1622;border:1px solid var(--line);color:#fff;padding:6px 8px;width:190px"><option value="aim">War Thunder style (mouse aim)</option><option value="classic">Classic (keys fly the jet)</option></select></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Classic: mouse looks around <input type="checkbox" id="mouseLook" style="width:22px;height:22px"></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Arcade handling (snappier turns) <input type="checkbox" id="arcade" style="width:22px;height:22px"></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Mouse aim: ground avoidance assist <input type="checkbox" id="gAssist" style="width:22px;height:22px"></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Mouse sensitivity <input type="range" id="sens" min="0.3" max="2.5" step="0.1" style="width:160px"></label>
       <button class="cta" id="ctlBtn">Controls (keyboard and mouse)</button>
       <button class="cta" id="maxCr">Max credits</button>
