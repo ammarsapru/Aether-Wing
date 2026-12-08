@@ -2,12 +2,12 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=50';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=50';
-import { Stamper } from './decals.js?v=50';
-import { byId, defaultParts } from './data.js?v=50';
-import { storeParts, storeDims } from './storegeo.js?v=50';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=50';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=51';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=51';
+import { Stamper } from './decals.js?v=51';
+import { byId, defaultParts } from './data.js?v=51';
+import { storeParts, storeDims } from './storegeo.js?v=51';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=51';
 
 const D = Math.PI / 180;
 
@@ -996,7 +996,7 @@ const JET_CFG = {
       { z: -6.0, w: .55, ht: .54, hb: .54, y: .42 },
       { z: -6.15, w: .53, ht: .52, hb: .52, y: .42 },
     ],
-    canopy: { z0: 3.55, z1: 1.35, y: .72, w: .4, h: .55, hb: .1, p: .55, q: .6, frames: [.3] },
+    canopy: { z0: 3.55, z1: 1.1, y: .72, w: .42, h: .62, hb: .1, p: .55, q: .6, frames: [.3] },
     engines: [{ x: 0, y: .42, z: -6.15, r: .5 }],
     inlets: [{ rake: [.35, 0], face: .82, st: [
       { z: 1.95, x: .66, y: .22, w: .24, ht: .36, hb: .36, n: 2 }, { z: 1.4, x: .66, y: .22, w: .24, ht: .36, hb: .36, n: 2 }, { z: .2, x: .6, y: .25, w: .22, ht: .32, hb: .32, n: 2 },
@@ -1164,7 +1164,7 @@ const JET_CFG = {
       { z: -6.5, w: 1.54, ht: 0.67, hb: 0.68, cy: 0.06, pts: [[.01, .25], [.08, .27], [.23, .5], [.56, .67], [.88, .66], [1.07, .59], [1.23, .45], [1.54, .32], [1.41, -.11], [1.27, -.43], [1.18, -.55], [.84, -.68], [.6, -.68], [.3, -.56], [0, -.56]] },
       { z: -7.0, w: 1.36, ht: .62, hb: .62, y: .05, n: 3 },
     ],
-    canopy: { z0: 6.45, z1: 2.4, y: 1.0, w: .52, h: .82, hb: .1, p: .6, q: .6, frames: [.25] },
+    canopy: { z0: 6.5, z1: 1.9, y: 1.0, w: .54, h: .88, hb: .1, p: .62, q: .55, frames: [.25] }, // longer, fuller aft (FG F-15C)
     engines: [{ x: .71, y: .05, z: -7.1, r: .62 }, { x: -.71, y: .05, z: -7.1, r: .62 }],
     inlets: [{ rake: [1.7, 0], face: .84, st: [
       { z: 3.1, x: 1.12, y: .29, w: .43, ht: .56, hb: .56, n: 5 }, { z: 2.3, x: 1.12, y: .29, w: .43, ht: .56, hb: .56, n: 5 }, { z: .5, x: 1.12, y: .2, w: .42, ht: .55, hb: .5, n: 4 },

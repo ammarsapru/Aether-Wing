@@ -9,9 +9,9 @@
 // p.ev event queue the game logic fills), so a remote (networked) plane animates the same way.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { taper, both, box, cyl, missileGeo } from './geo.js?v=50';
-import { inkMaterial } from './materials.js?v=50';
-import { BAY_T } from './data.js?v=50';
+import { taper, both, box, cyl, missileGeo } from './geo.js?v=51';
+import { inkMaterial } from './materials.js?v=51';
+import { BAY_T } from './data.js?v=51';
 
 export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29, GEAR: 30, GEARC: 31 };
 // MSL..MSL+7: per-slot missile collapse (hidden = 1); EJ..EJ+7: per-slot bay ejector / trapeze travel;
@@ -36,8 +36,9 @@ vec3 rigN(vec3 n){
   return n;
 }
 `;
-// (Vector4 starts w = 1; the last slot holds the gear, which must start at 0 = down and locked)
-const newRigU = () => ({ value: Array.from({ length: NV }, (_, i) => new THREE.Vector4(0, 0, 0, i === NV - 1 ? 0 : 1)) });
+// (all parts start at rest: a bare Vector4() has w = 1, which used to swing parts 3, 7, 11, ... out of place,
+// e.g. the right stabilator tilted 57 deg in the hangar and the first missile on its rail hidden)
+const newRigU = () => ({ value: Array.from({ length: NV }, () => new THREE.Vector4(0, 0, 0, 0)) });
 
 // The rig is drawn with the aircraft's own skin material (toon patch, panel lines) plus vertex colours
 // that tint each piece to its intended material (metal petals, chrome seeker heads, ...).
