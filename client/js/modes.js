@@ -2,9 +2,9 @@
 // few hooks, so a match server can own the same state later. Rendering bits (the boundary wall, beacons)
 // are read from that state in render(); nothing in the rules depends on them.
 import * as THREE from 'three';
-import { SECTORS } from './world.js?v=35';
-import { UNIT } from './ground.js?v=35';
-import { missionById } from './campaign.js?v=35';
+import { SECTORS } from './world.js?v=38';
+import { UNIT } from './ground.js?v=38';
+import { missionById } from './campaign.js?v=38';
 
 const clamp = THREE.MathUtils.clamp;
 const TEAM = ['#5fb4ff', '#ff4d5e'], NEUTRAL = '#ffd34d';
@@ -124,6 +124,23 @@ class KillMode extends Mode {
     b.scene.add(this.wall);
   }
   respawns() { return false; }
+  // outside the circle you burn; each game applies this to the aircraft it owns (online: yours)
+  outsideDamage(dt) {
+    const b = this.b;
+    for (const p of b.planes) {
+      if (!p.alive || !b.owned(p)) continue;
+      if (this.outside(p)) { p.outT = (p.outT || 0) + dt; if (p.outT > KS.grace) b.damage(p, KS.outDmg * dt * (p.stats.hp / 100), null, null); }
+      else p.outT = 0;
+    }
+  }
+  clientUpdate(dt) { if (this.rest <= 0) { this.roundT += dt; this.outsideDamage(dt); } }
+  sync() { return [this.round, this.wins, Math.round(this.radius), this.rest > 0 ? 1 : 0, this.last]; }
+  load(a) {
+    const b = this.b;
+    if (a[0] !== this.round) { this.round = a[0]; b.resetRound(); b.state = 'intro'; b.introT = 4; b.clock = KS.time; }
+    if (a[3] && !(this.rest > 0)) { const w = a[4]; b.popup(`ROUND ${this.round}`, w < 0 ? 'DRAW' : w === b.player.team ? 'YOUR TEAM TAKES IT' : 'ENEMY TEAM TAKES IT'); }
+    this.wins = a[1]; this.radius = a[2]; this.rest = a[3] ? 1 : 0; this.last = a[4];
+  }
   alive(t) { let n = 0; for (const p of this.b.planes) if (p.team === t && p.alive) n++; return n; }
   update(dt) {
     const b = this.b;
@@ -138,11 +155,7 @@ class KillMode extends Mode {
     }
     this.roundT += dt;
     this.radius = KS.r0 + (KS.r1 - KS.r0) * clamp(this.roundT / KS.shrink, 0, 1);
-    for (const p of b.planes) {
-      if (!p.alive) continue;
-      if (this.outside(p)) { p.outT = (p.outT || 0) + dt; if (p.outT > KS.grace) b.damage(p, KS.outDmg * dt * (p.stats.hp / 100), null, null); }
-      else p.outT = 0;
-    }
+    this.outsideDamage(dt);
     const a = [this.alive(0), this.alive(1)];
     if (a[0] === 0 || a[1] === 0 || b.clock <= 0) {
       const w = a[0] === a[1] ? -1 : a[0] > a[1] ? 0 : 1;
@@ -236,6 +249,11 @@ class ZoneMode extends Mode {
     if (b.clock <= 0 || !this.tickets[0] || !this.tickets[1]) b.finish();
   }
   onKill(p) { this.tickets[p.team] = Math.max(0, this.tickets[p.team] - 1); }
+  sync() { return [this.zones.map(z => [z.owner, z.capT, Math.round(z.prog * 10) / 10, z.n[0], z.n[1]]), this.tickets]; }
+  load(a) {
+    a[0].forEach((v, i) => { const z = this.zones[i]; if (z.owner !== v[0] && v[0] >= 0) this.b.toast(`Zone ${z.id} ${v[0] === this.b.player.team ? 'captured' : 'lost'}`, v[0] === this.b.player.team ? 'sub' : 'bad'); z.owner = v[0]; z.capT = v[1]; z.prog = v[2]; z.n = [v[3], v[4]]; });
+    this.tickets = a[1];
+  }
   // AI: each squad works one zone (A: Alpha+Bravo, B: Charlie, C: Delta+Echo); once their zone is held
   // they push to the nearest zone their team does not hold.
   home(p) {

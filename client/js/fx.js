@@ -1,12 +1,13 @@
-import { view, pt, local } from './view.js?v=35';
+import { view, pt, local } from './view.js?v=38';
 // In-flight effects: particles, tracers, flames, explosions.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { softTexture, toonOn } from './materials.js?v=35';
-import { missileGeo } from './geo.js?v=35';
-import { animateRig, rigBayStart } from './anim.js?v=35';
-import { Q } from './quality.js?v=35';
+import { softTexture, toonOn } from './materials.js?v=38';
+import { missileGeo, lathe, box, cyl } from './geo.js?v=38';
+import { animateRig, rigBayStart } from './anim.js?v=38';
+import { Q } from './quality.js?v=38';
 // missile motor ignition (all styles): flash size/grow (m, m/s) and life (s), smoke puff count and size (m)
+const XAX = new THREE.Vector3(1, 0, 0);
 const IGN = { size: 1.6, grow: 5, life: .1, puffs: 3, puff: .8 }, TRAIL_RAMP = 1.6; // trail: thin at launch, full after (1 - .1) / RAMP s
 
 const pVert = `attribute float aSize; attribute vec4 aCol; varying vec4 vCol; uniform float uScale;
@@ -541,6 +542,8 @@ export class FX {
         if (e.type === 'bay') rigBayStart(p, e); // internal bay: doors open now, the missile is released later ('launch')
         else if (e.type === 'launch') { if (near) this.launchFx(p, e); }
         else if (e.type === 'cm' && near) this.cmFx(p, e);
+        else if (e.type === 'cmb' && near) this.cmBurstFx(p, e);
+        else if (e.type === 'wreck' && this.near(p.pos, 5000)) this.wreckFx(p, e);
       }
       p.ev.length = 0;
     }
@@ -554,7 +557,7 @@ export class FX {
   launchFx(p, e) {
     const pyl = p.info.pylons[e.slot] ?? p.info.pylons[0]; if (!pyl) return;
     const V = this.worldOf(p, pyl, new THREE.Vector3()), S = this._s, R = Math.random;
-    const ej = e.kind === 'MR' || p.info.bays?.[e.slot] === 'main';
+    const ej = e.kind === 'MR' || e.kind === 'AG' || p.info.bays?.[e.slot] === 'main';
     if (ej) {
       const B = this._v2 ??= new THREE.Vector3(), dt = this._dt || 0; // (emitted one step back: update() advances them once more this frame)
       for (let i = 0; i < 3; i++) { S.set((R() - .5) * 4, -5 - R() * 4, (R() - .5) * 3).applyQuaternion(p.q).addScaledVector(p.vel, .97); this.ink(B.copy(V).addScaledVector(S, -dt), S, { life: .4 + R() * .25, size: 1.0, grow: 2.2, drag: .8, c0: [.82, .84, .88, .45], c1: [.9, .9, .92, 0] }); }
@@ -578,33 +581,54 @@ export class FX {
       for (let i = 0; i < 40; i++) this.smoke.emit(p.pos, V.randomDirection().multiplyScalar(25).addScaledVector(p.vel, .2), { life: 3, size: 14, grow: 18, drag: 1, c0: [.85, .87, .9, .7], c1: [.9, .9, .92, 0] });
     }
   }
+  // One burst of a jet's dispenser program: a cartridge pop at each dispenser that fired, a puff of
+  // ejection smoke and the chaff bundles, which blow open into a glittering cloud and stall in the airflow.
+  cmBurstFx(p, e) {
+    const V = new THREE.Vector3(), S = this._s, E = new THREE.Vector3(), R = Math.random;
+    const disp = p.info.dispensers?.length ? p.info.dispensers : [new THREE.Vector3(0, -.4, -(p.info.length || 12) * .3)];
+    const up = e.dir === 'up', side = e.dir === 'side';
+    e.sides.forEach((sx, i) => {
+      const d = disp[(e.n * e.sides.length + i) % disp.length];
+      V.copy(d); if (up) V.y = Math.abs(d.y) * .9;
+      this.worldOf(p, V, V);
+      E.set(up ? sx * .45 : side ? sx : sx * .3, up ? 1 : side ? -.35 : -1, -.2).normalize().applyQuaternion(p.q);
+      this.glow.emit(V, S.copy(p.vel).addScaledVector(E, 8), { life: .07, size: 3.2, grow: 14, c0: [4, 3.6, 2.8, 1], c1: [3, 1.4, .3, 0] });
+      this.ink(V, S.copy(p.vel).multiplyScalar(.82).addScaledVector(E, 10), { life: .5 + R() * .2, size: 1.1, grow: 3.5, drag: 2.5, c0: [.88, .88, .9, .5], c1: [.95, .95, .97, 0] });
+      if (i < e.chaff) (this.chaff ??= []).push({ pos: V.clone(), vel: S.copy(p.vel).addScaledVector(E, 18).clone(), t: 0, life: 2.4 + R() * .6, n: 7, rad: 0 });
+    });
+  }
+  // Chaff: the bundle's speed bleeds off fast (light dipoles, huge drag), the cloud blooms then slowly settles.
   updateChaff(dt) {
     if (!this.chaff?.length) return;
     const V = this._v, S = this._s, R = Math.random;
     for (const c of this.chaff) {
-      c.t += dt; c.vel.multiplyScalar(Math.max(0, 1 - dt * 1.6)); c.vel.y -= 3 * dt; c.pos.addScaledVector(c.vel, dt);
-      const rad = 1.2 + c.t * 8, k = 1 - c.t / c.life;
+      c.t += dt; c.vel.multiplyScalar(Math.exp(-dt * 3.2)); c.vel.y += (-2.2 - c.vel.y) * Math.min(1, dt * 2); c.pos.addScaledVector(c.vel, dt);
+      const rad = (c.rad ?? 0) + 1.2 + 9 * (1 - Math.exp(-c.t * 2.2)), k = 1 - c.t / c.life;
       for (let i = 0; i < c.n; i++) {
         V.randomDirection().multiplyScalar(rad * Math.cbrt(R())).add(c.pos);
-        const b = 1.6 + R() * 1.6;
-        this.glow.emit(V, S.copy(c.vel), { life: .04 + R() * .09, size: (.35 + R() * .6) * (.5 + .5 * k), c0: [b, b, b * 1.12, 1], c1: [b * .6, b * .62, b * .7, 0] });
+        const b = 1.4 + R() * 1.8;
+        this.glow.emit(V, S.copy(c.vel), { life: .04 + R() * .09, size: (.3 + R() * .55) * (.45 + .55 * k), c0: [b, b, b * 1.12, 1], c1: [b * .6, b * .62, b * .7, 0] });
       }
     }
     this.chaff = this.chaff.filter(c => c.t < c.life);
   }
-  // Burning flares (game objects: pos/vel/life): flickering white-hot core and a smoke trail.
+  // Burning flares (game objects: pos/vel/life/max/t): ignition flash, a white-hot magnesium core that flickers,
+  // then dims and reddens as it burns out; a smoke trail that thins with it.
   flareFx(flares, dt) {
     const ZERO = this._s.set(0, 0, 0), m = this._fl ??= new WeakMap();
     for (const f of flares) {
       if (!this.near(f.pos, 5000)) continue;
-      const k = Math.min(1, f.life / .6), fl = .7 + .6 * Math.random();
-      this.glow.emit(f.pos, ZERO, { life: .06, size: (2.6 + 2.4 * fl) * k, c0: [4, 3.8, 3.4, 1], c1: [3.5, 2, .8, 0] }); // white-hot core
-      this.glow.emit(f.pos, ZERO, { life: .06, size: (7 + 3 * fl) * k, c0: [1.5, .95, .45, .55], c1: [1.2, .5, .15, 0] }); // flickering halo
+      const t = f.t ?? 1, max = f.max ?? 2.5, left = f.life / max;
+      const ign = t < .06 ? .35 : Math.min(1, .35 + (t - .06) / .18 * .65); // pellet lights, then flares up
+      const out = Math.min(1, left / .3), k = ign * out, fl = .7 + .6 * Math.random(), red = 1 - out;
+      this.glow.emit(f.pos, ZERO, { life: .06, size: (2.4 + 2.6 * fl) * k, c0: [4, 3.8 - red * 1.6, 3.4 - red * 2.6, 1], c1: [3.5, 2 - red, .8 - red * .6, 0] });
+      this.glow.emit(f.pos, ZERO, { life: .06, size: (7 + 3 * fl) * k, c0: [1.5, .95 - red * .3, .45 - red * .3, .55], c1: [1.2, .5, .15, 0] });
       let acc = (m.get(f) ?? 0) + dt;
       while (acc >= 1 / 30) {
         acc -= 1 / 30;
-        if (this.anime && this.near(f.pos, 2500)) this.toon.emit(f.pos, this._v.set(0, 2, 0), { life: 1.1, size: 2.6, grow: 5, drag: .8, hot: 1, c0: [1, .97, .92, 1], c1: [.78, .8, .9, 0] });
-        else this.smoke.emit(f.pos, this._v.set(0, 2, 0), { life: 1.6, size: 4, grow: 7, c0: [1, 1, 1, .6], c1: [1, 1, 1, 0] });
+        if (k < .15) continue;
+        if (this.anime && this.near(f.pos, 2500)) this.toon.emit(f.pos, this._v.set(0, 2, 0), { life: 1.1, size: 2.6 * k, grow: 5, drag: .8, hot: 1, c0: [1, .97, .92, 1], c1: [.78, .8, .9, 0] });
+        else this.smoke.emit(f.pos, this._v.set(0, 2, 0), { life: 1.8, size: 3.5 * k, grow: 7, c0: [1, 1, 1, .55 * k], c1: [1, 1, 1, 0] });
       }
       m.set(f, acc);
     }
@@ -626,38 +650,82 @@ export class FX {
     }
     if (motor) this.glow.emit(m.pos, S.set(0, 0, 0), { life: .06, size: (m.rocket ? 6 : 9) * ign * ign, c0: [3, 2.4, 1.4, 1], c1: [3, 1, .2, 0] });
   }
-  // In-flight missile bodies (one instanced draw) and the motor-ignition flash/puff.
+  // In-flight weapon bodies: one instanced draw per type (IR, radar, long-range, rockets, bombs, guided
+  // bombs, AGMs), each with its own release motion, plus the motor-ignition flash/puff.
+  //   IR: lights on the rail, snaps into the airflow, rolls slowly (rollerons).
+  //   Radar / long-range / AGM: pushed clear level, nose sagging, then the motor lights and it pitches into its path.
+  //   Bombs: fall away level, then nose over into the fall with a damped fin wobble.
+  //   Guided bombs: the same drop, then the canards bite: tracks its path with small steering corrections.
   missileFx(missiles, dt) {
-    if (!this.mslMesh) {
-      const g = mergeGeometries(missileGeo(3.2, .1).map(x => { x = x.index ? x.toNonIndexed() : x; for (const k of Object.keys(x.attributes)) if (k !== 'position' && k !== 'normal') x.deleteAttribute(k); if (!x.attributes.normal) x.computeVertexNormals(); return x; }));
-      this.mslMesh = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0xdfe3e8, metalness: .3, roughness: .45 }), 64);
-      this.mslMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mslMesh.frustumCulled = false;
-      this.scene.add(this.mslMesh);
-      this._mr = new WeakMap(); this._mq = new THREE.Quaternion(); this._mq2 = new THREE.Quaternion();
+    if (!this.wpnMesh) {
+      const strip = parts => mergeGeometries(parts.map(x => { x = x.index ? x.toNonIndexed() : x; for (const k of Object.keys(x.attributes)) if (k !== 'position' && k !== 'normal') x.deleteAttribute(k); if (!x.attributes.normal) x.computeVertexNormals(); return x; }));
+      const fins = (r, len, z, h = 2.6, l = .16, rot = Math.PI / 4) => [0, 1, 2, 3].map(k => box(.015, r * h, len * l).translate(0, r * h * .42, z).rotateZ(k * Math.PI / 2 + rot));
+      const bombBody = (len, r) => lathe([[.001, len * .5], [r * .55, len * .4], [r, len * .2], [r, -len * .2], [r * .45, -len * .42], [r * .4, -len * .5]], 12);
+      const G = {
+        ir: [missileGeo(2.9, .08), 0xe4e7ea],
+        radar: [missileGeo(3.6, .11), 0xf0f1f2],
+        lr: [[...missileGeo(3.9, .17), ...fins(.17, 3.9, -.2, 1.8, .3, 0)], 0xd4d8dc],
+        rkt: [missileGeo(1.7, .04), 0xa4a9ae],
+        bomb: [[bombBody(2.3, .17), ...fins(.17, 2.3, -2.3 * .4), cyl(.172, .172, .1, 12).translate(0, 0, 2.3 * .25)], 0x76825a],
+        gbu: [[bombBody(2.9, .17), ...fins(.17, 2.9, -2.9 * .4), new THREE.SphereGeometry(.085, 10, 8).translate(0, 0, 1.45), ...fins(.17, 2.9, 2.9 * .33, 1.8, .08, 0)], 0x85896a],
+        agm: [[...missileGeo(2.5, .15), ...fins(.15, 2.5, -.12, 2.6, .32)], 0xb9bdc1],
+      };
+      this.wpnMesh = {};
+      for (const [k, [parts, col]] of Object.entries(G)) {
+        const m = new THREE.InstancedMesh(strip(parts), new THREE.MeshStandardMaterial({ color: col, metalness: .3, roughness: .5 }), k === 'rkt' ? 96 : 48);
+        m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0;
+        this.scene.add(m); this.wpnMesh[k] = m;
+      }
+      this._mr = new WeakMap(); this._mq = new THREE.Quaternion(); this._mq2 = new THREE.Quaternion(); this._mq3 = new THREE.Quaternion(); this._me = new THREE.Euler();
     }
-    const V = this._v, S = this._s, Q = this._mq, Q2 = this._mq2, M = this._m, R = Math.random, FWD = this._fwd ??= new THREE.Vector3(0, 0, 1);
-    let n = 0;
+    const V = this._v, S = this._s, Q = this._mq, Q2 = this._mq2, Q3 = this._mq3, E = this._me, M = this._m, R = Math.random, FWD = this._fwd ??= new THREE.Vector3(0, 0, 1);
+    const cnt = {}; for (const k in this.wpnMesh) cnt[k] = 0;
     for (const m of missiles) {
+      const K = m.kind;
       let r = this._mr.get(m);
-      if (!r) { r = { q: (m.owner?.q ?? Q.identity()).clone(), lit: false }; this._mr.set(m, r); }
-      const K = m.kind, motor = m.motor ?? (m.rocket ? m.t < .45 : K && m.t >= K.drop && m.t < K.drop + K.burn);
+      if (!r) {
+        const type = m.rocket ? 'rkt' : K?.ag ? K.ag : K?.cls === 'SR' ? 'ir' : K?.cls === 'LR' || K?.name === 'SAM' ? 'lr' : 'radar';
+        r = { q: (m.owner?.q && !m.owner.isUnit ? m.owner.q : null)?.clone() ?? null, lit: false, type, ph: R() * 6.28 };
+        this._mr.set(m, r);
+      }
+      const motor = m.motor ?? (m.rocket ? m.t < .45 : K && m.t >= K.drop && m.t < K.drop + K.burn);
       if (motor && !r.lit) {
-        r.lit = true;
+        r.lit = true; r.litT = m.t;
         if (this.near(m.pos, 2500)) { // motor ignition: a small, short hot flash (~0.1 s) and a thin wisp of smoke
           const B = this._v2 ??= new THREE.Vector3(); // particles move with the missile: emit one step back (update() advances them this frame)
           this.glow.emit(B.copy(m.pos).addScaledVector(m.vel, -dt), S.copy(m.vel), { life: IGN.life, size: m.rocket ? 1.8 : IGN.size, grow: IGN.grow, c0: [3.2, 2.7, 1.9, 1], c1: [2.6, 1.1, .3, 0] });
           for (let i = 0; i < IGN.puffs; i++) { S.randomDirection().multiplyScalar(2.5).addScaledVector(m.vel, .7); this.ink(B.copy(m.pos).addScaledVector(S, -dt), S, { life: .45 + R() * .3, size: IGN.puff, grow: 1.6, drag: 1.5, c0: [.95, .95, .97, .5], c1: [.88, .9, .93, 0] }); }
         }
       }
-      if (m.rocket || n >= 64 || !this.near(m.pos, 1800)) continue;
-      const sp = m.vel.length();
-      if (sp > 1) Q2.setFromUnitVectors(FWD, V.copy(m.vel).divideScalar(sp)); else Q2.copy(r.q);
-      Q.copy(r.q).slerp(Q2, Math.min(1, m.t / .6)); // leaves the rail aligned with the launcher, then weathervanes
-      const sc = K?.cls === 'MR' ? 3.6 / 3.2 : 2.9 / 3.2;
-      M.compose(m.pos, Q, S.set(sc, sc, sc));
-      this.mslMesh.setMatrixAt(n++, M);
+      const mesh = this.wpnMesh[r.type];
+      if (cnt[r.type] >= mesh.instanceMatrix.count || !this.near(m.pos, r.type === 'rkt' ? 900 : 1800)) continue;
+      const sp = m.vel.length(), t = m.t;
+      if (sp > 1) Q2.setFromUnitVectors(FWD, V.copy(m.vel).divideScalar(sp)); else Q2.copy(r.q ?? Q.identity());
+      const q0 = r.q ?? Q2;
+      switch (r.type) {
+        case 'rkt': Q.copy(Q2).multiply(Q3.setFromAxisAngle(FWD, t * 22)); break;
+        case 'ir': Q.copy(q0).slerp(Q2, Math.min(1, t / .3)).multiply(Q3.setFromAxisAngle(FWD, t * 6 + r.ph)); break;
+        case 'radar': case 'lr': case 'agm': {
+          const drop = K?.drop ?? 0, sag = (r.type === 'lr' ? .16 : .1) * Math.min(1, t / Math.max(drop, .05));
+          Q.copy(q0).multiply(Q3.setFromAxisAngle(XAX, sag)); // nose sags while it falls clear
+          if (r.lit || t > drop) Q.slerp(Q2, Math.min(1, (t - (r.litT ?? drop)) / (r.type === 'agm' ? .5 : .35)));
+          break;
+        }
+        case 'bomb': case 'gbu': {
+          const guided = r.type === 'gbu' && t > (K?.drop ?? 1e9);
+          const s = guided ? Math.min(1, .3 + (t - K.drop) * 2.5) : 1 - Math.exp(-t * 1.4);
+          Q.copy(q0).slerp(Q2, s);
+          const wob = .14 * Math.exp(-t / .9) * Math.sin(t * 9 + r.ph); // fins catch the air: damped pitch/yaw wobble
+          E.set(wob, wob * .6 * Math.cos(t * 7), guided ? .0 : t * .35);
+          if (guided) { E.x += .03 * Math.sin(t * 13 + r.ph); E.y += .035 * Math.sin(t * 17); } // canard steering corrections
+          Q.multiply(Q3.setFromEuler(E));
+          break;
+        }
+      }
+      M.compose(m.pos, Q, S.set(1, 1, 1));
+      mesh.setMatrixAt(cnt[r.type]++, M);
     }
-    this.mslMesh.count = n; this.mslMesh.instanceMatrix.needsUpdate = true; this.mslMesh.visible = n > 0;
+    for (const k in this.wpnMesh) { const mesh = this.wpnMesh[k]; mesh.count = cnt[k]; mesh.visible = cnt[k] > 0; if (cnt[k]) mesh.instanceMatrix.needsUpdate = true; }
   }
 
   tracers(bullets, camPos) {
@@ -737,6 +805,79 @@ export class FX {
     this.light.position.copy(p); this.light.intensity = 4e5 * big;
   }
 
+  // ---------- wrecks ----------
+  // Kill: a torn-off wing tumbles away from the side that lost it; a breakup is handled by debris() on explode.
+  wreckFx(p, e) {
+    if (e.mode !== 'wing') return;
+    const tip = p.info.wingtips?.find(w => Math.sign(w.x) === e.side) ?? new THREE.Vector3(e.side * 5, 0, -1);
+    const span = Math.abs(tip.x) * .75, chord = Math.max(1.5, (p.info.length || 12) * .2);
+    const pos = this.worldOf(p, new THREE.Vector3(tip.x * .55, 0, tip.z * .5), new THREE.Vector3());
+    const vel = new THREE.Vector3(e.side * 14, 6, -10).applyQuaternion(p.q).add(p.vel);
+    this.addDebris(pos, vel, p.q, [span, .18, chord], 0x8d939b, 2.2, .0025, true);
+  }
+  // Chunks of a jet flung out by a breakup or an impact: plates and boxes that tumble, slow in the air,
+  // fall, trail fire and smoke, and burst into dust when they hit the ground.
+  debris(p, n, ground) {
+    const R = Math.random, L = p.info.length || 12, base = p.vel.clone().multiplyScalar(ground ? .1 : .6);
+    for (let i = 0; i < n; i++) {
+      const v = new THREE.Vector3().randomDirection().multiplyScalar(25 + R() * (ground ? 35 : 55)).add(base);
+      if (ground) v.y = Math.abs(v.y) + 15;
+      const big = i === 0 && !ground, sz = big ? [L * .2, L * .12, L * .45] : [L * (.04 + R() * .1), L * (.02 + R() * .04), L * (.05 + R() * .14)];
+      this.addDebris(p.pos.clone(), v, p.q, sz, i % 3 ? 0x3b3f45 : 0x7d838b, big ? 1.5 : 4 + R() * 6, big ? .0015 : .004 + R() * .006, R() < .6);
+    }
+  }
+  addDebris(pos, vel, q, [w, h, d], col, spin, cd, burn) {
+    this.debrisMats ??= new Map(); this.debrisGeo ??= new THREE.BoxGeometry(1, 1, 1);
+    if (!this.debrisMats.has(col)) this.debrisMats.set(col, new THREE.MeshStandardMaterial({ color: col, metalness: .4, roughness: .6 }));
+    if ((this.debrisList ??= []).length > 48) { const o = this.debrisList.shift(); this.scene.remove(o.mesh); }
+    const mesh = new THREE.Mesh(this.debrisGeo, this.debrisMats.get(col));
+    mesh.scale.set(w, h, d); mesh.position.copy(pos); mesh.quaternion.copy(q);
+    this.scene.add(mesh);
+    const w3 = new THREE.Vector3().randomDirection().multiplyScalar(spin);
+    this.debrisList.push({ mesh, vel: vel.clone(), w: w3, cd, burn, t: 0, life: 14 });
+  }
+  updateDebris(dt) {
+    if (!this.debrisList?.length) return;
+    const S = this._s, R = Math.random, Q = this._q;
+    for (const o of this.debrisList) {
+      o.t += dt; const m = o.mesh, sp = o.vel.length();
+      o.vel.multiplyScalar(1 / (1 + o.cd * sp * dt)); o.vel.y -= 18 * dt;
+      m.position.addScaledVector(o.vel, dt);
+      const wl = o.w.length(); if (wl > 1e-3) { Q.setFromAxisAngle(S.copy(o.w).divideScalar(wl), wl * dt); m.quaternion.premultiply(Q); }
+      if (o.burn && o.t < 6 && this.near(m.position, 4000)) {
+        this.glow.emit(m.position, S.copy(o.vel).multiplyScalar(.2), { life: .3, size: 4 + 3 * R(), grow: 6, c0: [3, 1.5, .5, 1], c1: [1, .25, 0, 0] });
+        if (R() < .6) this.ink(m.position, S.randomDirection().multiplyScalar(2), { life: 2, size: 3, grow: 7, c0: [.14, .14, .15, .7], c1: [.45, .45, .47, 0] });
+      }
+      const gh = this.groundH ? this.groundH(m.position.x, m.position.z) : -1e9;
+      if (m.position.y < gh + .5) {
+        o.life = 0;
+        if (this.near(m.position, 4000)) {
+          for (let i = 0; i < 4; i++) this.ink(m.position, S.randomDirection().multiplyScalar(8).setY(4 + R() * 8), { life: 2.2, size: 4, grow: 6, drag: 1.5, c0: [.55, .5, .42, .7], c1: [.7, .66, .6, 0] });
+          if (o.burn) this.glow.emit(m.position, S.set(0, 6, 0), { life: .4, size: 10, grow: 14, c0: [3, 1.6, .5, 1], c1: [1, .2, 0, 0] });
+        }
+      }
+      if (o.t > o.life) o.life = 0;
+      if (o.life <= 0) this.scene.remove(m);
+    }
+    this.debrisList = this.debrisList.filter(o => o.life > 0);
+  }
+  // Where a jet hit the ground: a fire that dies down under a rising, wind-leaning smoke column.
+  crashSite(pos) {
+    (this.sites ??= []).push({ pos: pos.clone(), t: 0, life: 16 });
+    if (this.sites.length > 6) this.sites.shift();
+  }
+  updateSites(dt) {
+    if (!this.sites?.length) return;
+    const S = this._s, V = this._v, R = Math.random;
+    for (const c of this.sites) {
+      c.t += dt; if (!this.near(c.pos, 7000)) continue;
+      const k = 1 - c.t / c.life;
+      if (R() < dt * 14 * k) this.smoke.emit(V.copy(c.pos).add(S.set((R() - .5) * 8, 0, (R() - .5) * 8)), S.set(3 + R() * 2, 14 + R() * 8, 1), { life: 7, size: 12, grow: 9, drag: .2, c0: [.12, .11, .11, .75 * k], c1: [.42, .42, .44, 0] });
+      if (c.t < 7 && R() < dt * 20) this.glow.emit(V.copy(c.pos).add(S.set((R() - .5) * 10, R() * 2, (R() - .5) * 10)), S.set(0, 8 + R() * 6, 0), { life: .5, size: 7 + R() * 6, grow: 6, c0: [3, 1.5, .4, 1], c1: [1, .2, 0, 0] });
+    }
+    this.sites = this.sites.filter(c => c.t < c.life);
+  }
+
   hit(p, v) {
     const V = new THREE.Vector3();
     for (let i = 0; i < 6; i++) { V.randomDirection().multiplyScalar(30).addScaledVector(v, .8); this.glow.emit(p, V, { life: .25, size: 2.5, c0: [3, 2.6, 1.5, 1], c1: [2, .8, .2, 0] }); }
@@ -745,7 +886,7 @@ export class FX {
 
   update(dt, cam) {
     this._cam = cam.position;
-    this.updateChaff(dt);
+    this.updateChaff(dt); this.updateDebris(dt); this.updateSites(dt);
     this.smoke.mat.uniforms.uScale.value = this.glow.mat.uniforms.uScale.value = view.h / (2 * Math.tan(cam.fov * Math.PI / 360));
     this.smoke.update(dt); this.glow.update(dt);
     if (this.anime) { this.toon.mat.uniforms.uScale.value = this.glow.mat.uniforms.uScale.value; this.toon.update(dt); this.ribbons.update(dt, cam); }

@@ -2,10 +2,10 @@
 // air-to-ground missiles, SAM launches, ground lock, CCIP and the airbase rearm. Game logic only (plain data
 // on planes, units and projectiles); installed onto Battle.prototype by battle.js.
 import * as THREE from 'three';
-import { WEAPONS, AG, ammoFor } from './weapons.js?v=35';
-import { UNIT } from './ground.js?v=35';
-import { BAY_T } from './data.js?v=35';
-import { sfx } from './audio.js?v=35';
+import { WEAPONS, AG, ammoFor } from './weapons.js?v=38';
+import { UNIT } from './ground.js?v=38';
+import { BAY_T } from './data.js?v=38';
+import { sfx } from './audio.js?v=38';
 
 const V = () => new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
@@ -14,6 +14,7 @@ const a1 = V(), a2 = V(), a3 = V(), ZERO = V(), RP = V(), RV = V();
 const D2R = Math.PI / 180;
 
 export const FAM = { SR: 'ir', MR: 'radar', LR: 'lr' }; // AA missile family → weapon id
+export const CLS = { ir: 'SR', radar: 'MR', lr: 'LR' };
 const AA = ['ir', 'radar', 'lr'], AGW = ['rkt', 'bomb', 'gbu', 'agm'];
 export const XP_GROUND = 40;
 
@@ -32,7 +33,7 @@ export const Arms = {
   armPlane(p, load) {
     const { ammo, slots } = ammoFor(load);
     p.load = load; p.ammoMax = ammo; p.slotsOf = slots;
-    p.groups = [...(AA.some(w => ammo[w]) ? ['aa'] : []), ...AGW.filter(w => ammo[w])];
+    p.groups = [...AA, ...AGW].filter(w => ammo[w]); // each missile type is its own group (number keys 1…n)
     p.sel = 0; p.slotFull = [];
   },
   rearm(p) { p.ammo = { ...p.ammoMax }; this.syncOrd(p); },
@@ -69,9 +70,17 @@ export const Arms = {
   },
   cycleWeapon(p = this.player) {
     if (!p.groups?.length) return;
-    p.sel = (p.sel + 1) % p.groups.length; p.gTarget = null; p.gLockT = 0; p.gLocked = false;
-    const g = p.groups[p.sel];
-    this.toast(g === 'aa' ? 'Air-to-air missiles' : WEAPONS[g].name, 'sub'); sfx('click');
+    this.selectWeapon(p, (p.sel + 1) % p.groups.length);
+  },
+  // number keys: pick weapon group i directly (hot swap mid-flight)
+  selectWeapon(p, i) {
+    if (!p.groups?.length || !p.alive) return;
+    if (i >= p.groups.length) { this.toast(`No weapon ${i + 1} on this loadout`, 'bad'); return; }
+    if (i === p.sel) return;
+    p.sel = i; p.gTarget = null; p.gLockT = 0; p.gLocked = false;
+    if (CLS[p.groups[i]]) { p.lockT = 0; p.locked = false; } // a new seeker has to lock again
+    const g = p.groups[i];
+    this.toast(`${i + 1} · ${WEAPONS[g].name} (${this.groupAmmo(p, g)})`, 'sub'); sfx('click');
   },
   groupLabel(g) { return g === 'aa' ? 'AAM' : WEAPONS[g].short; },
   groupAmmo(p, g) { return g === 'aa' ? AA.reduce((n, w) => n + (p.ammo[w] || 0), 0) : p.ammo[g] || 0; },
@@ -82,14 +91,15 @@ export const Arms = {
     g ??= p.isPlayer ? p.groups[p.sel] : p.ac.era === 'jet' && p.ord > 0 ? 'aa' : 'rkt';
     if (!g) return;
     if (this.groupAmmo(p, g) <= 0) { if (p.isPlayer) this.toast(`${this.groupLabel(g)} empty · rearm at your airbase`, 'bad'); return; }
-    if (g === 'aa') return this.fireAA(p);
+    if (g === 'aa' || CLS[g]) return this.fireAA(p, CLS[g]);
     if (g === 'rkt') return this.fireRockets(p);
     return this.fireAG(p, g);
   },
-  fireAA(p) {
+  fireAA(p, cls) {
     const tgt = p.target?.alive ? p.target : null;
-    const locked = !!(p.locked && p.lockIn && tgt);
-    let w = locked && p.lockW && p.ammo[FAM[p.lockW.cls]] > 0 ? p.lockW : this.pickWeapon(p, tgt ? tgt.pos.distanceTo(p.pos) : 0);
+    let locked = !!(p.locked && p.lockIn && tgt);
+    let w = locked && p.lockW && p.ammo[FAM[p.lockW.cls]] > 0 && (!cls || p.lockW.cls === cls) ? p.lockW : cls ? p.wpn?.[cls] : this.pickWeapon(p, tgt ? tgt.pos.distanceTo(p.pos) : 0);
+    if (cls && w !== p.lockW) locked = false; // the lock belonged to another seeker
     if (!w) return;
     const slot = this.shot(p, FAM[w.cls]); p.ordT = .6;
     const bay = p.info.bays?.[slot];
@@ -121,10 +131,11 @@ export const Arms = {
     const K = AGK[g], pyl = p.info.pylons[slot] || ZERO;
     const pos = V().copy(pyl).applyQuaternion(p.q).add(p.pos);
     const vel = p.vel.clone().addScaledVector(a1.copy(UP).applyQuaternion(p.q), -EJECT);
-    this.missiles.push({
+    const m = {
       isMissile: true, kind: K, pos, vel, owner: p, team: p.team, t: 0, target: target ?? null,
       life: K.life, arm: K.arm, dmg: K.dmg, fuse: 0, decoy: null, lost: false, search: 0, slot, alt0: p.pos.y,
-    });
+    };
+    this.missiles.push(m); this.netSendFire(m, g);
     p.ev.push({ type: 'launch', slot, kind: g === 'agm' ? 'MR' : 'AG', bay: p.info.bays?.[slot] || null });
     if (p.isPlayer) sfx(g === 'agm' ? 'missile' : 'click'); else if (g === 'agm' && this.camDist(pos) < 1500) sfx('missile', .3);
   },
@@ -134,13 +145,17 @@ export const Arms = {
   agBlast(m, cd) {
     const K = m.kind, ag = K?.ag, blast = ag ? K.blast : AG.rkt.blast, dmg = ag ? m.dmg : AG.rkt.dmg;
     const h = this.world.height(m.pos.x, m.pos.z); if (m.pos.y < h + 1) m.pos.y = h + 1;
-    if (m.arm <= 0 || !ag) for (const u of this.ground.blast(m.pos, blast, dmg, m.team)) this.unitKilled(u, m.owner);
+    if (!m.ghost && (m.arm <= 0 || !ag)) {
+      if (this.isHost) for (const u of this.ground.blast(m.pos, blast, dmg, m.team)) this.unitKilled(u, m.owner);
+      else { const list = this.ground.blastHits(m.pos, blast, dmg, m.team).map(([u, d]) => [u.id, Math.round(d)]); if (list.length) this.net.send({ t: 'uhit', to: this.net.room?.host, list, by: this.ref(m.owner) }); }
+    }
     this.fx.explosion(m.pos, ZERO, ag ? clamp(blast / 36, .5, 1.4) : .35);
     if (cd < 4000) sfx('boom', ag ? .8 : .3);
     if (ag && cd < 1500) this.camShake = Math.max(this.camShake, .35 * (1 - cd / 1500));
   },
   unitKilled(u, by) {
     const U = UNIT[u.type];
+    if (this.net && this.isHost) this.netEvent({ t: 'ukill', u: u.id, by: this.ref(by) });
     if (by && !by.isUnit) by.gKills = (by.gKills || 0) + 1;
     if (by?.isPlayer) { this.stats.ground = (this.stats.ground || 0) + 1; this.popup('TARGET DESTROYED', `${U.name} · +${XP_GROUND} XP`); sfx('xp'); }
     this.feed.unshift({ t: 6, k: by?.name ?? '—', kt: by?.team ?? 2, v: U.name, vt: u.team, kp: !!by?.isPlayer, vp: false });
@@ -152,7 +167,9 @@ export const Arms = {
     if (b.owner?.isUnit) return false;
     const u = this.ground.hitTest(from, b.pos, b.team, .5);
     if (!u) return false;
-    if (this.ground.hurt(u, b.dmg * (u.type === 'tank' ? .35 : .7))) this.unitKilled(u, b.owner);
+    const d = b.dmg * (u.type === 'tank' ? .35 : .7);
+    if (!this.isHost) this.net.send({ t: 'uhit', to: this.net.room?.host, list: [[u.id, Math.round(d * 10) / 10]], by: this.ref(b.owner) });
+    else if (this.ground.hurt(u, d)) this.unitKilled(u, b.owner);
     if (this.camDist(b.pos) < 1200) this.fx.hit(b.pos, ZERO);
     return true;
   },
@@ -160,10 +177,11 @@ export const Arms = {
     const pos = V().copy(u.pos); pos.y += 8;
     const dir = a1.copy(target.pos).sub(pos).normalize(); dir.y = Math.max(dir.y, .55); dir.normalize();
     const K = this.SAMK;
-    this.missiles.push({
+    const m = {
       isMissile: true, kind: K, pos, vel: dir.clone().multiplyScalar(70), owner: u, team: u.team, t: 0, target,
       life: K.life, arm: .8, dmg: K.dmg, fuse: K.fuse, decoy: null, lost: false, search: 0, slot: 0, alt0: pos.y,
-    });
+    };
+    this.missiles.push(m); this.netSendFire(m, 'SAM');
     if (target.isPlayer) this.toast('SAM LAUNCH', 'bad');
     if (this.camDist(pos) < 3000) sfx('missile', .4);
   },
@@ -274,7 +292,7 @@ Arms.drawGroundHUD = function (c, W, H) {
   const g = P.groups[P.sel], R = '#ff4d5e', Y = '#ffd34d', G = '#7dffb0';
   c.save(); c.textAlign = 'center'; c.font = '600 11px "Chakra Petch",system-ui';
   // enemy ground units in view while a ground weapon is selected
-  if (g && g !== 'aa' && this.ground.any) {
+  if (g && g !== 'aa' && !CLS[g] && this.ground.any) {
     c.strokeStyle = 'rgba(255,140,110,.75)'; c.lineWidth = 1.4;
     for (const u of this.ground.units) {
       if (!u.alive || u.team === P.team || u === P.gTarget) continue;

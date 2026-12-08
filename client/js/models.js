@@ -2,11 +2,11 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=35';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=35';
-import { Stamper } from './decals.js?v=35';
-import { byId, defaultParts } from './data.js?v=35';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance } from './anim.js?v=35';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=38';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=38';
+import { Stamper } from './decals.js?v=38';
+import { byId, defaultParts } from './data.js?v=38';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance } from './anim.js?v=38';
 
 const D = Math.PI / 180;
 
@@ -1360,7 +1360,8 @@ function buildJet(ac, parts, mats) {
     const wg = taper({ s0: W.s0 - .4, s1: W.s1, le0: W.le0 + .4 * (W.le0 - W.le1) / (W.s1 - W.s0), le1: W.le1, c0: W.c0 + .4 * (W.c0 - W.c1) / (W.s1 - W.s0), c1: W.c1, t0: W.t0 ?? .055, t1: .04, y: W.y, n: 4 });
     const wgs = both(wg);
     const R = new RigBuilder(mats); // flaperons (elevons on the delta) hinge on their leading edge
-    const SW = C.sweep ? rigSweep(W, C.sweep.pivot) : null; // variable sweep: the outer panels are rigged
+    const SW = C.sweep ? rigSweep(W, C.sweep.pivot) : null;
+    if (C.sweep) info.sweepPivot = C.sweep.pivot; // wingtip effects follow the swinging panels (battle.js tipAt) // variable sweep: the outer panels are rigged
     if (SW) { R.add('skin', wgs[0], SW[0]); R.add('skin', wgs[1], SW[1]); info.anim.sweep = C.sweep.max * D; }
     else B.add('skin', wgs);
     if (C.lerx) {

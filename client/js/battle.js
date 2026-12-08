@@ -1,23 +1,36 @@
-import { view, pt, local } from './view.js?v=35';
+import { view, pt, local } from './view.js?v=38';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=35';
-import { World, SECTORS, SUN_DIR } from './world.js?v=35';
-import { FX } from './fx.js?v=35';
-import { PlaneLOD } from './lod.js?v=35';
-import { AIRCRAFT, byId, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=35';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=35';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=35';
-import { makeMode, botRole, seatUsed } from './modes.js?v=35';
-import { fixLoad, botLoad, AG } from './weapons.js?v=35';
-import { GroundForce, GroundView, PADS } from './ground.js?v=35';
-import { Arms, FAM, AGK, XP_GROUND } from './arms.js?v=35';
+import { battleModel } from './models.js?v=38';
+import { World, SECTORS, SUN_DIR } from './world.js?v=38';
+import { FX } from './fx.js?v=38';
+import { PlaneLOD } from './lod.js?v=38';
+import { AIRCRAFT, byId, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=38';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=38';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=38';
+import { makeMode, botRole, seatUsed } from './modes.js?v=38';
+import { fixLoad, botLoad, AG } from './weapons.js?v=38';
+import { GroundForce, GroundView, PADS } from './ground.js?v=38';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=38';
+import { NetSync } from './netsync.js?v=38';
+import { cmProgram, cmLength } from './cm.js?v=38';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
+const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
+// per crash mode: drag cd, residual lift (×g) and its decay time, weathervane rate, body rates (pitch, yaw, roll) and their ramp-in, fire
+const WRECK_K = {
+  fire: { cd: .0006, lift: .3, liftT: 2, vane: .9, rate: [-.3, .05, .5], rampT: 2, fire: 1 },
+  wing: { cd: .0011, lift: .15, liftT: .6, vane: .7, rate: [.3, .35, 4.6], rampT: .6, fire: .8 },
+  spin: { cd: .0022, lift: 0, liftT: 1, vane: 0, rate: [0, 2.7, .35], rampT: 1.6, fire: .5 },
+  explode: { cd: .002, lift: 0, liftT: 1, vane: 0, rate: [0, 0, 0], rampT: 1, fire: 0 },
+};
+const FLARE_CD = .004;
+const AIM_RUDDER = .05; // mouse aim: sideways error (rad) flown with rudder alone // flare drag: a = -cd·|v|·v
 const MATCH_TIME = 360, SCORE_TO_WIN = 70, RESPAWN = 6;
-const V = () => new THREE.Vector3();
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0);
 const tv1 = V(), tv2 = V(), tv3 = V(), tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion();
+const te = new THREE.Euler();
 // flight-model scratch vectors (fly() only): body axes, velocity dir, lift/side dirs, accel, path rotation
 const fF = V(), fU = V(), fL = V(), fV = V(), fLd = V(), fSd = V(), fA = V(), fW = V(), fQ = new THREE.Quaternion();
 const clamp = THREE.MathUtils.clamp;
@@ -51,15 +64,44 @@ function buildMsl(cls, mods) {
 const D2R = Math.PI / 180;
 const mv1 = V(), mv2 = V(), mv3 = V(), mv4 = V(), mv5 = V();
 
+// Who flies which seat: plain data, made by the offline game or the online host and shared with every player.
+// humans: [{ id, team, name, ac, parts, load, msl }]. Humans take their team's first seats (the player's
+// squadron first); bots fill the rest with aircraft near the first human's tier.
+const SEAT_ORDER = [2, 1, 3, 0, 4];
+export function makeRoster(S, humans) {
+  const me = byId(humans[0].ac), mine = AIRCRAFT.filter(a => a.gen === me.gen), near = matchPool(me);
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)], pool = () => pick(Math.random() < .6 ? mine : near);
+  const names = [...CALLSIGNS].sort(() => Math.random() - .5);
+  const pv = slotsFor(me).map(sl => humans[0].parts?.[sl.id] ?? 0);
+  const avgTier = Math.round(pv.reduce((a, b) => a + b, 0) / Math.max(1, pv.length));
+  const seatOf = {}; // "team,sq,m" -> human
+  for (const t of [0, 1]) humans.filter(h => h.team === t).forEach((h, i) => { seatOf[`${t},${SEAT_ORDER[(i >> 2) % 5]},${i & 3}`] = h; });
+  const out = []; let ni = 0;
+  for (let team = 0; team < 2; team++) for (let sq = 0; sq < 5; sq++) for (let m = 0; m < 4; m++) {
+    const h = seatOf[`${team},${sq},${m}`];
+    if (h) { out.push({ team, sq, m, human: h.id, name: h.name, ac: h.ac, parts: h.parts, load: h.load, msl: h.msl ?? null, role: 'player' }); continue; }
+    if (!seatUsed(S, team, sq, m)) continue;
+    const ac = (S.pool ? byId(pick(S.pool)) : null) || pool();
+    const t = () => clamp(avgTier + Math.floor(Math.random() * 3) - 1, 0, 2);
+    const parts = Object.fromEntries(slotsFor(ac).map(sl => [sl.id, t()]));
+    const role = botRole(S.mode, team, m, S, sq);
+    out.push({ team, sq, m, human: null, name: names[ni++ % names.length], ac: ac.id, parts, load: botLoad(ac, parts, role), msl: ac.era === 'jet' ? mslRandom(ac) : null, role });
+  }
+  return out;
+}
+
 export class Battle {
   constructor(renderer, setup, onEnd) {
     this.renderer = renderer; this.setup = setup; this.onEnd = onEnd;
+    // online: the net link (net.js); this game simulates its own aircraft, and as host also the bots,
+    // ground units and the score. Offline this game is the host of everything.
+    this.net = setup.net ?? null; this.me = this.net ? this.net.id : 'me';
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(65, view.w / view.h, 1, 80000);
     this.world = new World(this.scene, setup.stage || 'giza', { pads: PADS });
     this.ground = new GroundForce(this.world, byId(setup.aircraft).era); this.SAMK = SAM_K; // airbases always; units when the mode deploys them
     this.anime = !!setup.style;
-    this.fx = new FX(this.scene, { anime: this.anime });
+    this.fx = new FX(this.scene, { anime: this.anime }); this.fx.groundH = (x, z) => this.world.height(x, z);
     this.lod = new PlaneLOD(this.scene); // render side: aircraft level of detail
     const pm = new THREE.PMREMGenerator(renderer);
     const envS = new THREE.Scene(); envS.add(this.world.skyMesh.clone());
@@ -83,55 +125,42 @@ export class Battle {
     this.spawnAll();
     this.mode = makeMode(setup.mode || 'sector', this); // rules: scoring, respawns, end of match, AI goals
     this.groundView = new GroundView(this.scene, this.ground); // render side
-    this.bind();
+    this.bind(); this.netInit();
     engineSound(true, byId(setup.aircraft).era);
   }
 
   // ---------- setup ----------
   spawnAll() {
-    const S = this.setup;
-    const me = byId(S.aircraft), mine = AIRCRAFT.filter(a => a.gen === me.gen), near = matchPool(me);
-    const pick = arr => arr[Math.floor(Math.random() * arr.length)], pool = () => pick(Math.random() < .6 ? mine : near);
-    const names = [...CALLSIGNS].sort(() => Math.random() - .5);
-    const pv = slotsFor(byId(S.aircraft)).map(sl => S.parts[sl.id] ?? 0);
-    const avgTier = Math.round(pv.reduce((a, b) => a + b, 0) / pv.length);
-    let ni = 0;
-    for (let team = 0; team < 2; team++) {
-      for (let sq = 0; sq < 5; sq++) {
-        for (let m = 0; m < 4; m++) {
-          const isPlayer = team === 0 && sq === 2 && m === 0;
-          if (!isPlayer && !seatUsed(S, team, sq, m)) continue;
-          const ac = isPlayer ? me : (S.pool ? byId(S.pool[Math.floor(Math.random() * S.pool.length)]) : null) || pool();
-          const t = () => clamp(avgTier + Math.floor(Math.random() * 3) - 1, 0, 2);
-          const parts = isPlayer ? S.parts : Object.fromEntries(slotsFor(ac).map(sl => [sl.id, t()]));
-          const role = isPlayer ? 'player' : botRole(S.mode, team, m, S, sq);
-          const load = fixLoad(ac, parts, isPlayer ? S.load : botLoad(ac, parts, role));
-          const mesh = battleModel(ac.id, { ...parts, load }, isPlayer ? null : TEAM_COL[team]);
-          const p = {
-            team, sq, m, isPlayer, ac, parts, mesh, name: isPlayer ? (S.callsign || 'You') : names[ni++ % names.length],
-            stats: effectiveStats(ac, parts), pos: V(), q: new THREE.Quaternion(), speed: 0, vel: V(),
-            rates: { p: 0, r: 0, y: 0 }, ctl: { p: 0, r: 0, y: 0, boost: false, brake: false, fire: false },
-            alive: true, hp: 0, dmgBy: new Map(), respawnT: 0, kills: 0, deaths: 0, assists: 0,
-            gunT: 0, gunIdx: 0, ord: 0, ordT: 0, lockT: 0, locked: false, target: null, flareT: 0, flares: 3, boost: 1,
-            ai: { think: Math.random() * .3, mode: 'patrol', phase: Math.random() * 6.28, skill: .55 + Math.random() * .4, jink: 0 },
-            invuln: 0, dying: 0, info: mesh.userData.info,
-            ev: [], // game events for the render side (weapon launch, countermeasures); drained by fx.planeFx
-          };
-          this.armPlane(p, load); p.role = role;
-          if (ac.era === 'jet') { // missile types from the fitted parts; carry penalties come off the radar missiles
-            const fit = isPlayer ? S.msl : mslRandom(ac), mr = mslMods(ac, fit, 'MR');
-            p.wpn = { SR: buildMsl('SR', mslMods(ac, fit, 'SR')), MR: buildMsl('MR', mr), LR: buildMsl('LR', mr) };
-            let cut = -mr.carry || 0;
-            for (const w of ['radar', 'lr']) { const k = Math.min(cut, p.ammoMax[w] || 0); if (k > 0) { p.ammoMax[w] -= k; cut -= k; } }
-          }
-          p.flame = ac.era === 'jet' ? this.fx.flameFor(p.info.nozzles, parts.engine ?? 0) : this.fx.stackFlames(p.info.stacks, parts.engine ?? 0);
-          if (p.flame) mesh.add(p.flame);
-          this.scene.add(mesh);
-          this.planes.push(p);
-          this.respawn(p, true);
-          if (isPlayer) this.player = p;
-        }
+    const S = this.setup, R = S.roster ?? makeRoster(S, [{ id: 'me', team: 0, name: S.callsign || 'You', ac: S.aircraft, parts: S.parts, load: S.load, msl: S.msl }]);
+    for (const seat of R) {
+      const { team, sq, m } = seat, ac = byId(seat.ac), parts = seat.parts, human = seat.human ?? null;
+      const isPlayer = human === this.me;
+      const load = fixLoad(ac, parts, seat.load);
+      const mesh = battleModel(ac.id, { ...parts, load }, isPlayer ? null : TEAM_COL[team]);
+      const p = {
+        team, sq, m, isPlayer, ac, parts, mesh, name: seat.name, idx: this.planes.length,
+        owner: human ?? 'host', human: human != null, // who simulates it: that player's game, or the host's (bots)
+        stats: effectiveStats(ac, parts), pos: V(), q: new THREE.Quaternion(), speed: 0, vel: V(),
+        rates: { p: 0, r: 0, y: 0 }, ctl: { p: 0, r: 0, y: 0, boost: false, brake: false, fire: false },
+        alive: true, hp: 0, dmgBy: new Map(), respawnT: 0, kills: 0, deaths: 0, assists: 0,
+        gunT: 0, gunIdx: 0, ord: 0, ordT: 0, lockT: 0, locked: false, target: null, flareT: 0, flares: 3, boost: 1,
+        ai: { think: Math.random() * .3, mode: 'patrol', phase: Math.random() * 6.28, skill: seat.skill ?? .55 + Math.random() * .4, jink: 0 },
+        invuln: 0, dying: 0, info: mesh.userData.info,
+        ev: [], // game events for the render side (weapon launch, countermeasures); drained by fx.planeFx
+      };
+      this.armPlane(p, load); p.role = seat.role;
+      if (ac.era === 'jet') { // missile types from the fitted parts; carry penalties come off the radar missiles
+        const fit = seat.msl, mr = mslMods(ac, fit, 'MR');
+        p.wpn = { SR: buildMsl('SR', mslMods(ac, fit, 'SR')), MR: buildMsl('MR', mr), LR: buildMsl('LR', mr) };
+        let cut = -mr.carry || 0;
+        for (const w of ['radar', 'lr']) { const k = Math.min(cut, p.ammoMax[w] || 0); if (k > 0) { p.ammoMax[w] -= k; cut -= k; } }
       }
+      p.flame = ac.era === 'jet' ? this.fx.flameFor(p.info.nozzles, parts.engine ?? 0) : this.fx.stackFlames(p.info.stacks, parts.engine ?? 0);
+      if (p.flame) mesh.add(p.flame);
+      this.scene.add(mesh);
+      this.planes.push(p);
+      this.respawn(p, true);
+      if (isPlayer) this.player = p;
     }
   }
 
@@ -142,7 +171,7 @@ export class Battle {
     p.q.setFromAxisAngle(UP, dir > 0 ? 0 : Math.PI);
     p.speed = p.stats.speed * .8;
     p.vel.copy(FWD).applyQuaternion(p.q).multiplyScalar(p.speed); p.gLoad = 1; p.aoa = 0; p.w = null; p.rates.p = p.rates.r = p.rates.y = 0;
-    p.hp = p.stats.hp; p.alive = true; p.dying = 0; p.dmgBy.clear();
+    p.hp = p.stats.hp; p.alive = true; p.dying = 0; p.wreck = null; p.cmQ = null; p.dmgBy.clear();
     this.rearm(p); p.flares = p.stats.cmCount; p.gTarget = null; p.gLockT = 0; p.gLocked = false; p.padT = 0; p.boost = 1; p.cloakT = 0;
     p.invuln = initial ? 0 : 3; p.target = null; p.lockT = 0; p.locked = false; p.launchQ = [];
     p.mesh.visible = true;
@@ -175,6 +204,7 @@ export class Battle {
       missile: () => this.fireOrdnance(this.player), flares: () => this.dropFlares(this.player),
       target: () => this.cycleTarget(), camera: () => { this.camMode = (this.camMode + 1) % 2; },
       recenter: () => { this._recenter = .45; }, wswitch: () => this.cycleWeapon(),
+      ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, () => this.selectWeapon(this.player, n - 1)])),
     };
     const bound = new Set(Object.values(this.binds).flat().filter(Boolean));
     // run the tap actions bound to this code (keys, mouse buttons or the wheel)
@@ -195,7 +225,7 @@ export class Battle {
         const k = .0028 * this.sens, lim = this.mouse.locked ? 400 : 60;
         const dx = clamp(e.movementX, -lim, lim) * k, dy = clamp(e.movementY, -lim, lim) * k * (this.setup.invert ? -1 : 1);
         if (this.held('freelook')) { this.lookOffY -= dx; this.lookOffP = clamp(this.lookOffP + dy, -1.4, 1.4); }
-        else if (this.aimYaw != null) { this.aimYaw -= dx; this.aimPitch = clamp(this.aimPitch + dy, -1.45, 1.45); }
+        else if (this.aimYaw != null) { this.aimYaw -= dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimPitch = wrapPI(this.aimPitch + dy); } // (no pitch stop: the view follows you over the top of a loop)
         return;
       }
       if ((this.mouseLook !== this.held('freelook')) && this.camMode === 0) {
@@ -253,6 +283,7 @@ export class Battle {
   held(id) { const b = this.binds[id]; return !!(b && (this.keys[b[0]] || this.keys[b[1]])); }
 
   dispose() {
+    this.netDispose?.();
     removeEventListener('keydown', this._kd); removeEventListener('keyup', this._ku); removeEventListener('blur', this._bl);
     removeEventListener('mousemove', this._mm); removeEventListener('mousedown', this._md); removeEventListener('mouseup', this._mu);
     removeEventListener('wheel', this._wh); document.removeEventListener('mouseleave', this._ml);
@@ -262,6 +293,16 @@ export class Battle {
     engineSound(false);
     this.mode.dispose();
     this.scene.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose?.(); });
+  }
+
+  // Point the mouse-aim direction along the jet's nose, choosing the yaw/pitch pair (there are two for every
+  // direction: (y, p) and (y + π, π - p)) nearest the current one, so the view never jumps 180° over the top.
+  aimFromNose(p) {
+    const n = tv3.copy(FWD).applyQuaternion(p.q);
+    const y1 = Math.atan2(n.x, n.z), p1 = -Math.asin(clamp(n.y, -1, 1));
+    const y2 = wrapPI(y1 + Math.PI), p2 = wrapPI(Math.PI - p1);
+    const d = (y, q) => Math.abs(wrapPI(y - (this.aimYaw ?? y1))) + Math.abs(wrapPI(q - (this.aimPitch ?? p1)));
+    if (Math.abs(n.y) > .999 || d(y1, p1) <= d(y2, p2)) { this.aimYaw = y1; this.aimPitch = p1; } else { this.aimYaw = y2; this.aimPitch = p2; }
   }
 
   playerControls(dt) {
@@ -275,11 +316,16 @@ export class Battle {
     if (this.aim && this.aimYaw != null) {
       // instructor: steer toward the aim point; keys override their own axis
       const cp = Math.cos(this.aimPitch), dir = tv3.set(Math.sin(this.aimYaw) * cp, -Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cp);
-      const ground = this.world.obstacle(p.pos.x, p.pos.z);
-      if (p.pos.y + p.vel.y * 3 < ground + 220 && dir.y < .2) { dir.y = .3; dir.normalize(); } // won't fly you into the ground
-      this.aimSteer(p, dir);
-      if (pitch) c.p = pitch; if (roll) c.r = roll; if (yaw) c.y = clamp(c.y + yaw, -1, 1);
-      c.p = clamp(c.p, -1, 1); c.r = clamp(c.r, -1, 1);
+      if (this.setup.gAssist) { // optional (Settings): won't fly you into the ground
+        const ground = this.world.obstacle(p.pos.x, p.pos.z);
+        if (p.pos.y + p.vel.y * 3 < ground + 220 && dir.y < .2) { dir.y = .3; dir.normalize(); }
+      }
+      if (pitch || roll || yaw) {
+        // keys fly the jet directly; the aim point rides along with the nose, so nothing pulls back on release
+        c.p = pitch; c.r = roll; c.y = yaw;
+        this.aimFromNose(p);
+      } else this.aimSteer(p, dir);
+      c.p = clamp(c.p, -1, 1); c.r = clamp(c.r, -1, 1); c.y = clamp(c.y, -1, 1);
       c.boost = this.held('boost') || !!k.ShiftRight; c.brake = this.held('brake'); c.fire = this.held('fire');
       return;
     }
@@ -414,8 +460,12 @@ export class Battle {
     const push = off < .45 && Math.abs(toTgt) > 2.2, toT = push ? wrapPI(toTgt + Math.PI) : toTgt;
     // bank only as much as the SIDEWAYS part of the error asks for: a point straight above or below the nose
     // is reached with pitch alone, a point off to the side tilts the wings in proportion (full bank past ~7 deg)
-    const side = off * Math.abs(Math.sin(wrapPI(toT - toLevel)));
-    const t = off > .5 ? 1 : clamp(side / .12, 0, 1), lat = t * (2 - t);
+    // fine aim (gunnery): the rudder swings the nose up to ~4 deg sideways with the wings held where they are,
+    // so small mouse movements never rock the wings; only the part of the error the rudder can't take banks
+    // (the flight path's own error = the nose's plus the sideslip the rudder is holding: that part is banked away)
+    const side = Math.max(0, off * Math.abs(Math.sin(wrapPI(toT - toLevel))) + Math.abs(p.beta || 0) - AIM_RUDDER);
+    // (inverted or near vertical, e.g. over the top of a loop, there is no horizon to level to: just pull to the point)
+    const t = off > .5 || u.y < .25 ? 1 : clamp(side / .2, 0, 1), lat = t * (2 - t);
     const rollErr = toLevel + wrapPI(toT - toLevel) * lat;
     // roll: ask for a roll RATE of ~3.5 rad/s per rad of error, as a fraction of what the jet can do right now
     const v = p.speed, rho = Math.exp(-(p.pos.y - F.href) / F.H);
@@ -425,7 +475,7 @@ export class Battle {
     const pErr = off < 1.2 ? Math.atan2(d.y, Math.max(d.z, .05)) : off * clamp(Math.cos(toTgt) * 1.5 - .3, 0, 1);
     const dn = 2.4 * pErr * Math.max(v, 60) / F.g;
     c.p = clamp(dn >= 0 ? dn / (F.gmax - 1) : dn / (1 - F.gmin), -1, 1);
-    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 4, -1, 1) * (off < .3 ? 1 : .4);
+    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 12, -1, 1) * (off < .3 ? 1 : .4);
     // energy discipline: below corner speed ease the pull; near the stall unload (same rules as the bots)
     const vs = Math.sqrt(F.g / (F.Lk * F.CLmax * rho)), e = v / (vs * Math.sqrt(F.gmax));
     if (e < 1 && c.p > 0) c.p = Math.min(c.p, clamp((e - .3) / .55, .12, 1));
@@ -625,6 +675,8 @@ export class Battle {
   // Shortest-ranged missile left that reaches the target, else the longest-ranged one.
   pickWeapon(p, d) {
     if (!p.wpn) return null;
+    const pref = p.isPlayer && CLS[p.groups?.[p.sel]]; // the player's selected missile type (number keys)
+    if (pref && p.wpn[pref] && p.ammo[FAM[pref]] > 0) return p.wpn[pref];
     let best = null, far = null;
     for (const c of ['SR', 'MR', 'LR']) {
       if (!(p.ammo[FAM[c]] > 0)) continue;
@@ -717,33 +769,60 @@ export class Battle {
       m.vel.addScaledVector(dir, jet ? 15 : 60);
       if (bay === 'main') m.vel.addScaledVector(tv2.copy(UP).applyQuaternion(p.q), -6); // SRM kicked clear of the bay
     }
-    this.missiles.push(m);
+    this.missiles.push(m); this.netSendFire(m, jet ? w.cls : 'RKT');
     if (p.isPlayer) sfx('missile'); else if (this.camDist(pos) < 1500) sfx('missile', .3);
   }
 
   dropFlares(p) {
     if (!p.alive || p.flareT > 0) return;
     if (p.flares <= 0) { if (p.isPlayer) this.toast(p.stats.cmCount ? 'Countermeasures empty' : 'No countermeasures fitted', 'bad'); return; }
-    p.flares--; p.flareT = 3;
-    p.ev.push({ type: 'cm', jet: p.ac.era === 'jet' }); // visuals (ejection pops, chaff glitter, smoke) on the render side
-    if (p.ac.era === 'prop') { // chaff and smoke: pursuers lose you for a few seconds
-      p.cloakT = 3.5;
+    p.flares--;
+    if (this.net && this.owned(p)) this.netEvent({ t: 'cm', p: p.idx });
+    const pr = cmProgram(p.ac);
+    if (!pr) { // prop: chaff and smoke, pursuers lose you for a few seconds
+      p.flareT = 3; p.cloakT = 3.5;
+      p.ev.push({ type: 'cm', jet: false });
       if (p.isPlayer) { sfx('flare'); this.toast('Chaff out', 'sub'); }
       return;
     }
-    // flares leave the rear-fuselage dispensers in fanning arcs: out to the side, down and aft
-    const back = V().copy(FWD).applyQuaternion(p.q).multiplyScalar(-1), side = V().copy(LEFT).applyQuaternion(p.q), down = V().copy(UP).applyQuaternion(p.q).negate();
-    const disp = p.info.dispensers?.length ? p.info.dispensers : null;
-    for (let i = 0; i < 8; i++) {
-      const d = disp ? disp[i % disp.length] : null, sx = d ? Math.sign(d.x) || (i % 2 ? 1 : -1) : (i % 2 ? 1 : -1);
-      const v = back.clone().multiplyScalar(30 + Math.random() * 20).addScaledVector(side, sx * (12 + Math.random() * 22)).addScaledVector(down, 8 + Math.random() * 16)
-        .add(V().randomDirection().multiplyScalar(10)).add(p.vel.clone().multiplyScalar(.5));
-      v.y -= 10;
-      this.flares.push({ pos: d ? V().copy(d).applyQuaternion(p.q).add(p.pos) : p.pos.clone(), vel: v, life: 2.5, team: p.team });
+    // jets run their dispenser program: bursts of flares (and chaff bundles) at the aircraft's own interval
+    p.flareT = Math.max(2.5, cmLength(pr) + 1.2);
+    p.cmQ = { pr, n: 0, t: 0, first: [] };
+    this.cmBurst(p);
+  }
+  // One burst of a countermeasure program. Flares leave the dispensers with the jet's velocity plus the
+  // ejection kick (down, up or out to the side), then air drag slows them hard while gravity pulls them down.
+  cmBurst(p) {
+    const Q = p.cmQ, pr = Q.pr, R = Math.random;
+    const disp = p.info.dispensers?.length ? p.info.dispensers : [V(0, -.4, -(p.info.length || 12) * .3)];
+    const up = pr.dir === 'up', side = pr.dir === 'side';
+    const sides = [];
+    for (let i = 0; i < pr.salvo; i++) {
+      const d = disp[(Q.n * pr.salvo + i) % disp.length], sx = Math.sign(d.x) || (i % 2 ? 1 : -1);
+      const lp = V().copy(d); if (up) lp.y = Math.abs(d.y) * .9;
+      // ejection direction in the jet's frame, spread inside a cone of pr.spread degrees
+      const ej = up ? V(sx * .45, 1, -.25) : side ? V(sx, -.35, -.2) : V(sx * .3, -1, -.15);
+      ej.normalize();
+      const sp = pr.spread * D2R * .5;
+      ej.x += (R() - .5) * 2 * Math.tan(sp); ej.y += (R() - .5) * 2 * Math.tan(sp) * .6; ej.z += (R() - .5) * .3;
+      ej.normalize().multiplyScalar(pr.eject * (.85 + R() * .3)).applyQuaternion(p.q);
+      const f = { pos: lp.applyQuaternion(p.q).add(p.pos), vel: ej.add(p.vel), life: pr.burn * (.9 + R() * .2), team: p.team, t: 0, ph: R() * 6.28 };
+      f.max = f.life;
+      this.flares.push(f); if (Q.n === 0) Q.first.push(f);
+      sides.push(sx);
     }
-    const fresh = this.flares.slice(-8);
-    for (const m of this.missiles) if (m.target === p && Math.random() < this.decoyChance(p, m)) { m.target = null; m.decoy = fresh[Math.floor(Math.random() * fresh.length)]; }
-    if (p.isPlayer) sfx('flare');
+    p.ev.push({ type: 'cmb', dir: pr.dir, sides, chaff: pr.chaff, n: Q.n });
+    if (Q.n === 0) { // seekers are seduced (or not) by the first burst; the rest of the program keeps them busy
+      for (const m of this.missiles) if (m.target === p && Math.random() < this.decoyChance(p, m)) { m.target = null; m.decoy = Q.first[Math.floor(Math.random() * Q.first.length)]; }
+      if (p.isPlayer) sfx('flare');
+    } else if (p.isPlayer) sfx('flare', .45);
+    Q.n++;
+    if (Q.n >= pr.bursts) p.cmQ = null;
+  }
+  stepCM(p, dt) {
+    const Q = p.cmQ; if (!Q) return;
+    Q.t += dt;
+    while (p.cmQ && Q.t >= Q.pr.interval) { Q.t -= Q.pr.interval; this.cmBurst(p); }
   }
 
   // Flares seduce IR seekers, chaff breaks radar track. Timing matters: dropped too early the seeker rejects them,
@@ -765,6 +844,12 @@ export class Battle {
 
   damage(p, dmg, by, pos) {
     if (!p.alive || p.invuln > 0) return;
+    if (!this.owned(p)) { // online: the target's owner applies it
+      this.net.send({ t: 'hit', to: this.ownerNetId(p), v: p.idx, d: Math.round(dmg * 10) / 10, by: this.ref(by), pos: pos ? pos.toArray().map(v => Math.round(v)) : null });
+      if (pos && this.camDist(pos) < 2000) this.fx.hit(pos, p.vel);
+      if (by?.isPlayer) { this.hitMarker = .2; sfx('hit', .5); }
+      return;
+    }
     p.hp -= dmg * (p.stats.armor ?? 1);
     if (by) p.dmgBy.set(by, this.time);
     if (pos && this.camDist(pos) < 2000) this.fx.hit(pos, p.vel);
@@ -773,10 +858,18 @@ export class Battle {
     if (p.hp <= 0) this.kill(p, by);
   }
 
-  kill(p, by, crash = false) {
+  kill(p, by, crash = false, wreck) {
     if (!p.alive) return;
-    p.alive = false; p.dying = crash ? 0 : 2.2; p.deaths++;
-    p.respawnT = RESPAWN;
+    // how it goes down: a burning glide, a wing torn off (snap roll), a flat spin, or a midair breakup
+    if (!crash && !WRECK.includes(wreck)) { const r = Math.random(); wreck = r < .18 ? 'explode' : r < .5 ? 'fire' : r < .76 ? 'wing' : 'spin'; }
+    if (this.net && this.owned(p)) this.netEvent({ t: 'kill', v: p.idx, by: this.ref(by), crash, wk: wreck });
+    p.alive = false; p.dying = crash || wreck === 'explode' ? 0 : DYING_MAX; p.deaths++;
+    if (!crash) {
+      const side = Math.random() < .5 ? -1 : 1;
+      p.wreck = { mode: wreck, t: 0, side, w: V((Math.random() - .5) * .3, 0, 0) };
+      p.ev.push({ type: 'wreck', mode: wreck, side });
+    }
+    p.respawnT = RESPAWN + 2; // (the wreck falls meanwhile)
     const killer = by && by.team !== p.team ? by : null;
     if (!killer) { // credit last damager if crashed after being hit
       let last = null, lt = -1;
@@ -794,8 +887,8 @@ export class Battle {
     this.feed.unshift({ t: 6, k: k?.name ?? (crash ? 'Terrain' : '—'), kt: k?.team ?? 2, v: p.name, vt: p.team, kp: !!k?.isPlayer, vp: p.isPlayer });
     this.feed.length = Math.min(this.feed.length, 6);
     this.mode.onKill(p, k);
-    if (crash || p.dying <= 0) this.explode(p);
-    else { this.fx.explosion(p.pos, p.vel, .5); if (this.camDist(p.pos) < 4000) sfx('boom', .5); }
+    if (crash || p.dying <= 0) this.explode(p, !crash);
+    else { this.fx.explosion(p.pos, p.vel, wreck === 'wing' ? .6 : .4); if (this.camDist(p.pos) < 4000) sfx('boom', .5); }
   }
 
   // Anime kill punctuation (player kills only): a 2-frame two-tone impact frame (at most 3 a second),
@@ -812,9 +905,58 @@ export class Battle {
   }
   camBump(dir, amp) { const l = dir.length(); if (l < 1e-3) return; this.bump = { dir: dir.multiplyScalar(1 / l), amp, t: 0 }; }
 
-  explode(p) {
+  // A shot-down jet is a falling body: gravity, quadratic drag (a flat spin is mostly drag), whatever lift the
+  // wing still makes (fading), a nose that weathervanes into the airflow unless it is spinning, and the angular
+  // rates of the failure: a slow burning roll, a violent roll toward the torn-off wing, or a flat spin.
+  stepWreck(p, dt) {
+    const W = p.wreck ?? (p.wreck = { mode: 'fire', t: 0, side: 1, w: V() }), t = (W.t += dt), sd = W.side;
+    p.dying -= dt;
+    const sp = Math.max(1, p.vel.length()), dir = tv1.copy(p.vel).divideScalar(sp);
+    const nose = tv2.copy(FWD).applyQuaternion(p.q), upv = tv3.copy(UP).applyQuaternion(p.q);
+    const M = WRECK_K[W.mode];
+    p.vel.multiplyScalar(1 / (1 + M.cd * sp * dt));
+    if (W.mode === 'spin') { const k = Math.exp(-dt * .9); p.vel.x *= k; p.vel.z *= k; } // the spin kills forward speed
+    p.vel.y -= WRECK_G * dt;
+    // residual lift: perpendicular to the airflow along the jet's own up axis, decaying as it comes apart
+    const L = WRECK_G * M.lift * Math.exp(-t / M.liftT) * clamp(sp / 160, 0, 1.4);
+    if (L > 0) { upv.addScaledVector(dir, -upv.dot(dir)); p.vel.addScaledVector(upv, L * dt); }
+    // weathervane the nose into the relative wind
+    if (M.vane > 0) {
+      const ax = mv1.crossVectors(nose, dir), s = ax.length();
+      if (s > 1e-4) { tq.setFromAxisAngle(ax.divideScalar(s), Math.asin(Math.min(1, s)) * Math.min(1, M.vane * dt)); p.q.premultiply(tq); }
+    }
+    // body rates (rad/s): pitch, yaw, roll
+    const ramp = Math.min(1, t / M.rampT);
+    const rp = M.rate[0] * ramp + W.w.x, ry = M.rate[1] * sd * ramp, rr = M.rate[2] * sd * ramp;
+    tq.setFromEuler(te.set(rp * dt, ry * dt, rr * dt)); p.q.multiply(tq);
+    if (W.mode === 'spin') { // flat spin: the nose settles a little below the horizon
+      const n2 = tv2.copy(FWD).applyQuaternion(p.q), pitch = Math.asin(clamp(n2.y, -1, 1));
+      const ax = mv1.set(-n2.z, 0, n2.x).normalize(); // horizontal axis perpendicular to the nose
+      tq.setFromAxisAngle(ax, (pitch + .25) * Math.min(1, dt * 1.5)); p.q.premultiply(tq);
+    }
+    p.pos.addScaledVector(p.vel, dt);
+    p.mesh.position.copy(p.pos); p.mesh.quaternion.copy(p.q);
+    if (this.camDist(p.pos) < 6000) { // fire and smoke from the wound (the wing root when a wing is gone)
+      const src = mv2.set(W.mode === 'wing' ? sd * (p.info.length || 12) * .22 : 0, 0, W.mode === 'fire' ? -(p.info.length || 12) * .2 : 0).applyQuaternion(p.q).add(p.pos);
+      const fire = M.fire * (W.mode === 'spin' ? .6 + .4 * Math.min(1, t / 3) : 1);
+      for (let i = 0; i < 3; i++) { // a flame tongue that streams from the wound (moves almost with the jet) and the smoke it leaves, spaced along the step
+        const b = mv3.copy(src).addScaledVector(p.vel, -i * dt / 3);
+        this.fx.glow.emit(b, V().randomDirection().multiplyScalar(4).addScaledVector(p.vel, .8), { life: .18 + .14 * fire, size: 4.5 + 5 * fire, grow: 8, c0: [3.2, 1.6, .5, 1], c1: [1.4, .25, 0, 0] });
+        this.fx.ink(b, V().randomDirection().multiplyScalar(2).addScaledVector(p.vel, .12), { life: 4, size: 4 + 3 * fire, grow: 10, drag: .4, c0: [.09, .09, .1, .85], c1: [.42, .42, .44, 0] });
+      }
+      if (W.mode === 'spin' && Math.random() < dt * 6) this.fx.ink(p.pos, V().randomDirection().multiplyScalar(6), { life: 2.5, size: 12, grow: 16, c0: [.15, .15, .16, .7], c1: [.45, .45, .47, 0] });
+    }
+    const gh = this.world.height(p.pos.x, p.pos.z);
+    if (p.pos.y < gh + 3 || this.world.collide(p.pos)) { p.pos.y = Math.max(p.pos.y, gh + 2); this.explode(p); }
+    else if (p.dying <= 0) this.explode(p, true);
+  }
+
+  explode(p, air = false) {
+    const gnd = !air && p.pos.y < this.world.height(p.pos.x, p.pos.z) + 40;
     this.fx.explosion(p.pos, p.vel.clone().multiplyScalar(.3), 1.2);
-    p.mesh.visible = false; p.dying = 0;
+    if (this.camDist(p.pos) < 5000) this.fx.debris(p, air ? 9 : 5, gnd);
+    if (gnd) this.fx.crashSite(V(p.pos.x, this.world.height(p.pos.x, p.pos.z) + 2, p.pos.z));
+    p.mesh.visible = false; p.dying = 0; p.wreck = null;
     const d = this.camDist(p.pos);
     if (d < 6000) { sfx('boom', clamp(1 - d / 6000, .15, 1)); this.camShake = Math.max(this.camShake, clamp(1 - d / 1500, 0, 1) * .8); }
   }
@@ -846,7 +988,7 @@ export class Battle {
       // lofted shots climb into thinner air (less drag) before diving on the target
       acc.addScaledVector(dir, -K.cd * speed * speed * (K.loft && m.pos.y > m.alt0 + 400 ? .7 : 1));
       // semi-active radar: the launching jet must keep its lock until impact, or the missile goes dumb
-      if (K.sarh && m.target && !m.lost) {
+      if (K.sarh && m.target && !m.lost && !m.ghost) {
         const o = m.owner, held = o.alive && o.target === m.target && o.locked;
         m.sarhT = held ? 0 : (m.sarhT || 0) + dt;
         if (m.sarhT > .6) { m.target = null; m.lost = true; }
@@ -909,7 +1051,7 @@ export class Battle {
         if (miss < rad) {
           const fall = 1 - .45 * clamp((miss - 4) / (rad - 4), 0, 1);
           m.pos.copy(p.pos).add(cpa);
-          this.damage(p, m.dmg * fall, m.owner, m.pos.clone());
+          if (!m.ghost) this.damage(p, m.dmg * fall, m.owner, m.pos.clone());
           m.hit = true; m.life = 0; break;
         }
       }
@@ -944,18 +1086,22 @@ export class Battle {
         const ab = cp.copy(segB).sub(segA); const l2 = ab.lengthSq();
         const f = clamp(tv2.copy(p.pos).sub(segA).dot(ab) / l2, 0, 1);
         const closest = ab.multiplyScalar(f).add(segA);
-        if (closest.distanceToSquared(p.pos) < r * r) { this.damage(p, b.dmg, b.owner, closest.clone()); b.life = 0; break; }
+        if (closest.distanceToSquared(p.pos) < r * r) { if (b.ghost) this.fx.hit(closest, p.vel); else this.damage(p, b.dmg, b.owner, closest.clone()); b.life = 0; break; }
         segB.copy(b.pos);
       }
-      if (b.life > 0 && gAny && this.bulletVsGround(b, from)) b.life = 0;
+      if (b.life > 0 && gAny && !b.ghost && this.bulletVsGround(b, from)) b.life = 0;
       if (b.life > 0 && (b.pos.y < this.world.height(b.pos.x, b.pos.z) || this.world.collide(b.pos))) { b.life = 0; if (this.camDist(b.pos) < 900) this.fx.smoke.emit(b.pos, V().set(0, 8, 0), { life: 1, size: 6, grow: 8, c0: [.9, .95, 1, .8], c1: [.9, .95, 1, 0] }); }
     }
     this.bullets = this.bullets.filter(b => b.life > 0);
     // missiles & rockets
     for (const m of this.missiles) this.stepMissile(m, dt);
     this.missiles = this.missiles.filter(m => m.life > 0);
-    for (const f of this.flares) {
-      f.life -= dt; f.vel.multiplyScalar(1 - dt * .8); f.vel.y -= 12 * dt; f.pos.addScaledVector(f.vel, dt);
+    for (const f of this.flares) { // quadratic drag (terminal ~50 m/s), gravity and a little burning wobble
+      f.life -= dt; f.t = (f.t || 0) + dt;
+      const sp = f.vel.length();
+      f.vel.multiplyScalar(1 / (1 + FLARE_CD * sp * dt)); f.vel.y -= 9.8 * dt;
+      f.vel.x += Math.sin(f.t * 7 + f.ph) * 6 * dt; f.vel.z += Math.cos(f.t * 5.3 + f.ph) * 6 * dt;
+      f.pos.addScaledVector(f.vel, dt);
     }
     this.flares = this.flares.filter(f => f.life > 0);
   }
@@ -1022,22 +1168,26 @@ export class Battle {
 
   // ---------- main loop ----------
   update(dt) {
-    dt = this.paused ? 0 : Math.min(dt, 1 / 20);
+    dt = this.paused && !this.net ? 0 : Math.min(dt, 1 / 20); // (online matches never pause)
     const rawDt = this.rawDt = dt;
     this.stopCool -= rawDt;
     if (this.stopT > 0) { this.stopT = Math.max(0, this.stopT - rawDt); dt *= this.stopT > .15 ? .05 : 1 - .95 * (this.stopT / .15); }
     this.time += dt;
     const P = this.player;
-    if (this.state === 'intro') { this.introT -= dt; if (this.introT <= 0) { this.state = 'live'; this.toast(this.mode.intro(), 'sub'); } }
-    if (this.state === 'live') { this.clock -= dt; this.mode.update(dt); }
+    if (this.state === 'intro') { this.introT -= dt; if (this.introT <= 0 && this.isHost) { this.state = 'live'; this.toast(this.mode.intro(), 'sub'); } }
+    if (this.state === 'live') { this.clock -= dt; if (this.isHost) this.mode.update(dt); else this.mode.clientUpdate?.(dt); }
     if (this.state === 'over') { this.overT -= dt; if (this.overT <= 0 && !this.ended) { this.ended = true; this.onEnd(this.results()); } }
 
     if (P.alive) this.playerControls(dt); else { P.ctl.fire = false; }
     this._mwarn = false; this._mwTTI = 99;
     for (const p of this.planes) {
-      if (p.alive) {
+      if (p.alive && !this.owned(p)) { // flown on another player's game: interpolated, guns are looks only
+        this.netPlane(p, dt); p.invuln = Math.max(0, p.invuln - dt); p.flareT -= dt; this.stepCM(p, dt);
+        if (this.state === 'live') this.fireGuns(p, dt);
+        this.effects(p, dt);
+      } else if (p.alive) {
         if (!p.isPlayer) { if (this.state !== 'intro') this.aiControl(p, dt); else { p.ctl.p = p.ctl.r = p.ctl.y = 0; } }
-        p.invuln = Math.max(0, p.invuln - dt); p.flareT -= dt; p.ordT -= dt;
+        p.invuln = Math.max(0, p.invuln - dt); p.flareT -= dt; p.ordT -= dt; this.stepCM(p, dt);
         this.regenAmmo(p, dt); this.airbase(p, dt);
         p.cloakT = Math.max(0, (p.cloakT || 0) - dt);
         if (p.flares < p.stats.cmCount) { p.flareRe = (p.flareRe || 0) + dt; if (p.flareRe > 15) { p.flareRe = 0; p.flares++; } }
@@ -1046,24 +1196,19 @@ export class Battle {
         if (this.state === 'live') this.fireGuns(p, dt);
         this.effects(p, dt);
       } else if (p.dying > 0) {
-        // spiral down trailing fire
-        p.dying -= dt;
-        tq.setFromAxisAngle(FWD, dt * 3); p.q.multiply(tq);
-        tq.setFromAxisAngle(LEFT, dt * .6); p.q.multiply(tq);
-        p.vel.y -= 30 * dt; p.pos.addScaledVector(p.vel, dt);
-        p.mesh.position.copy(p.pos); p.mesh.quaternion.copy(p.q);
-        if (this.camDist(p.pos) < 6000) {
-          this.fx.glow.emit(p.pos, V().randomDirection().multiplyScalar(5), { life: .4, size: 14, grow: 10, c0: [3, 1.4, .4, 1], c1: [1, .2, 0, 0] });
-          this.fx.ink(p.pos, V().randomDirection().multiplyScalar(3), { life: 3, size: 10, grow: 14, c0: [.1, .1, .1, .8], c1: [.4, .4, .4, 0] });
+        this.stepWreck(p, dt);
+        if (this.owned(p) && this.state !== 'over' && this.mode.respawns(p)) { // the respawn clock runs while the wreck falls
+          p.respawnT -= dt;
+          if (p.respawnT <= 0 && p.dying > 0) this.explode(p, true);
         }
-        if (p.dying <= 0 || p.pos.y < this.world.height(p.pos.x, p.pos.z) + 3) this.explode(p);
-      } else if (this.state !== 'over' && this.mode.respawns(p)) {
+      } else if (this.state !== 'over' && this.owned(p) && this.mode.respawns(p)) {
         p.respawnT -= dt;
         if (p.respawnT <= 0) this.respawn(p);
       }
     }
     if (P.alive) { this.autoTarget(); this.updateLock(P, dt); this.updateGroundLock(P, dt); if (P.groups[P.sel] === 'bomb' || (P.groups[P.sel] === 'gbu' && !P.gLocked)) this.ccip(P); }
-    this.ground.update(dt, this);
+    if (this.isHost) this.ground.update(dt, this); else this.ground.any = this.ground.units.some(u => u.alive);
+    this.netTick(dt);
     this.updateProjectiles(dt);
     // render side: per-plane animation + event effects, missile bodies, burning flares
     for (const p of this.planes) this.fx.planeFx(p, dt);
@@ -1086,6 +1231,17 @@ export class Battle {
     this.drawHUD(rawDt);
   }
 
+  // A wingtip in world space. Variable-sweep wings (F-14): the tip swings round the glove pivot with the
+  // panel (same angle as the rig, anim.js), so vortices and trails stay on the real tip.
+  tipAt(p, wt, out) {
+    out.copy(wt);
+    const pv = p.info.sweepPivot, a = pv ? p.mesh.userData.rig?.st?.sw ?? 0 : 0;
+    if (a) {
+      const sx = Math.sign(wt.x) || 1, px = pv[0] * sx, pz = pv[1], dx = wt.x - px, dz = wt.z - pz, c = Math.cos(a), s = Math.sin(a) * sx;
+      out.x = px + dx * c + dz * s; out.z = pz - dx * s + dz * c;
+    }
+    return out.applyQuaternion(p.q).add(p.pos);
+  }
   effects(p, dt) {
     const near = this.camDist(p.pos) < 2500;
     if (!near) return;
@@ -1095,12 +1251,12 @@ export class Battle {
       // (the player's own trails need some turn, or straight boosting draws two rails into the chase camera)
       const emit = ((p.boosting && (!p.isPlayer || g > .3)) || g > .55) && p.speed > p.stats.speed * .5;
       const pal = p.isPlayer ? 0 : p.team === this.player.team ? 1 : 2, w = (p.isPlayer ? .22 : .4) + .3 * Math.min(1, g);
-      p.info.wingtips.forEach((wt, i) => this.fx.ribbons.feed(p.mesh.id * 4 + i, tv1.copy(wt).applyQuaternion(p.q).add(p.pos), emit, pal, w, p.isPlayer && this.camMode === 0 ? .4 : .65));
+      p.info.wingtips.forEach((wt, i) => this.fx.ribbons.feed(p.mesh.id * 4 + i, this.tipAt(p, wt, tv1), emit, pal, w, p.isPlayer && this.camMode === 0 ? .4 : .65));
     }
     // wingtip vapor under high G
     if (g > .55 && p.speed > p.stats.speed * .5 && (!this.anime || Math.random() < .35)) {
       for (const wt of p.info.wingtips) {
-        const wp = tv1.copy(wt).applyQuaternion(p.q).add(p.pos);
+        const wp = this.tipAt(p, wt, tv1);
         this.fx.glow.emit(wp, tv2.copy(p.vel).multiplyScalar(.05), { life: .5 + g * .4, size: 1.4, grow: 1.5, c0: [.9, .95, 1, .6 * g], c1: [.8, .9, 1, 0] });
       }
     }
@@ -1192,7 +1348,7 @@ export class Battle {
         if (this.aim && !spec) {
           if (this.aimYaw == null || this._aimInit !== this._camInitId) { this.aimYaw = nYaw; this.aimPitch = nPitch; this._aimInit = this._camInitId; }
           if (!this.held('freelook')) { const r = Math.exp(-8 * dt); this.lookOffY *= r; this.lookOffP *= r; }
-          this.camYaw = this.aimYaw + this.lookOffY; this.camPitch = clamp(this.aimPitch + this.lookOffP, -1.5, 1.5);
+          this.camYaw = this.aimYaw + this.lookOffY; this.camPitch = this.aimPitch + this.lookOffP;
         }
         if (this._recenter > 0) {
           this._recenter -= dt;
@@ -1232,7 +1388,7 @@ export class Battle {
   finish() {
     if (this.state === 'over') return;
     this.state = 'over'; this.overT = 4.5;
-    this.win = this.mode.won?.() ?? (this.score[0] > this.score[1] || (this.score[0] === this.score[1] && this.stats.kills > 0));
+    const t = this.player.team; this.win = this.mode.won?.() ?? (this.score[t] > this.score[1 - t] || (this.score[t] === this.score[1 - t] && this.stats.kills > 0));
     engineSound(false);
     if (document.pointerLockElement) document.exitPointerLock();
   }
@@ -1646,7 +1802,7 @@ export class Battle {
     // weapon groups: the selected one highlighted (switch key cycles)
     let gx = x + 12;
     P.groups.forEach((g, i) => {
-      const n = this.groupAmmo(P, g), txt = g === 'aa' && P.ac.era === 'jet' ? `${['ir', 'radar', 'lr'].filter(w => P.ammoMax[w]).map(w => ({ ir: 'SRM', radar: 'MRM', lr: 'LRM' })[w] + ' ' + (P.ammo[w] || 0)).join(' ')}` : `${this.groupLabel(g)} ${n}`;
+      const n = this.groupAmmo(P, g), txt = `${i < 7 ? i + 1 + ' ' : ''}${this.groupLabel(g)} ${n}`;
       c.fillStyle = i === P.sel ? (n > 0 ? '#ffd34d' : '#ff4d5e') : 'rgba(207,232,255,.6)';
       c.fillText((i === P.sel ? '▸' : '') + txt, gx, y - 16); gx += c.measureText(txt).width + 18;
     });
@@ -1714,3 +1870,4 @@ export class Battle {
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
 }
 Object.assign(Battle.prototype, Arms); // weapon stores and ground attack (arms.js)
+for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(NetSync))) Object.defineProperty(Battle.prototype, k, d); // online sync (netsync.js)
