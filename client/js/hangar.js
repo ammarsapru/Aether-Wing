@@ -1,11 +1,11 @@
-import { view, pt, local } from './view.js?v=36';
+import { view, pt, local } from './view.js?v=37';
 // Hangar scene: turntable, lighting, and the part assembly animations.
 import * as THREE from 'three';
-import { buildPart } from './models.js?v=36';
-import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=36';
-import { makeMaterials, holoMaterial, softTexture } from './materials.js?v=36';
-import { byId, slotsFor } from './data.js?v=36';
-import { sfx } from './audio.js?v=36';
+import { buildPart } from './models.js?v=37';
+import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=37';
+import { makeMaterials, holoMaterial, softTexture } from './materials.js?v=37';
+import { byId, slotsFor } from './data.js?v=37';
+import { sfx } from './audio.js?v=37';
 
 const ease = {
   outBack: t => { const c = 1.9; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; },

@@ -2,21 +2,21 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=36';
-import { setStyle, inkU } from './materials.js?v=36';
-import { Hangar } from './hangar.js?v=36';
-import { Battle, makeRoster } from './battle.js?v=36';
-import { Net, DEFAULT_SERVER } from './net.js?v=36';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool, MSL_SLOTS, mslOpts, mslFit } from './data.js?v=36';
-import { MODES, modeInfo } from './modes.js?v=36';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=36';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor } from './weapons.js?v=36';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=36';
-import { STAGES } from './stages.js?v=36';
-import { view, updateView } from './view.js?v=36';
-import { TouchControls, isTouch } from './touch.js?v=36';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=36';
-import { Q, setQuality, probeQuality } from './quality.js?v=36';
+import { GradePass, gradeU } from './grade.js?v=37';
+import { setStyle, inkU } from './materials.js?v=37';
+import { Hangar } from './hangar.js?v=37';
+import { Battle, makeRoster } from './battle.js?v=37';
+import { Net, DEFAULT_SERVER } from './net.js?v=37';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool, MSL_SLOTS, mslOpts, mslFit } from './data.js?v=37';
+import { MODES, modeInfo } from './modes.js?v=37';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=37';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor } from './weapons.js?v=37';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=37';
+import { STAGES } from './stages.js?v=37';
+import { view, updateView } from './view.js?v=37';
+import { TouchControls, isTouch } from './touch.js?v=37';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=37';
+import { Q, setQuality, probeQuality } from './quality.js?v=37';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -463,7 +463,7 @@ function startBattle() {
 // Pause-menu cheat sheet, built from the player's current bindings.
 function renderKeyList() {
   const k = id => save.binds[id].filter(Boolean).map(c => `<kbd>${esc(codeLabel(c))}</kbd>`).join('/') || '<kbd>—</kbd>';
-  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · ${k('boost')} boost · ${k('brake')} air brake<br>`
+  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · <kbd>1</kbd>–<kbd>7</kbd> pick weapon · ${k('boost')} boost · ${k('brake')} air brake<br>`
     + `${k('push')} ${k('pull')} pitch · ${k('rollL')} ${k('rollR')} roll · ${k('yawL')} ${k('yawR')} rudder · ${k('flares')} flares · ${k('target')} next target · ${k('camera')} view · <kbd>Esc</kbd> ${k('pause')} pause<br>`
     + (save.ctlMode === 'aim' && !isTouch() ? `Mouse aim: point the mouse and the jet flies there · ${k('boost')} afterburner · ${k('brake')} slow down · hold ${k('freelook')} to look around · ${k('zoom')} zoom · ${k('target')} lock target<br>`
       : save.mouseLook ? `Mouse looks around (the jet flies on the keys) · hold ${k('freelook')} to fly with the mouse instead · ${k('recenter')} puts the camera back behind the jet<br>`

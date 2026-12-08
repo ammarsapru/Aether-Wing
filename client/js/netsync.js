@@ -4,7 +4,7 @@
 // Weapons fired by aircraft you don't own are flown here as "ghosts": they look the same but never deal
 // damage. Messages are plain JSON (see server/index.js for the relay).
 import * as THREE from 'three';
-import { AGK } from './arms.js?v=36';
+import { AGK } from './arms.js?v=37';
 
 const V = () => new THREE.Vector3();
 const DELAY = .12, SEND_ME = 1 / 20, SEND_WORLD = 1 / 10;
@@ -57,7 +57,7 @@ export const NetSync = {
         case 's': this.netState(m.d); break;
         case 'w': if (!this.isHost) this.netWorld(m); break;
         case 'hit': { const p = this.planes[m.v], by = this.deref(m.by); if (p && this.owned(p)) this.damage(p, m.d, by, m.pos ? V().fromArray(m.pos) : null); break; }
-        case 'kill': { const p = this.planes[m.v]; if (p && p.alive) this.kill(p, this.deref(m.by), m.crash); break; }
+        case 'kill': { const p = this.planes[m.v]; if (p && p.alive) this.kill(p, this.deref(m.by), m.crash, m.wk); break; }
         case 'fire': this.netFire(m); break;
         case 'cm': { const p = this.planes[m.p]; if (p && !this.owned(p)) { p.flares = 99; p.flareT = 0; this.dropFlares(p); } break; }
         case 'uhit': if (this.isHost) for (const [id, d] of m.list) { const u = this.ground.units.find(x => x.id === id); if (u && this.ground.hurt(u, d)) this.unitKilled(u, this.deref(m.by)); } break;

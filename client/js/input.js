@@ -12,6 +12,7 @@ export const ACTIONS = [
   ['fire', 'Fire guns', ['Mouse0', 'Space'], 'hold'],
   ['missile', 'Fire selected weapon (missiles, rockets, bombs)', ['Mouse2', 'KeyG'], 'tap'],
   ['wswitch', 'Switch weapon', ['KeyT', ''], 'tap'],
+  ...[1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, `Select weapon ${n} (as listed on the HUD)`, ['Digit' + n, 'Numpad' + n], 'tap']),
   ['boost', 'Boost (afterburner)', ['ShiftLeft', 'Mouse4'], 'hold'],
   ['brake', 'Air brake', ['KeyB', 'Mouse3'], 'hold'],
   ['flares', 'Flares / countermeasures', ['KeyV', ''], 'tap'],
@@ -34,6 +35,7 @@ export const WT_BINDS = {
   fire: ['Mouse0', ''], missile: ['Space', 'Mouse4'], boost: ['KeyW', 'ShiftLeft'], brake: ['KeyS', 'KeyH'], flares: ['KeyF', 'Mouse3'],
   target: ['KeyX', 'Mouse1'], wswitch: ['KeyR', ''], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['', ''],
   lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], pause: ['KeyP', ''],
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, ['Digit' + n, 'Numpad' + n]])),
 };
 export function defaultBinds(style = 'classic') {
   const b = {};
