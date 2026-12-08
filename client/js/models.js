@@ -2,12 +2,12 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=45';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=45';
-import { Stamper } from './decals.js?v=45';
-import { byId, defaultParts } from './data.js?v=45';
-import { storeParts, storeDims } from './storegeo.js?v=45';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance } from './anim.js?v=45';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=46';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=46';
+import { Stamper } from './decals.js?v=46';
+import { byId, defaultParts } from './data.js?v=46';
+import { storeParts, storeDims } from './storegeo.js?v=46';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance } from './anim.js?v=46';
 
 const D = Math.PI / 180;
 
@@ -929,7 +929,8 @@ const JET_CFG = {
   j20: {
     length: 20.4, fusR: 40,
     fus: [
-      { z: 10.21, w: .03, ht: .03, hb: .03, y: .02 }, ch({ z: 7.6, w: .42, ht: .26, hb: .36, y: .07, nx: 2, ny: 1.0, nyb: 1.05 }), ch({ z: 6.4, w: .77, ht: .47, hb: .6, y: .15, nx: 2.1, ny: 1.0, nyb: 1.15 }),
+      { z: 10.21, w: .03, ht: .03, hb: .03, y: .02 }, ch({ z: 9.75, w: .16, ht: .11, hb: .14, y: .03, nx: 2, ny: 1.1, nyb: 1.1 }), ch({ z: 8.9, w: .31, ht: .2, hb: .27, y: .05, nx: 2, ny: 1.0, nyb: 1.05 }),
+      ch({ z: 7.6, w: .5, ht: .32, hb: .4, y: .08, nx: 2, ny: 1.0, nyb: 1.05 }), ch({ z: 6.4, w: .77, ht: .47, hb: .6, y: .15, nx: 2.1, ny: 1.0, nyb: 1.15 }),
       { z: 6.14, w: .93, ht: .76, hb: .64, cy: .1, pts: [[0, .76], [.51, .72], [.84, .39], [.93, .17], [.71, -.28], [.34, -.6], [0, -.64]] },
       { z: 4.72, w: 1.15, ht: .83, hb: .7, cy: .1, pts: [[0, .83], [.58, .77], [.99, .43], [1.15, .19], [1.08, -.1], [.77, -.5], [.35, -.68], [0, -.7]] },
       { z: 3.54, w: 1.70, ht: .91, hb: .74, cy: .1, pts: [[0.00, .91], [0.43, .86], [1.02, .53], [1.56, .4], [1.70, .17], [1.50, -.32], [1.23, -.62], [0.54, -.68], [0.00, -.74]] },
@@ -940,7 +941,7 @@ const JET_CFG = {
       { z: -8.56, w: 1.62, ht: .55, hb: .5, cy: .1, pts: [[0.00, .43], [0.66, .55], [1.26, .47], [1.56, .24], [1.62, .05], [1.37, -.35], [0.72, -.5], [0.24, -.35], [0.00, -.3]] },
       { z: -8.69, w: 1.26, ht: .35, hb: .35, y: .06, n: 3 },
     ],
-    canopy: { z0: 5.8, z1: 2.0, y: .7, w: .46, h: .64, p: .75, q: .8, frames: [], gold: true },
+    canopy: { z0: 5.9, z1: 1.9, y: .7, w: .5, h: .74, p: .72, q: .8, frames: [], gold: true },
     engines: [{ x: .66, y: .05, z: -8.7, r: .5 }, { x: -.66, y: .05, z: -8.7, r: .5 }],
     inlets: [{ rake: [-.8, .3], face: .9, st: [
       { z: 3.4, x: 1.3, y: .06, w: .42, ht: .42, hb: .5, cy: 0, full: true, pts: [[.42, .1], [.27, .4], [-.33, .42], [-.33, -.5], [.21, -.47]] },
