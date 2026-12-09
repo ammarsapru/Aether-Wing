@@ -1,26 +1,26 @@
-import { view, pt, local } from './view.js?v=73';
+import { view, pt, local } from './view.js?v=74';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=73';
-import { registerCustom, cleanCustom } from './custom.js?v=73';
+import { battleModel, useCustomModel } from './models.js?v=74';
+import { registerCustom, cleanCustom } from './custom.js?v=74';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=73';
-import { FX } from './fx.js?v=73';
-import { PlaneLOD } from './lod.js?v=73';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=73';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=73';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=73';
-import { makeMode, botRole, seatUsed } from './modes.js?v=73';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=73';
-import { ARSENAL } from './arsenal.js?v=73';
-import { GroundForce, GroundView, PADS } from './ground.js?v=73';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=73';
-import { Landing } from './landing.js?v=73';
-import { NetSync } from './netsync.js?v=73';
-import { cmProgram, cmLength } from './cm.js?v=73';
-import { hudStyle } from './hudstyle.js?v=73';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=73';
+import { World, SECTORS, SUN_DIR } from './world.js?v=74';
+import { FX } from './fx.js?v=74';
+import { PlaneLOD } from './lod.js?v=74';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=74';
+import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=74';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=74';
+import { makeMode, botRole, seatUsed } from './modes.js?v=74';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=74';
+import { ARSENAL } from './arsenal.js?v=74';
+import { GroundForce, GroundView, PADS } from './ground.js?v=74';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=74';
+import { Landing } from './landing.js?v=74';
+import { NetSync } from './netsync.js?v=74';
+import { cmProgram, cmLength } from './cm.js?v=74';
+import { hudStyle } from './hudstyle.js?v=74';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=74';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -1522,6 +1522,20 @@ export class Battle {
     cam.updateProjectionMatrix();
     const Pl = this.player;
     Pl.mesh.visible = Pl.alive || Pl.dying > 0 ? this.camMode !== 1 || !Pl.alive || !!spec : false;
+  }
+
+  // The mood the soundtrack follows (score.js): plain numbers read from the match, nothing else.
+  musicState() {
+    const P = this.player, live = this.state === 'live';
+    let dn = 1e9; if (P.alive) for (const e of this.planes) if (e.alive && e.team !== P.team) dn = Math.min(dn, e.pos.distanceToSquared(P.pos));
+    dn = Math.sqrt(dn);
+    const prox = 1 - clamp((dn - 900) / 5000, 0, 1), tgt = P.target?.alive && P.target.pos.distanceTo(P.pos) < 3000 ? .15 : 0;
+    this._mBump = Math.max(0, (this._mBump ?? 0) - (this.rawDt ?? .016) * .08);
+    if (P.ctl?.fire) this._mBump = Math.max(this._mBump, .2);
+    if ((this._mHp ?? P.hp) > P.hp) this._mBump = Math.max(this._mBump, .3); this._mHp = P.hp;
+    const I = live ? clamp(.22 + .5 * prox + tgt + this._mBump, 0, 1) : this.state === 'intro' ? .2 : .15;
+    const D = !P.alive || !live ? 0 : this._mwarn ? 1 : this._rwr || this._rwrAny ? .6 : P.hp < P.stats.hp * .3 ? .45 : 0;
+    return { scene: 'battle', I, D, alive: P.alive, kills: this.stats.kills, over: this.state === 'over', win: !!this.win, era: P.ac.era === 'jet' ? 'jet' : 'prop' };
   }
 
   finish() {
