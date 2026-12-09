@@ -3,7 +3,7 @@
 // parking bays where the rest of your fleet stands. Render-only scenery (no game logic).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { softTexture } from './materials.js?v=73';
+import { softTexture } from './materials.js?v=75';
 
 // Hall dimensions (metres; the floor is at y = -2, the display pad at the origin)
 export const HALL = { x: 46, z0: -62, z1: 52, wall: 12, crown: 27 };

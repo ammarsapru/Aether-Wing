@@ -1,11 +1,11 @@
-// Music dock: a Spotify embed (paste a playlist / album / track link) or the player's own audio
-// files. Pure UI, no game state. The dock lives outside every screen so music keeps playing
+// Music dock: the built-in adaptive soundtrack (score.js), a Spotify embed (paste a playlist / album /
+// track link) or the player's own audio files. Pure UI, no game state. The dock lives outside every screen so music keeps playing
 // across the hangar, battles and menus; while flying (pointer locked) it slides out of the way
 // but the player stays alive.
 const KEY = 'aetherwing-music';
-let cfg = { url: '', open: false, vol: .6 };
+let cfg = { url: '', open: false, vol: .6, score: true };
 try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { }
-const persist = () => { try { localStorage.setItem(KEY, JSON.stringify({ url: cfg.url, vol: cfg.vol })); } catch { } };
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify({ url: cfg.url, vol: cfg.vol, score: cfg.score })); } catch { } };
 
 // The claude.ai artifact viewer refuses iframes of other sites, so the embed can't play there.
 const SANDBOX = /claudeusercontent|claude\.ai|claude\.site/.test(location.hostname) || (window.top !== window && /claude\.ai/.test(document.referrer));
@@ -40,13 +40,14 @@ const css = `
 @media (prefers-reduced-motion:reduce){#mDock{transition:none}}
 `;
 
-export function initMusic() {
+export function initMusic(score) {
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const d = document.createElement('div'); d.id = 'mDock';
   d.innerHTML = `
   <div id="mPanel" class="shut" role="dialog" aria-label="Music">
     <h4>Music</h4>
-    <div class="note">Paste a Spotify playlist, album or track link.</div>
+    <div class="row" style="align-items:center"><button id="mScore" aria-pressed="true">Soundtrack: on</button><span class="note" style="margin:0">Built in. It follows the fight: calm in the hangar, louder as enemies close in, tense when you're locked up.</span></div>
+    <div class="note">Or paste a Spotify playlist, album or track link.</div>
     <div class="row"><input type="text" id="mUrl" placeholder="https://open.spotify.com/playlist/…" spellcheck="false" autocomplete="off"><button id="mLoad">Load</button></div>
     <div id="mMsg" class="note"></div>
     <div id="mEmbedWrap"></div>
@@ -70,6 +71,12 @@ export function initMusic() {
   const setOpen = o => { cfg.open = o; $('mPanel').classList.toggle('shut', !o); $('mBtn').setAttribute('aria-expanded', o); };
   $('mBtn').addEventListener('click', () => setOpen(!cfg.open));
 
+  // ---- built-in soundtrack ----
+  const showScore = () => { $('mScore').textContent = `Soundtrack: ${cfg.score ? 'on' : 'off'}`; $('mScore').setAttribute('aria-pressed', cfg.score); };
+  const setScore = on => { cfg.score = on; persist(); score?.setOn(on); showScore(); };
+  $('mScore').addEventListener('click', () => setScore(!cfg.score));
+  score?.setOn(cfg.score); score?.setVolume(cfg.vol * .7); showScore();
+
   // ---- Spotify embed ----
   const msg = (t, warn) => { $('mMsg').textContent = t; $('mMsg').classList.toggle('warn', !!warn); };
   function loadSpotify(url, quiet) {
@@ -86,6 +93,7 @@ export function initMusic() {
     const f = document.createElement('iframe'); f.id = 'mFrame'; f.src = s.embed; f.loading = 'lazy';
     f.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture'; f.title = 'Spotify player';
     wrap.appendChild(f);
+    if (!quiet && cfg.score) setScore(false); // one soundtrack at a time; switch it back on above
     msg('Press play in the player. Sign in to Spotify in this browser for full tracks, otherwise Spotify plays 30-second previews.');
     $('mNow').textContent = 'Spotify';
   }
@@ -97,7 +105,7 @@ export function initMusic() {
   // ---- local files ----
   const au = new Audio(); au.volume = cfg.vol; let list = [], at = 0;
   $('mVol').value = cfg.vol;
-  $('mVol').addEventListener('input', () => { cfg.vol = au.volume = +$('mVol').value; persist(); });
+  $('mVol').addEventListener('input', () => { cfg.vol = au.volume = +$('mVol').value; score?.setVolume(cfg.vol * .7); persist(); });
   const show = () => { const t = list[at]; $('mTrack').textContent = t ? `${at + 1}/${list.length} · ${t.name}` : ''; $('mPlay').textContent = au.paused ? '▶' : '⏸'; if (t) $('mNow').textContent = t.name; };
   const play = i => { if (!list.length) return; at = (i + list.length) % list.length; au.src = list[at].url; au.play().catch(() => { }); show(); };
   $('mPick').addEventListener('click', () => $('mFiles').click());
@@ -110,7 +118,7 @@ export function initMusic() {
   $('mNext').addEventListener('click', () => play(at + 1));
   $('mPrev').addEventListener('click', () => play(au.currentTime > 3 ? at : at - 1));
   au.addEventListener('ended', () => play(at + 1));
-  au.addEventListener('play', show); au.addEventListener('pause', show);
+  au.addEventListener('play', () => { score?.setYield(true); show(); }); au.addEventListener('pause', () => { score?.setYield(false); show(); });
 
   // out of the way while flying; the player and audio keep running
   const away = () => { const fly = !!document.pointerLockElement; d.classList.toggle('away', fly); if (fly) setOpen(false); };

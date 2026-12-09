@@ -12,6 +12,8 @@ export function initAudio() {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   } catch { ctx = null; }
 }
+// the shared context and output, for the built-in score (score.js); null until the first user gesture
+export function audioOut() { return ctx ? { ctx, master } : null; }
 export function setSuspended(on) { if (!ctx) return; on ? ctx.suspend() : ctx.resume(); }
 export function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.5; }
 

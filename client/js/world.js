@@ -2,9 +2,9 @@
 // animated scenery. Each stage (see stages.js) supplies its palette, terrain and a builder.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAGE_DEFS, STAGES } from './stages.js?v=73';
-import { toonOn } from './materials.js?v=73';
-import { Q } from './quality.js?v=73';
+import { STAGE_DEFS, STAGES } from './stages.js?v=75';
+import { toonOn } from './materials.js?v=75';
+import { Q } from './quality.js?v=75';
 
 export { STAGES };
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
@@ -100,10 +100,12 @@ function windowShader(m, night) {
           float win = step(0.16, f.x) * step(f.x, 0.84) * step(0.2, f.y) * step(f.y, 0.86);
           float far = smoothstep(0.1, 0.3, fw);
           float rnd = fract(sin(dot(id + floor(vWP.xz / 40.0) * 7.0, vec2(12.9898, 78.233))) * 43758.5453);
-          float lit = mix(win * step(0.5, rnd), 0.22, far);
+          float lit = mix(win * step(0.5, rnd), 0.16, far);
           win = mix(win, 0.5, far);
           diffuseColor.rgb *= mix(1.0, 0.68, win);
-          totalEmissiveRadiance += lit * uNight * vec3(1.0, 0.74, 0.4) * 0.8;
+          // mostly warm interiors, some cool office light; far away the blend of both
+          vec3 wc = mix(vec3(1.0, 0.74, 0.4), vec3(0.62, 0.8, 1.0), mix(step(0.82, rnd), 0.3, far));
+          totalEmissiveRadiance += lit * uNight * wc * 0.8;
         }`);
   };
   m.customProgramCacheKey = () => 'win';
@@ -125,7 +127,7 @@ function makeMats(night) {
   };
 }
 
-import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=73';
+import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=75';
 export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 
 export class World {
