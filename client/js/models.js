@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=59';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=59';
-import { resolveLivery, liveryKey } from './livery.js?v=59';
-import { Stamper } from './decals.js?v=59';
-import { byId, defaultParts } from './data.js?v=59';
-import { storeParts, storeDims } from './storegeo.js?v=59';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=59';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=60';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=60';
+import { resolveLivery, liveryKey } from './livery.js?v=60';
+import { Stamper } from './decals.js?v=60';
+import { byId, defaultParts } from './data.js?v=60';
+import { storeParts, storeDims } from './storegeo.js?v=60';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=60';
 
 const D = Math.PI / 180;
 
@@ -1511,7 +1511,7 @@ function buildJet(ac, parts, mats) {
     }
     // moving parts owned by the core: speedbrake panels and weapon-bay doors (see anim.js)
     const R = new RigBuilder(mats);
-    info.anim = { ...rigConsts(rid), open: 0, pivot: null, delta: !C.hstab };
+    info.anim = { ...rigConsts(C.vecId ?? rid), open: 0, pivot: null, delta: !C.hstab };
     info.anim.brake = rigBrakes(R, rid, C, z => fusAt(C, z, 'top'), z => fusAt(C, z, 'bot'));
     const bd = rigBayDoors(R, C, z => fusAt(C, z, 'bot'));
     info.anim.bay = bd.main; info.anim.side = bd.side;
@@ -1820,51 +1820,117 @@ export function buildAircraft(id, parts = {}, teamColor = null, livery = null) {
 }
 
 // ---------- custom jets (custom.js) ----------
-// One airframe mixed from donor jets: the body (fuselage, cockpit, intakes, engines, gear, bays) from one,
-// the wing planform from another (scaled and slid along the body), the tail group from a third and
-// optional canards. Each borrowed piece is re-seated on the body: wing root on the body's wing root,
-// fins on the body's tail, twin fins spread to the body's width there.
-const fusW = (C, z) => { const f = C.fus; if (z >= f[0].z) return f[0].w; for (let i = 0; i < f.length - 1; i++) { const a = f[i], b = f[i + 1]; if (z <= a.z && z >= b.z) return a.w + (b.w - a.w) * (a.z - z) / (a.z - b.z || 1); } return f[f.length - 1].w; };
+// One airframe mixed from donor jets, part by part: fuselage (centre and aft body, booms, gear, bays, gun),
+// nose (radome and forebody ahead of the windscreen), cockpit (canopy), intakes, engines, wings, tail and
+// canards. Every borrowed piece is re-seated on the mixed fuselage's own surface: the nose is scaled to
+// the fuselage cross-section at the windscreen, the canopy sits on the spine, intakes keep their place
+// relative to the body's width and height, wing / canard / stab roots start inside the skin, fins stand
+// on the top (or the body's own fin line), and everything is kept within the fuselage's length.
+const lerp = (a, b, t) => a + (b - a) * t;
+function fusW(C, z) { const f = C.fus; if (z >= f[0].z) return f[0].w; for (let i = 0; i < f.length - 1; i++) { const a = f[i], b = f[i + 1]; if (z <= a.z && z >= b.z) return lerp(a.w, b.w, (a.z - z) / (a.z - b.z || 1)); } return f[f.length - 1].w; }
+const fusMid = (C, z) => (fusAt(C, z, 'top') + fusAt(C, z, 'bot')) / 2;
+// scale one fuselage station about its own centre (also free-form pts stations) and move it
+function scaleSt(q, sx, sy, dz, dy) {
+  const cy = q.cy ?? q.y ?? 0, o = { ...q, z: q.z + dz, w: q.w * sx, ht: q.ht * sy, hb: q.hb * sy };
+  if (q.y != null) o.y = q.y + dy;
+  if (q.cy != null) o.cy = q.cy + dy;
+  if (q.pts) o.pts = q.pts.map(([x, y]) => [x * sx, (y - cy) * sy + cy + dy]);
+  return o;
+}
 export function customJetCfg(def) {
-  const B = JET_CFG[def.body], Wd = JET_CFG[def.wings] ?? B, Td = JET_CFG[def.tail] ?? B;
-  const Kd = def.canard === 'none' ? null : def.canard ? JET_CFG[def.canard] : B;
+  const J = id => JET_CFG[id];
+  const F = J(def.fuselage ?? def.body), N = J(def.nose) ?? F, K = J(def.cockpit) ?? F, I = J(def.intakes) ?? F, E = J(def.engines) ?? F;
+  const Wd = J(def.wings) ?? F, Td = J(def.tail) ?? F, Kd = def.canard === 'none' ? null : def.canard ? J(def.canard) : F;
   const ws = def.wingScale ?? 1, wz = def.wingShift ?? 0, ts = def.tailScale ?? 1;
-  // wing: donor planform scaled by ws, root chord centred where the body's root chord is centred
-  const dw = Wd.wing, bw = B.wing, mid = bw.le0 - bw.c0 / 2 + wz;
-  const le0 = mid + dw.c0 * ws / 2, dzW = le0 - dw.le0;
-  const wing = { ...dw, y: bw.y, s0: bw.s0, s1: bw.s0 + (dw.s1 - dw.s0) * ws, le0, le1: le0 - (dw.le0 - dw.le1) * ws, c0: dw.c0 * ws, c1: dw.c1 * ws };
-  // pylons spread along the new wing (a tip rail if the wing donor had one), as many pairs as the donor
-  const tip = Wd.pylonsAt.some(p => p[3] === 'tip'), nP = Math.max(3, Wd.pylonsAt.length) - (tip ? 1 : 0);
-  const at = f => { const sp = wing.s0 + (wing.s1 - wing.s0) * f, le = wing.le0 + (wing.le1 - wing.le0) * f, ch = wing.c0 + (wing.c1 - wing.c0) * f; return [sp, wing.y - .2, le - ch * .45]; };
-  const wingPylons = [...(tip ? [[wing.s1, wing.y, wing.le1 - wing.c1 * .5, 'tip']] : []), ...Array.from({ length: nP }, (_, i) => at(.72 - i * (.47 / Math.max(1, nP - 1))))];
-  const internal = !!B.bayAt;
-  // tail group: stabs centred where the body's own stabs sit (fins where its fins sit on a tailless body),
-  // stab roots on the body's sides, fins on the body's fin line (twin fins spread to its width)
+  // FUSELAGE with the donor nose: stations ahead of the fuselage's windscreen come from the nose donor,
+  // scaled so its last station matches the fuselage cross-section there
+  const zj = F.canopy.z0, nj = N.canopy.z0;
+  const aft = F.fus.filter(q => q.z <= zj);
+  let fus = F.fus;
+  if (N !== F) {
+    const fw = fusW(F, zj), nw = fusW(N, nj), fh = fusAt(F, zj, 'top') - fusAt(F, zj, 'bot'), nh = fusAt(N, nj, 'top') - fusAt(N, nj, 'bot');
+    const sx = fw / Math.max(.05, nw), sy = fh / Math.max(.05, nh), dz = zj - nj, mF = fusMid(F, zj), mN = fusMid(N, nj);
+    // scaled about the joint: each station's centre keeps its height above the nose donor's joint centre (times sy)
+    const nose = N.fus.filter(q => q.z > nj + .05).map(q => { const c = q.cy ?? q.y ?? 0; return scaleSt(q, sx, sy, dz, mF + (c - mN) * sy - c); });
+    fus = [...nose, ...aft];
+  }
+  const B = { ...F, fus };
+  const len = Math.max(F.length, fus[0].z - fus[fus.length - 1].z), zEnd = fus[fus.length - 1].z, zTail = Math.min(...F.engines.map(e => e.z));
+  const top = z => fusAt(B, z, 'top'), bot = z => fusAt(B, z, 'bot'), W = z => fusW(B, z);
+  const keepIn = (zf, za) => Math.max(0, (zTail + .3) - za) - Math.max(0, zf - (B.fus[0].z - 1)); // shift that keeps [za..zf] on the body
+  // COCKPIT: donor canopy, its front frame on the windscreen, sitting on the spine the same way it did
+  const cz = K.canopy, kmid = (cz.z0 + cz.z1) / 2, dzc = zj - cz.z0, mid = kmid + dzc;
+  const canopy = K === F ? F.canopy : { ...cz, z0: zj, z1: cz.z1 + dzc, y: top(mid) + (cz.y - fusAt(K, kmid, 'top')), w: Math.min(cz.w, W(mid) * .92) };
+  // INTAKES: donor trunks, lip on the fuselage's lip line (or just aft of the canopy), placed by their
+  // fraction of the body's half-width and height
+  let inlets = F.inlets;
+  if (I !== F) {
+    const lip = F.inlets?.[0]?.st[0].z ?? canopy.z1 + .4, dzi = lip - I.inlets[0].st[0].z;
+    const mapP = (x, y, zD) => { const z = zD + dzi, rw = W(z) / Math.max(.1, fusW(I, zD)), t = (y - fusAt(I, zD, 'bot')) / Math.max(.1, fusAt(I, zD, 'top') - fusAt(I, zD, 'bot'));
+      return [x * rw, lerp(bot(z), top(z), t), z, rw]; };
+    inlets = I.inlets.map(L => ({ ...L, st: L.st.map(q => { const [x, y, z, rw] = mapP(q.x ?? 0, q.y ?? 0, q.z); return { ...q, x, y, z, w: q.w * Math.min(1.3, Math.max(.75, rw)) }; }),
+      ...(L.bump ? { bump: (() => { const [x, y, z] = mapP(L.bump.x, L.bump.y, L.bump.z); return { ...L.bump, x, y, z }; })() } : {}),
+      ...(L.splitter ? { splitter: (() => { const u = L.splitter, [x, y, z] = mapP(u[3], u[4], u[5]); return [u[0], u[1], u[2], x, y, z]; })() } : {}) }));
+  }
+  // ENGINES: donor count and size at the fuselage's own nozzle station; twin engines spread to the body
+  const twinF = F.engines.length > 1, ez = F.engines[0].z, ey = F.engines[0].y;
+  const engines = E === F ? F.engines : E.engines.map(e => ({ ...e, z: ez, y: ey,
+    x: e.x === 0 ? 0 : Math.sign(e.x) * (twinF ? Math.abs(F.engines[0].x) : Math.max(e.r * 1.02, W(ez) * .55)) }));
+  if (E !== F) { // make sure the tail section wraps the nozzles
+    const need = Math.max(...engines.map(e => Math.abs(e.x) + e.r)), rad = Math.max(...engines.map(e => e.r));
+    for (let i = 0; i < fus.length; i++) if (fus[i].z <= ez + 1.6 && fus[i].z >= ez - .05 && !fus[i].pts) fus[i] = { ...fus[i], w: Math.max(fus[i].w, need), ht: Math.max(fus[i].ht, rad), hb: Math.max(fus[i].hb, rad) };
+  }
+  // WINGS: donor planform scaled by ws, root chord centred where the fuselage's root chord was, root inside
+  // the skin; a swing wing keeps its glove (from the body side out to the pivot) and its pivot
+  const dw = Wd.wing, bw = F.wing;
+  let le0 = bw.le0 - bw.c0 / 2 + wz + dw.c0 * ws / 2;
+  le0 += keepIn(le0, le0 - dw.c0 * ws);
+  const zr = le0 - dw.c0 * ws / 2, wr = W(zr);
+  const gap = Wd.sweep ? (dw.s0 - fusW(Wd, dw.le0 - dw.c0 / 2)) * ws : 0;
+  const s0 = Wd.sweep ? wr + gap : Math.min(bw.s0, wr * .9);
+  const wy = Math.min(top(zr) - .12, Math.max(bot(zr) + .12, Wd === F ? bw.y : bw.y));
+  const wing = { ...dw, y: wy, s0, s1: s0 + (dw.s1 - dw.s0) * ws, le0, le1: le0 - (dw.le0 - dw.le1) * ws, c0: dw.c0 * ws, c1: dw.c1 * ws };
+  const sweep = Wd.sweep ? { ...Wd.sweep, pivot: [s0, le0 + (Wd.sweep.pivot[1] - dw.le0) * ws] } : null;
+  const lerx = Wd.sweep && Wd.lerx ? { ...Wd.lerx, s0: wr * .85, s1: s0 + .4, le0: le0 + (Wd.lerx.le0 - dw.le0) * ws, le1: le0 + (Wd.lerx.le1 - dw.le0) * ws, c0: Wd.lerx.c0 * ws, c1: Wd.lerx.c1 * ws }
+    : Wd === F ? F.lerx : null;
+  // pylons spread along the wing (a tip rail if the wing donor had one), following any dihedral
+  const tip = Wd.pylonsAt.some(p => p[3] === 'tip'), nP = 3;
+  const yAt = sp => wing.y + (sp - wing.s0) * Math.tan(wing.dih || 0);
+  const at = f => { const sp = lerp(wing.s0, wing.s1, f), le = lerp(wing.le0, wing.le1, f), ch = lerp(wing.c0, wing.c1, f); return [sp, yAt(sp) - .2, le - ch * .45]; };
+  const wingPylons = [...(tip && !sweep ? [[wing.s1, yAt(wing.s1), wing.le1 - wing.c1 * .5, 'tip']] : []), ...Array.from({ length: nP }, (_, i) => at((sweep ? .35 : .72) - i * ((sweep ? .3 : .47) / (nP - 1))))];
+  // TAIL: stabs centred where the fuselage's stabs were (fins where its fins were on a tailless body)
   const midH = H => H.le0 - H.c0 / 2;
-  const dz = B.hstab && Td.hstab ? midH(B.hstab) - midH(Td.hstab) : B.tails[0].le0 - Td.tails[0].le0;
-  const zb = Td.tails[0].le0 + dz, zd = Td.tails[0].le0;
-  const twinB = B.tails.length > 1, twinD = Td.tails.length > 1;
-  const ky = fusAt(B, zb, 'top') - fusAt(Td, zd, 'top'), kx = fusW(B, zb) / Math.max(.2, fusW(Td, zd));
+  let dz = F.hstab && Td.hstab ? midH(F.hstab) - midH(Td.hstab) : F.tails[0].le0 - Td.tails[0].le0;
+  { const zs = [...Td.tails.flatMap(t => [t.le0, t.le0 - t.c0 * ts]), ...(Td.hstab ? [Td.hstab.le0, Td.hstab.le0 - Td.hstab.c0 * ts] : [])].map(z => z + dz);
+    const over = Math.min(...zs) - (zEnd - .6); if (over < 0) dz -= over; } // never past the end of the body
+  const zb = Td.tails[0].le0 + dz - Td.tails[0].c0 * ts * .4;
+  const twinB = F.tails.length > 1, twinD = Td.tails.length > 1;
   const tails = Td.tails.map(t => {
-    const x = !twinD ? 0 : twinB ? Math.sign(t.x) * Math.abs(B.tails[0].x) : Math.sign(t.x) * Math.max(.5, fusW(B, zb) * .8);
-    const y = twinD === twinB ? B.tails[0].y : t.y + ky;
-    return { ...t, x, y, cant: t.cant,
-      s1: t.s1 * ts, le0: t.le0 + dz, le1: t.le0 + dz - (t.le0 - t.le1) * ts, c0: t.c0 * ts, c1: t.c1 * ts };
+    const zc = t.le0 + dz - t.c0 * ts * .4;
+    const x = !twinD ? 0 : twinB ? Math.sign(t.x) * Math.abs(F.tails[0].x) : Math.sign(t.x) * Math.max(.4, W(zc) * .75);
+    const y = twinD && twinB ? F.tails[0].y : !twinD ? top(zc) - .06 : lerp(fusMid(B, zc), top(zc), .55);
+    return { ...t, x, y, s1: t.s1 * ts, le0: t.le0 + dz, le1: t.le0 + dz - (t.le0 - t.le1) * ts, c0: t.c0 * ts, c1: t.c1 * ts };
   });
-  const hstab = Td.hstab ? (() => { const H = Td.hstab, z = midH(H) + dz, w0 = B.hstab ? B.hstab.s0 : fusW(B, z) * .9;
-    return { ...H, y: B.hstab ? B.hstab.y : H.y + ky, s0: w0, s1: w0 + (H.s1 - H.s0) * ts, le0: H.le0 + dz, le1: H.le0 + dz - (H.le0 - H.le1) * ts, c0: H.c0 * ts, c1: H.c1 * ts }; })() : null;
-  const ventral = Td.ventral ? { ...Td.ventral, x: Td.ventral.x * kx, y: Td.ventral.y + (fusAt(B, zb, 'bot') - fusAt(Td, zd, 'bot')), le0: (Td.ventral.le0 ?? -4.4) + dz, le1: (Td.ventral.le1 ?? -5.4) + dz } : false;
-  // canards ride just behind the cockpit, or where the body already carries its own
+  const hstab = Td.hstab ? (() => { const H = Td.hstab, z = midH(H) + dz, w0 = F.hstab && Td !== F ? F.hstab.s0 : Td === F ? H.s0 : W(z) * .9;
+    const y = F.hstab ? F.hstab.y : Math.min(top(z) - .08, Math.max(bot(z) + .08, H.y));
+    return { ...H, y, s0: w0, s1: w0 + (H.s1 - H.s0) * ts, le0: H.le0 + dz, le1: H.le0 + dz - (H.le0 - H.le1) * ts, c0: H.c0 * ts, c1: H.c1 * ts }; })() : null;
+  const ventral = Td.ventral ? { ...Td.ventral, x: Math.min(W(zb) * .7, Td.ventral.x * W(zb) / Math.max(.2, fusW(Td, Td.tails[0].le0))), y: bot(zb) + .06, le0: (Td.ventral.le0 ?? -4.4) + dz, le1: (Td.ventral.le1 ?? -5.4) + dz } : false;
+  // CANARDS: just behind the cockpit (or where the fuselage carries its own), root inside the skin
   let canard = null;
-  if (Kd?.canard) { const K = Kd.canard, za = B.canard ? B.canard.le0 : Math.min(B.canopy.z1 + .3, wing.le0 + K.c0 + 1.2), w = fusW(B, za - K.c0 / 2);
-    canard = { ...K, y: B.canard ? B.canard.y : fusAt(B, za, 'top') - .25, s0: w, s1: w + (K.s1 - K.s0), le0: za, le1: za - (K.le0 - K.le1) }; }
-  return { ...B, wing, lerx: def.wings === def.body ? B.lerx : null, hstab, tails, ventral, canard,
-    sweep: def.wings === def.body ? B.sweep : null,
-    pylonsAt: internal ? B.pylonsAt : wingPylons, bayAt: internal ? B.bayAt : undefined, rigId: def.body };
+  if (Kd?.canard) { const C0 = Kd.canard, za = F.canard && Kd === F ? C0.le0 : Math.min(canopy.z1 + .3 + C0.c0 * .5, wing.le0 + C0.c0 + 1.0), zc = za - C0.c0 / 2, w = W(zc) * .9;
+    canard = { ...C0, y: Math.min(top(zc) - .1, Math.max(bot(zc) + .1, Kd === F ? C0.y : lerp(fusMid(B, zc), top(zc), .35))), s0: w, s1: w + (C0.s1 - C0.s0), le0: za, le1: za - (C0.le0 - C0.le1) }; }
+  const internal = !!F.bayAt;
+  const shiftN = (p, dzN) => p ? [p[0], p[1], p[2] + dzN, ...(p.length > 3 ? [p[3] + dzN] : [])] : p;
+  return { ...F, length: len, fus, canopy, inlets, engines, wing, lerx, sweep, hstab, tails, ventral, canard,
+    irst: N === F && K === F ? F.irst : (K.irst ? [K.irst[0], canopy.y + (K.irst[1] - cz.y), K.irst[2] + dzc] : null),
+    probe: N.probe ? shiftN(N.probe, zj - nj) : null,
+    gear: Wd === F ? F.gear : (F.gear ? { gy: F.gear.gy } : undefined),
+    pylonsAt: internal ? F.pylonsAt : wingPylons, bayAt: internal ? F.bayAt : undefined,
+    rigId: def.fuselage ?? def.body, vecId: def.engines ?? def.fuselage ?? def.body };
 }
 // Register (or re-register after an edit) a custom jet's geometry; drops any cached models of it.
 export function useCustomModel(def) {
-  if (!JET_CFG[def.body]) return false;
+  if (!JET_CFG[def.fuselage ?? def.body]) return false;
   JET_CFG[def.id] = customJetCfg(def);
   for (const m of [_cache, _lod]) for (const k of [...m.keys()]) if (k.startsWith(def.id)) m.delete(k);
   return true;

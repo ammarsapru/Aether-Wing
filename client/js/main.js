@@ -2,26 +2,26 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=59';
-import { setStyle, inkU } from './materials.js?v=59';
-import { Hangar } from './hangar.js?v=59';
-import { Battle, makeRoster } from './battle.js?v=59';
-import { Net, DEFAULT_SERVER } from './net.js?v=59';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=59';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=59';
-import { MODES, modeInfo } from './modes.js?v=59';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=59';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=59';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=59';
-import { STAGES } from './stages.js?v=59';
-import { view, updateView } from './view.js?v=59';
-import { TouchControls, isTouch } from './touch.js?v=59';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=59';
-import { Q, setQuality, probeQuality } from './quality.js?v=59';
-import { initMusic } from './music.js?v=59';
-import { CUSTOM_MAX, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=59';
-import { useCustomModel } from './models.js?v=59';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=59';
+import { GradePass, gradeU } from './grade.js?v=60';
+import { setStyle, inkU } from './materials.js?v=60';
+import { Hangar } from './hangar.js?v=60';
+import { Battle, makeRoster } from './battle.js?v=60';
+import { Net, DEFAULT_SERVER } from './net.js?v=60';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=60';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=60';
+import { MODES, modeInfo } from './modes.js?v=60';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=60';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=60';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=60';
+import { STAGES } from './stages.js?v=60';
+import { view, updateView } from './view.js?v=60';
+import { TouchControls, isTouch } from './touch.js?v=60';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=60';
+import { Q, setQuality, probeQuality } from './quality.js?v=60';
+import { initMusic } from './music.js?v=60';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=60';
+import { useCustomModel } from './models.js?v=60';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=60';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -433,7 +433,7 @@ function newDesign() {
   const own = ownedDonors();
   if (!own.length) { toast('Own at least one jet first: its parts are what you build with'); sfx('deny'); return; }
   const cur = byId(save.current), b = cur.era === 'jet' && !cur.custom && save.fleet[cur.id] ? cur.id : own[own.length - 1].id;
-  ui.draft = useDesign({ id: newCustomId(), name: 'Custom ' + (save.customs.length + 1), body: b, wings: b, tail: b, canard: null, wingScale: 1, wingShift: 0, tailScale: 1 });
+  ui.draft = useDesign({ id: newCustomId(), name: 'Custom ' + (save.customs.length + 1), fuselage: b, ...Object.fromEntries(CX_PARTS.map(P => [P.id, b])), canard: null, wingScale: 1, wingShift: 0, tailScale: 1 });
   ui.fleetSel = ui.draft.id; sfx('click'); showAircraft(ui.draft.id); renderLeft(); renderRight(); renderFav();
   $('acname').textContent = ui.draft.name.toUpperCase();
 }
@@ -442,13 +442,11 @@ function renderDesigner(R) {
   const ac = byId(d.id), own = !!save.fleet[d.id], donors = ownedDonors(), cds = canardDonors().filter(a => save.fleet[a.id]);
   const opt = (v, list) => list.map(a => `<option value="${a.id}" ${a.id === v ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
   const sl = (k, lo, hi, step, v, lab, fmt) => `<label>${lab} <b>${fmt(v)}</b><input type="range" data-dk="${k}" min="${lo}" max="${hi}" step="${step}" value="${v}"></label>`;
-  R.innerHTML = `<h2 class="title">Custom jet designer</h2><div class="sub">Mix parts from jets you own. The body brings the engines, cockpit, intakes, gear and weapons; the wings set turn and roll; the tail adds stability. ${esc(genOf(ac).name)} class.</div>
+  R.innerHTML = `<h2 class="title">Custom jet designer</h2><div class="sub">Mix parts from jets you own: each part is fitted onto the fuselage. Engines set speed and acceleration, the nose sets radar, wings set turn and roll, the tail adds stability. Every missile and bomb fits a custom jet. ${esc(genOf(ac).name)} class.</div>
     <div class="paint">
       <label>Name<input type="text" data-dk="name" maxlength="24" value="${esc(d.name)}"></label>
       <div class="sec-h">Parts</div>
-      <label>Body and engines<select data-dk="body">${opt(d.body, donors)}</select></label>
-      <label>Wings<select data-dk="wings">${opt(d.wings, donors)}</select></label>
-      <label>Tail<select data-dk="tail">${opt(d.tail, donors)}</select></label>
+      ${CX_PARTS.map(P => `<label title="${esc(P.note)}">${esc(P.name)}<select data-dk="${P.id}">${opt(d[P.id], donors)}</select></label>`).join('')}
       <label>Canards<select data-dk="canard"><option value="" ${d.canard == null ? 'selected' : ''}>Body's own</option><option value="none" ${d.canard === 'none' ? 'selected' : ''}>None</option>${opt(d.canard, cds)}</select></label>
       <div class="sec-h">Shape</div>
       ${sl('wingScale', .8, 1.25, .05, d.wingScale, 'Wing size', v => Math.round(v * 100) + '%')}
