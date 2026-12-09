@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=64';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=64';
-import { resolveLivery, liveryKey } from './livery.js?v=64';
-import { Stamper } from './decals.js?v=64';
-import { byId, defaultParts } from './data.js?v=64';
-import { storeParts, storeDims } from './storegeo.js?v=64';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=64';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=65';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=65';
+import { resolveLivery, liveryKey } from './livery.js?v=65';
+import { Stamper } from './decals.js?v=65';
+import { byId, defaultParts } from './data.js?v=65';
+import { storeParts, storeDims } from './storegeo.js?v=65';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=65';
 
 const D = Math.PI / 180;
 
@@ -155,6 +155,39 @@ const PROP_CFG = {
   },
 };
 
+// A prop airframe derived from a measured one by scaling (z: length, w: width, h: height, span / chord: wing).
+function scaleProp(B, k, extra = {}) {
+  const { z = 1, w = 1, h = 1, span = 1, chord = z, tspan = span } = k;
+  const o = { ...B };
+  o.ztip = B.ztip * z; o.length = B.length * z;
+  o.fus = B.fus.map(([zz, yb, yt, ...ws]) => [zz * z, yb * h, yt * h, ...ws.map(v => v * w)]);
+  o.wing = B.wing.map(([sp, le, ch, y, t]) => [sp * span, le * z, ch * chord, y * h, t]);
+  o.hstab = B.hstab.map(([sp, le, ch, y, t]) => [sp * tspan, le * z, ch * z, y * h, t]);
+  o.fin = B.fin.map(([y, le, ch]) => [y * h, le * z, ch * z]);
+  o.canopy = B.canopy.map(([zz, yb, yt, ww]) => [zz * z, yb * h, yt * h, ww * w]);
+  o.spinner = B.spinner.map(([r, zz]) => [r * w, zz * z]);
+  o.bladeZ = B.bladeZ * z; o.frames = B.frames.map(f => f * z);
+  if (B.exh) o.exh = { z0: B.exh.z0 * z, z1: B.exh.z1 * z, x: B.exh.x * w, y0: B.exh.y0 * h, y1: B.exh.y1 * h };
+  if (B.scoop) o.scoop = B.scoop.map(q => ({ z: q.z * z, x1: q.x1 * w, y0: q.y0 * h, y1: q.y1 * h }));
+  if (B.scoopLip) o.scoopLip = [B.scoopLip[0] * z, B.scoopLip[1] * h, B.scoopLip[2] * w, B.scoopLip[3] * h];
+  if (B.chin) o.chin = [B.chin[0] * h, B.chin[1] * w, B.chin[2] * h, B.chin[3] * z];
+  if (B.rads) o.rads = { x: B.rads.x * span, st: B.rads.st.map(([zz, ww, hh]) => [zz * z, ww * w, hh * h]) };
+  if (B.cowlFlaps) o.cowlFlaps = B.cowlFlaps * z;
+  if (B.guns) o.guns = B.guns * span;
+  return { ...o, ...extra };
+}
+// Fw 190A-8: L 8.95, span 10.51. The radial-engined Focke-Wulf, built from the measured A6M airframe
+// rescaled to its size, with the Fw's own wing planform (FlightGear Fw 190A-8), a broader BMW 801 cowling
+// with the big fan spinner, a short raised canopy and a narrow-track gear.
+PROP_CFG.fw190 = scaleProp(PROP_CFG.reisen, { z: .99, w: 1.1, h: 1.05, span: .88, chord: 1.0, tspan: .86 }, {
+  wing: [[0.0,3.3,2.7,-0.5,0.16],[0.35,3.3,2.65,-0.45,0.16],[0.85,3.312,2.461,-0.378,0.16],[1.35,3.137,2.225,-0.333,0.15],[1.85,3.084,2.113,-0.286,0.147],[2.35,3.032,2.001,-0.237,0.142],[2.85,2.979,1.889,-0.192,0.141],[3.35,2.924,1.776,-0.145,0.139],[3.85,2.862,1.663,-0.097,0.136],[4.35,2.8,1.549,-0.048,0.131],[4.85,2.738,1.435,0.0,0.127],[5.1,2.7,1.3,0.02,0.12],[5.25,2.6,0.9,0.04,0.12]],
+  canopy: [[1.7,0.6,0.85,0.2],[1.5,0.56,0.97,0.27],[1.3,0.55,1.0,0.31],[1.0,0.55,1.0,0.32],[0.6,0.56,0.98,0.3],[0.2,0.58,0.94,0.27],[-0.2,0.6,0.87,0.2],[-0.6,0.63,0.78,0.12],[-0.9,0.65,0.7,0.04]],
+  spinner: [[0.03,4.5],[0.18,4.45],[0.28,4.37],[0.36,4.27],[0.42,4.15],[0.45,4.05],[0.46,3.98]],
+  bladeR: 1.65, blades: 3, bladeW: .26, guns: 1.0, cannon: true, frames: [1.62, -.3], dorsal: false,
+});
+// Yak-3: L 8.5, span 9.2. The smallest Allied fighter of the war: the P-51-class measured airframe scaled
+// down to its size and slimmed, with the belly radiator scoop and a short-span wing.
+PROP_CFG.yak3 = scaleProp(PROP_CFG.kestrel, { z: .85, w: .9, h: .92, span: .81, chord: .88, tspan: .85 }, { blades: 3, bladeW: .24, guns: 1.4 });
 const PF_FR = [...Array(9)].map((_, k) => (1 - Math.cos(Math.PI * (k + 1) / 10)) / 2);
 // Catmull-Rom resample of station arrays (keeps the measured stations, adds `sub` in between)
 function pfResample(st, sub = 1) {
@@ -1412,6 +1445,205 @@ JET_CFG.me262 = {
   spine: null,
   gunX: .18, gunY: .3, gunZ: 4.3, cftX: .6, cft: [.36, .2, -1.6], tank: { y: -.9, z: 1.0 }, pod: [.5, -.6, .5], irst: null,
 };
+// MiG-15bis: L 10.11, span 10.08, LE 37. Measured off the FlightGear MiG-15bis: short barrel fuselage with
+// a split round nose intake, small canopy well forward, mid wing with anhedral, tall swept fin carrying a
+// cruciform stabiliser halfway up, cannon under the nose.
+JET_CFG.mig15 = {
+  length: 10.11,
+  fus: [
+    { z: 4.98, w: .39, ht: .41, hb: .41, y: .04 }, { z: 4.33, w: .6, ht: .58, hb: .58, y: .02 }, { z: 3.63, w: .7, ht: .67, hb: .67, y: 0 },
+    { z: 2.93, w: .76, ht: .69, hb: .69, y: -.02 }, { z: 2.23, w: .82, ht: .7, hb: .7, y: -.03 }, { z: 1.0, w: .83, ht: .74, hb: .74, y: 0 },
+    { z: -.57, w: .72, ht: .68, hb: .68, y: 0 }, { z: -1.27, w: .65, ht: .65, hb: .65, y: .03 }, { z: -2.0, w: .55, ht: .55, hb: .55, y: .04 },
+    { z: -2.9, w: .45, ht: .46, hb: .45, y: .06 }, { z: -3.9, w: .39, ht: .4, hb: .38, y: .08 }, { z: -4.85, w: .34, ht: .34, hb: .34, y: .08 },
+  ],
+  canopy: { z0: 3.9, z1: 2.0, y: .56, w: .4, h: .46, hb: .1, p: .5, q: .5, frames: [.28] },
+  engines: [{ x: 0, y: .08, z: -4.85, r: .31 }],
+  inlets: [noseInlet(5.05, .4, .4, .4, .04)],
+  extra: [{ mat: 'metal', st: [{ z: 4.95, y: .04, w: .02, ht: .38, hb: .38 }, { z: 4.0, y: .04, w: .03, ht: .45, hb: .45 }] }], // intake splitter
+  wing: { y: .09, dih: -2 * D, ...pan(.8, 5.05, 2.66, 37, 1.1, 17) },
+  lerx: null,
+  hstab: { y: 1.55, ...pan(.12, 1.62, -3.17, 44, .45, 20) },
+  tails: [fin(0, .55, 0, 1.95, -1.6, 55, .65, 9.6)],
+  ventral: false,
+  pylonsAt: [[2.5, -.05, .6], [3.4, -.05, 0]],
+  spine: [{ z: -.6, y: .5, w: .02, ht: .02, hb: .02 }, { z: -1.4, y: .5, w: .08, ht: .12, hb: .05 }, { z: -2.0, y: .5, w: .1, ht: .2, hb: .05 }],
+  gunX: .3, gunY: -.55, gunZ: 3.6, cftX: .65, cft: [.36, .2, -1.5], tank: { y: -1.1, z: .3 }, pod: [.55, -.9, 1.0], irst: null,
+};
+// MiG-17F: the MiG-15 grown up: longer rear fuselage, a thinner 45-degree wing with three fences, taller fin
+// and an afterburner nozzle. L 11.26, span 9.63.
+JET_CFG.mig17 = {
+  ...JET_CFG.mig15, length: 11.26,
+  fus: JET_CFG.mig15.fus.map(q => q.z < -.5 ? { ...q, z: -.5 + (q.z + .5) * 1.27 } : q),
+  engines: [{ x: 0, y: .08, z: -6.0, r: .33 }],
+  wing: { y: .09, dih: -3 * D, ...pan(.8, 4.82, 2.7, 45, 1.0, 22) },
+  hstab: { y: 1.5, ...pan(.12, 1.6, -4.3, 45, .45, 20) },
+  tails: [fin(0, .55, 0, 2.05, -2.4, 56, .65, 6)],
+  pylonsAt: [[2.3, -.05, .5], [3.2, -.05, -.2]],
+  spine: [{ z: -.6, y: .5, w: .02, ht: .02, hb: .02 }, { z: -1.6, y: .5, w: .08, ht: .12, hb: .05 }, { z: -2.6, y: .5, w: .1, ht: .2, hb: .05 }],
+};
+// Hawker Hunter F.6: L 13.98, span 10.26, LE 40. Measured off the FlightGear Hunter: long round fuselage
+// with a pointed radar nose, canopy well forward, wing-root intakes, mid wing, stabiliser set on the fin.
+JET_CFG.hunter = {
+  length: 13.98,
+  fus: [
+    { z: 7.0, w: .05, ht: .05, hb: .05, y: 0 }, { z: 6.2, w: .38, ht: .36, hb: .36, y: 0 }, { z: 5.4, w: .53, ht: .52, hb: .54, y: 0 },
+    { z: 4.6, w: .6, ht: .62, hb: .62, y: .03 }, { z: 3.8, w: .65, ht: .68, hb: .68, y: .05 }, { z: 3.0, w: .66, ht: .72, hb: .72, y: .08 },
+    { z: 1.4, w: .66, ht: .7, hb: .7, y: .06 }, { z: -1.0, w: .66, ht: .7, hb: .7, y: .06 }, { z: -2.6, w: .65, ht: .7, hb: .7, y: .07 },
+    { z: -3.4, w: .62, ht: .67, hb: .67, y: .06 }, { z: -4.2, w: .59, ht: .58, hb: .58, y: 0 }, { z: -5.0, w: .54, ht: .53, hb: .53, y: 0 },
+    { z: -5.8, w: .49, ht: .47, hb: .47, y: 0 }, { z: -6.7, w: .36, ht: .35, hb: .35, y: 0 },
+  ],
+  canopy: { z0: 4.75, z1: 3.0, y: .55, w: .4, h: .48, hb: .1, p: .5, q: .55, frames: [.2] },
+  engines: [{ x: 0, y: 0, z: -6.7, r: .32 }],
+  inlets: [{ rake: [0, 0], face: .82, chev: .6, st: [
+    { z: 2.75, x: .98, y: .02, w: .36, ht: .2, hb: .2, n: 3 }, { z: 2.45, x: .96, y: .02, w: .38, ht: .24, hb: .24, n: 3 }, { z: 1.3, x: .84, y: .02, w: .32, ht: .3, hb: .3, n: 3 },
+    { z: 0, x: .62, y: .02, w: .25, ht: .3, hb: .3 }, { z: -1.2, x: .45, y: .02, w: .08, ht: .1, hb: .1 }] }],
+  extra: [{ st: [{ z: -1.9, y: .6, w: .02, ht: .02, hb: .02 }, { z: -3.0, y: .62, w: .1, ht: .3, hb: .05 }, { z: -3.6, y: .62, w: .12, ht: .4, hb: .05 }] }],
+  wing: { y: -.02, dih: -1 * D, ...pan(.66, 5.12, 3.0, 43, 1.0, 18) },
+  lerx: null,
+  hstab: { y: .9, ...pan(.15, 1.8, -4.6, 44, .6, 33) },
+  tails: [fin(0, .62, 0, 1.75, -3.4, 47, .7, -10)],
+  ventral: false,
+  pylonsAt: [[2.4, -.12, .3], [3.5, -.12, -.6]],
+  spine: [{ z: 3.0, w: .2, ht: .4, hb: .1, y: .55 }, { z: 1.0, w: .28, ht: .34, hb: .1, y: .55 }, { z: -2.0, w: .26, ht: .3, hb: .1, y: .55 }, { z: -3.6, w: .18, ht: .2, hb: .1, y: .55 }],
+  gunX: .32, gunY: -.62, gunZ: 4.1, cftX: .7, cft: [.4, .2, -2.5], tank: { y: -1.1, z: .5 }, pod: [.6, -.9, 1.0], irst: null,
+};
+// Gloster Meteor F.8: L 13.59, span 11.32. Measured off the FlightGear Meteor: long slim fuselage with a
+// drooped nose, bubble canopy, a straight low wing carrying the two Derwent engines in mid-wing nacelles,
+// and a cruciform tail with the stabiliser high on the fin.
+JET_CFG.meteor = {
+  length: 13.59,
+  fus: [
+    { z: 6.78, w: .08, ht: .08, hb: .08, y: -.49 }, { z: 5.9, w: .47, ht: .42, hb: .44, y: -.4 }, { z: 5.0, w: .59, ht: .58, hb: .6, y: -.37 },
+    { z: 4.1, w: .66, ht: .66, hb: .68, y: -.33 }, { z: 3.2, w: .7, ht: .7, hb: .7, y: -.31 }, { z: 2.28, w: .72, ht: .72, hb: .72, y: -.29 },
+    { z: .48, w: .71, ht: .66, hb: .66, y: -.2 }, { z: -1.32, w: .63, ht: .55, hb: .55, y: -.1 }, { z: -2.22, w: .56, ht: .5, hb: .5, y: -.05 },
+    { z: -3.12, w: .47, ht: .44, hb: .44, y: 0 }, { z: -4.02, w: .38, ht: .39, hb: .39, y: .05 }, { z: -4.9, w: .27, ht: .33, hb: .3, y: .12 },
+    { z: -5.8, w: .16, ht: .22, hb: .18, y: .2 }, { z: -6.7, w: .05, ht: .06, hb: .06, y: .26 },
+  ],
+  canopy: { z0: 5.1, z1: 2.85, y: .3, w: .4, h: .43, hb: .1, p: .5, q: .5, frames: [.25, .55] },
+  engines: [{ x: 2.55, y: -.71, z: -.62, r: .3, len: .3 }, { x: -2.55, y: -.71, z: -.62, r: .3, len: .3 }],
+  inlets: [{ rake: [0, 0], face: .78, chev: .6, st: [
+    { z: 3.38, x: 2.55, y: -.71, w: .38, ht: .38, hb: .38, n: 2 }, { z: 3.2, x: 2.55, y: -.71, w: .48, ht: .48, hb: .48, n: 2 }, { z: 2.36, x: 2.55, y: -.71, w: .57, ht: .57, hb: .57, n: 2 },
+    { z: 1.36, x: 2.55, y: -.71, w: .56, ht: .56, hb: .56, n: 2 }, { z: .36, x: 2.55, y: -.71, w: .42, ht: .39, hb: .39, n: 2 }, { z: -.62, x: 2.55, y: -.71, w: .3, ht: .3, hb: .3, n: 2 }] }],
+  extra: [],
+  wing: { y: -.73, dih: 3.4 * D, ...pan(.7, 7.08, 3.2, 8, 1.2, -18) },
+  lerx: null,
+  hstab: { y: 1.2, ...pan(.15, 2.55, -4.87, 15, .8, -9) },
+  tails: [fin(0, .4, 0, 1.7, -4.9, 30, .9, 0)],
+  ventral: false,
+  pylonsAt: [[4.5, -.75, 1.6], [5.4, -.72, 1.4]],
+  spine: null,
+  gunX: .32, gunY: -.4, gunZ: 5.0, cftX: .7, cft: [.4, .0, -2.0], tank: { y: -1.25, z: 1.5 }, pod: [.6, -1.0, 1.5], irst: null,
+};
+// Scale a jet's body stations (length factor zs about z = 0, cross-section factor rs).
+const scaleFus = (fus, zs, rs = 1) => fus.map(q => ({ ...q, z: q.z * zs, w: q.w * rs, ht: q.ht * rs, hb: q.hb * rs, y: (q.y ?? 0) * rs }));
+// Dassault Mystere IVA: L 12.85, span 11.12, LE 41. The Sabre-like French fighter: round nose intake, mid wing,
+// stabiliser set part-way up the fin, two 30 mm DEFA cannon. Built on the F-86 body stretched to its length.
+JET_CFG.mystere = {
+  ...JET_CFG.f86, length: 12.85,
+  fus: scaleFus(JET_CFG.f86.fus, 1.123, 1.02),
+  inlets: [noseInlet(6.43, .44, .4, .4, -.12)],
+  canopy: { ...JET_CFG.f86.canopy, z0: 4.3, z1: 2.0, y: .48 },
+  engines: [{ x: 0, y: .02, z: -5.95, r: .3 }],
+  extra: [{ st: [{ z: -2.6, y: .45, w: .02, ht: .02, hb: .02 }, { z: -3.8, y: .48, w: .08, ht: .2, hb: .05 }, { z: -4.4, y: .48, w: .1, ht: .25, hb: .05 }] }],
+  wing: { y: -.35, dih: -1 * D, ...pan(.78, 5.56, 3.2, 41, 1.3, 25) },
+  hstab: { y: .95, ...pan(.12, 2.0, -4.5, 40, .55, 22) },
+  tails: [fin(0, .55, 0, 2.1, -3.9, 40, .8, 6)],
+  pylonsAt: [[2.4, -.45, .6], [3.5, -.45, -.3]],
+  gunX: .4, gunY: -.55, gunZ: 3.6,
+};
+// F-100D Super Sabre: L 15.09, span 11.81, LE 45. Long fuselage with the oval 'shark mouth' nose intake,
+// bubble canopy, low 45-degree wing, low slab stabilisers, tall clipped fin.
+JET_CFG.f100 = {
+  ...JET_CFG.f86, length: 15.09,
+  fus: [
+    { z: 7.48, w: .5, ht: .3, hb: .34, y: -.15 }, { z: 6.6, w: .6, ht: .46, hb: .48, y: -.12 }, { z: 5.5, w: .7, ht: .6, hb: .62, y: -.1 },
+    { z: 4.3, w: .76, ht: .7, hb: .72, y: -.1 }, { z: 2.8, w: .8, ht: .76, hb: .78, y: -.12 }, { z: 1.0, w: .82, ht: .78, hb: .8, y: -.12 },
+    { z: -1.0, w: .82, ht: .78, hb: .8, y: -.12 }, { z: -3.0, w: .76, ht: .72, hb: .74, y: -.1 }, { z: -4.8, w: .66, ht: .62, hb: .64, y: -.06 },
+    { z: -6.2, w: .56, ht: .54, hb: .54, y: -.03 }, { z: -7.2, w: .5, ht: .5, hb: .5, y: 0 },
+  ],
+  inlets: [{ ...noseInlet(7.55, .52, .28, .32, -.15, { rake: -.35 }), st: [
+    { z: 7.55, w: .52, ht: .28, hb: .32, y: -.15, n: 2.4 }, { z: 7.42, w: .55, ht: .31, hb: .35, y: -.15, n: 2.4 }, { z: 6.6, w: .58, ht: .42, hb: .44, y: -.13, n: 2.2 }] }],
+  canopy: { z0: 4.9, z1: 2.3, y: .52, w: .45, h: .55, hb: .1, p: .5, q: .55, frames: [.18] },
+  engines: [{ x: 0, y: 0, z: -7.2, r: .45 }],
+  extra: [{ st: [{ z: -2.8, y: .55, w: .02, ht: .02, hb: .02 }, { z: -4.0, y: .58, w: .1, ht: .25, hb: .05 }, { z: -4.6, y: .58, w: .12, ht: .3, hb: .05 }] }],
+  wing: { y: -.6, dih: 0, ...pan(.82, 5.9, 2.6, 47, 1.25, 26) },
+  hstab: { y: -.45, anh: 0, ...pan(.7, 2.75, -5.0, 45, .6, 20) },
+  tails: [fin(0, .6, 0, 2.3, -4.3, 48, .75, 0)],
+  pylonsAt: [[2.2, -.72, .5], [3.2, -.72, -.4], [4.3, -.72, -1.4]],
+  gunX: .5, gunY: -.55, gunZ: 5.0,
+};
+// Su-7BMK Fitter-A: L 16.8 with the probes, span 9.31, LE 60. Big round nose intake with a shock cone, long
+// tubular fuselage over the huge AL-7 engine, steeply swept mid wing, low slab tail and a dorsal spine.
+JET_CFG.su7 = {
+  ...JET_CFG.mig21, length: 16.8,
+  fus: [
+    { z: 6.55, w: .5, ht: .5, hb: .5, y: .1 }, { z: 5.7, w: .64, ht: .64, hb: .64, y: .12 }, { z: 4.6, w: .7, ht: .72, hb: .7, y: .14 },
+    { z: 3.0, w: .72, ht: .74, hb: .72, y: .15 }, { z: 1.0, w: .74, ht: .74, hb: .74, y: .15 }, { z: -1.0, w: .75, ht: .75, hb: .75, y: .15 },
+    { z: -2.4, w: .75, ht: .75, hb: .75, y: .15 }, { z: -4.0, w: .72, ht: .72, hb: .72, y: .15 }, { z: -5.6, w: .66, ht: .66, hb: .66, y: .16 },
+    { z: -6.8, w: .6, ht: .6, hb: .6, y: .17 }, { z: -7.4, w: .58, ht: .58, hb: .58, y: .17 },
+  ],
+  canopy: { z0: 4.5, z1: 2.5, y: .78, w: .42, h: .55, hb: .1, p: .45, q: .5, frames: [.3] },
+  engines: [{ x: 0, y: .17, z: -7.4, r: .55 }],
+  inlets: [noseInlet(6.62, .5, .5, .5, .1)],
+  extra: [shockCone(7.5, .34, 1.15, .1)],
+  wing: { y: .05, dih: -2 * D, ...pan(.72, 4.65, 1.2, 60, 1.2, 12) },
+  hstab: { y: .05, anh: -2 * D, ...pan(.65, 2.8, -4.7, 55, .8, 20) },
+  tails: [fin(0, .85, 0, 2.2, -3.6, 57, .9, 4)],
+  ventral: false,
+  pylonsAt: [[1.4, -.05, -.3], [2.3, -.05, -1.0], [.55, -.6, -1.0]],
+  spine: [{ z: 2.6, w: .2, ht: .44, hb: .1, y: .82 }, { z: 1.0, w: .26, ht: .4, hb: .1, y: .82 }, { z: -1.8, w: .26, ht: .3, hb: .1, y: .82 }, { z: -3.6, w: .18, ht: .16, hb: .1, y: .82 }],
+  gunX: .5, gunY: .1, gunZ: .0,
+};
+// English Electric Lightning F.1A: L 16.84, span 10.62, LE 60. Measured off the FlightGear Lightning: round
+// nose intake with a small centre body, a tall slab-sided fuselage over two engines stacked one above the
+// other, a big belly fuel tank, a 60-degree wing with notched cropped tips, low stabilisers far aft and a
+// tall swept fin.
+JET_CFG.lightning = {
+  length: 16.84,
+  fus: [
+    { z: 6.0, w: .52, ht: .56, hb: .56, y: 0, n: 2 }, { z: 5.0, w: .6, ht: .7, hb: .72, y: .05 }, { z: 3.5, w: .62, ht: .88, hb: .86, y: .05, n: 2.4 },
+    { z: 1.5, w: .62, ht: .92, hb: 1.0, y: .04, n: 2.6 }, { z: -1.0, w: .62, ht: .95, hb: 1.12, y: 0, n: 2.6 }, { z: -3.5, w: .62, ht: .95, hb: 1.15, y: 0, n: 2.6 },
+    { z: -5.0, w: .61, ht: .95, hb: 1.05, y: 0, n: 2.6 }, { z: -6.2, w: .6, ht: .95, hb: .98, y: 0, n: 2.4 }, { z: -7.2, w: .58, ht: .94, hb: .94, y: 0, n: 2.2 },
+    { z: -8.0, w: .55, ht: .9, hb: .9, y: 0, n: 2.2 }, { z: -8.6, w: .52, ht: .88, hb: .88, y: 0, n: 2.2 },
+  ],
+  canopy: { z0: 4.96, z1: 2.8, y: .85, w: .38, h: .52, hb: .1, p: .45, q: .5, frames: [.3] },
+  engines: [{ x: 0, y: .45, z: -8.6, r: .42 }, { x: 0, y: -.45, z: -8.6, r: .42 }],
+  inlets: [noseInlet(6.08, .54, .58, .58, 0)],
+  extra: [shockCone(6.75, .26, .9, 0)],
+  wing: { y: .1, dih: -3 * D, ...pan(.62, 5.3, 3.3, 60, 2.2, 12.3) },
+  lerx: null,
+  hstab: { y: -.7, anh: -3 * D, ...pan(.6, 2.4, -5.25, 55, .7, 4) },
+  tails: [fin(0, .95, 0, 3.1, -4.1, 48, .9, 0)],
+  ventral: false,
+  pylonsAt: [[.72, .35, 2.0]],
+  spine: [{ z: 2.8, w: .24, ht: .6, hb: .1, y: .8 }, { z: 0, w: .3, ht: .58, hb: .1, y: .8 }, { z: -3.0, w: .28, ht: .5, hb: .1, y: .8 }, { z: -4.6, w: .18, ht: .3, hb: .1, y: .8 }],
+  gunX: .35, gunY: .55, gunZ: 3.6, cftX: .7, cft: [.38, .3, -3.0], tank: { y: -1.6, z: -1.0 }, pod: [.6, -1.2, 1.0], irst: null,
+};
+// Saab 35 Draken: L 15.35, span 9.42. The double delta: an 80-degree inner wing that starts beside the cockpit
+// with the intakes in its root, a 57-degree outer wing, one swept fin and no stabiliser.
+JET_CFG.draken = {
+  length: 15.35,
+  fus: [
+    { z: 7.6, w: .04, ht: .04, hb: .04, y: 0 }, { z: 6.8, w: .3, ht: .3, hb: .3, y: 0 }, { z: 5.6, w: .5, ht: .5, hb: .5, y: .02 },
+    { z: 4.2, w: .62, ht: .65, hb: .6, y: .04 }, { z: 2.8, w: .66, ht: .7, hb: .62, y: .05 }, { z: 1.0, w: .68, ht: .7, hb: .62, y: .05 },
+    { z: -1.2, w: .68, ht: .68, hb: .62, y: .05 }, { z: -3.4, w: .66, ht: .66, hb: .62, y: .05 }, { z: -5.4, w: .62, ht: .62, hb: .6, y: .05 },
+    { z: -6.8, w: .58, ht: .58, hb: .58, y: .05 }, { z: -7.4, w: .55, ht: .55, hb: .55, y: .05 },
+  ],
+  canopy: { z0: 4.6, z1: 2.6, y: .6, w: .38, h: .5, hb: .1, p: .45, q: .5, frames: [.25] },
+  engines: [{ x: 0, y: .05, z: -7.4, r: .5 }],
+  inlets: [{ rake: [0, -.4], face: .8, chev: .8, st: [
+    { z: 3.4, x: .88, y: -.02, w: .22, ht: .18, hb: .18, n: 3 }, { z: 3.0, x: .86, y: -.02, w: .24, ht: .2, hb: .2, n: 3 }, { z: 1.5, x: .74, y: 0, w: .2, ht: .24, hb: .24, n: 3 },
+    { z: 0, x: .55, y: .02, w: .12, ht: .18, hb: .18 }, { z: -1.2, x: .45, y: .04, w: .04, ht: .06, hb: .06 }] }],
+  extra: [],
+  wing: { y: -.02, dih: 0, ...pan(1.75, 4.71, -1.6, 57, .9, 0) },
+  lerx: { s0: .6, s1: 1.8, le0: 3.6, le1: -1.5, c0: 9.6, c1: 4.5 },
+  hstab: null,
+  tails: [fin(0, .6, 0, 2.3, -3.0, 55, .9, 15)],
+  ventral: false,
+  pylonsAt: [[2.6, -.15, -3.0], [1.4, -.25, -1.0], [.55, -.6, -1.6]],
+  spine: [{ z: 2.6, w: .2, ht: .4, hb: .1, y: .6 }, { z: .5, w: .26, ht: .36, hb: .1, y: .6 }, { z: -2.4, w: .24, ht: .3, hb: .1, y: .6 }, { z: -3.4, w: .16, ht: .16, hb: .1, y: .6 }],
+  gunX: .9, gunY: -.1, gunZ: 2.0, cftX: .7, cft: [.4, .2, -3.0], tank: { y: -1.1, z: -.5 }, pod: [.6, -.9, 1.0], irst: null,
+};
 // A-10C Thunderbolt II: L 16.26, span 17.53. Measured off the FlightGear A-10 (sections, pods, tail): slab-sided
 // fuselage built around the gun, bubble canopy far forward, straight low wing with 6 deg dihedral and the main
 // gear in pods ahead of it, two TF34 fans in nacelles on the aft fuselage, H-tail with twin fins.
@@ -1513,6 +1745,8 @@ const MARKS = {
   gale: { modex: '12', code: 'GL', fin: 'band' },
   p400: { modex: '17', code: 'BX', fin: 'band', tint: 0x7a7f52 },
   bf109: { modex: '1', code: 'BF', fin: 'band', tint: 0xe8b923 },
+  fw190: { modex: '12', code: 'FW', fin: 'band', tint: 0xe8b923 },
+  yak3: { modex: '100', code: 'YK', fin: 'band', tint: 0xd8312b },
   reisen: { modex: '21', code: 'HY', fin: 'band', tint: 0xd8d2bc },
   lance: { modex: '401', code: 'AW', serial: '87-401', fin: 'band' },
   thunder: { modex: '117', code: 'TD', serial: '17-117', fin: 'stripes' },
@@ -1526,6 +1760,15 @@ const MARKS = {
   mirage3: { modex: '10-LA', code: 'LA', serial: '3-10', fin: 'checker', tint: 0x3b5fa8 },
   mig25: { modex: '45', code: 'FX', serial: '2545', fin: 'bolt', bigNose: true, tint: 0x8a3b3b },
   me262: { modex: '7', code: 'WN', serial: '111711', fin: 'band', tint: 0x6b7a5a },
+  mig15: { modex: '921', code: 'MG', serial: '0921', fin: 'bolt', tint: 0x8a3b3b },
+  mig17: { modex: '17', code: 'FR', serial: '1717', fin: 'bolt', tint: 0x8a3b3b },
+  hunter: { modex: 'XG', code: 'XG', serial: 'XG194', fin: 'checker', tint: 0x3b5fa8 },
+  meteor: { modex: 'WK', code: 'WK', serial: 'WK654', fin: 'checker', tint: 0x3b5fa8 },
+  mystere: { modex: '8-NA', code: 'NA', serial: '101', fin: 'checker', tint: 0x3b5fa8 },
+  f100: { modex: 'FW-275', code: 'FW', serial: '56-3275', fin: 'stripes' },
+  su7: { modex: '07', code: 'SU', serial: '0707', fin: 'bolt', tint: 0x8a3b3b },
+  lightning: { modex: 'XM', code: 'XM', serial: 'XM169', fin: 'checker', tint: 0x3b5fa8 },
+  draken: { modex: '35', code: 'DR', serial: '35-51', fin: 'bolt', tint: 0xe8b923 },
   j10: { modex: '101', code: 'JC', serial: '10-101', fin: 'stripes' },
   rafale: { modex: '113', code: 'RC', serial: '113-RC', fin: 'checker' },
   f35: { modex: '035', code: 'LV', serial: '19-5035', fin: 'bar', lowvis: true },
