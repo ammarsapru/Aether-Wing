@@ -1,29 +1,29 @@
-import { boardHTML } from './scoreboard.js?v=78';
+import { boardHTML } from './scoreboard.js?v=79';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=78';
-import { setStyle, inkU } from './materials.js?v=78';
-import { Hangar } from './hangar.js?v=78';
-import { Battle, makeRoster } from './battle.js?v=78';
-import { Net, DEFAULT_SERVER } from './net.js?v=78';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=78';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=78';
-import { MODES, modeInfo } from './modes.js?v=78';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=78';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=78';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=78';
-import { STAGES } from './stages.js?v=78';
-import { view, updateView } from './view.js?v=78';
-import { TouchControls, isTouch } from './touch.js?v=78';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=78';
-import { Q, setQuality, probeQuality } from './quality.js?v=78';
-import { initMusic } from './music.js?v=78';
-import { Score } from './score.js?v=78';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=78';
-import { useCustomModel } from './models.js?v=78';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=78';
+import { GradePass, gradeU } from './grade.js?v=79';
+import { setStyle, inkU } from './materials.js?v=79';
+import { Hangar } from './hangar.js?v=79';
+import { Battle, makeRoster } from './battle.js?v=79';
+import { Net, DEFAULT_SERVER } from './net.js?v=79';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=79';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=79';
+import { MODES, modeInfo } from './modes.js?v=79';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=79';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=79';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=79';
+import { STAGES } from './stages.js?v=79';
+import { view, updateView } from './view.js?v=79';
+import { TouchControls, isTouch } from './touch.js?v=79';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=79';
+import { Q, setQuality, probeQuality } from './quality.js?v=79';
+import { initMusic } from './music.js?v=79';
+import { Score } from './score.js?v=79';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=79';
+import { useCustomModel } from './models.js?v=79';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=79';
 const score = new Score(), music = initMusic(score);
 
 const $ = id => document.getElementById(id);
@@ -984,7 +984,19 @@ $('onlineBtn').addEventListener('click', () => {
   if (!save.fleet[shown]) { toast(`Buy the ${byId(shown).name} first: online matches use aircraft you own`); return; }
   save.current = shown; persist();
   $('netServer').value = save.server || DEFAULT_SERVER; $('netMsg').textContent = ''; $('netPublic').checked = save.netPublic ?? true;
-  mode = 'online'; show('online'); refreshRooms(true);
+  mode = 'online'; show('online'); refreshRooms(true); showRejoin();
+});
+// rejoin after a reload or crash: the seat is held on the server for 2 minutes after the drop
+const SEAT_KEY = 'aw.seat';
+function heldSeat() { try { const s = JSON.parse(sessionStorage.getItem(SEAT_KEY)); return s && Date.now() - s.t < 115e3 ? s : null; } catch { return null; } }
+function showRejoin() { const s = heldSeat(); $('netRejoin').style.display = s ? '' : 'none'; if (s) $('netRejoin').textContent = `REJOIN MATCH · ROOM ${s.code}`; }
+addEventListener('pagehide', () => { if (battle?.net && battle._seat) sessionStorage.setItem(SEAT_KEY, JSON.stringify({ ...battle._seat, t: Date.now() })); });
+$('netRejoin').addEventListener('click', async () => {
+  const s = heldSeat(); if (!s) { showRejoin(); return; }
+  $('netServer').value = s.url; if (!(await netConnect())) return;
+  const ok = await new Promise(res => { const a = net.on('rejoined', m => { a(); b(); res(m); }), b = net.on('err', () => { a(); b(); res(null); }); net.rejoin(s.code, s.token); });
+  sessionStorage.removeItem(SEAT_KEY); showRejoin();
+  if (ok) { clearInterval(roomsT); onlineStart(ok.settings); }
 });
 $('netClose').addEventListener('click', () => { clearInterval(roomsT); mode = 'home'; show('home'); sfx('click'); });
 // the public room list: polled every 5 s while the Online screen is open
@@ -1071,6 +1083,7 @@ function renderOnlineLobby() {
 function onlineStart(settings) {
   if (!net) return;
   netMatch = { net, roster: settings.roster, mode: settings.mode, stage: settings.stage };
+  sessionStorage.removeItem(SEAT_KEY);
   $('lobby').classList.remove('online');
   startBattle();
 }

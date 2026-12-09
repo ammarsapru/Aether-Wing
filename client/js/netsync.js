@@ -4,7 +4,7 @@
 // Weapons fired by aircraft you don't own are flown here as "ghosts": they look the same but never deal
 // damage. Messages are plain JSON (see server/index.js for the relay).
 import * as THREE from 'three';
-import { AGK } from './arms.js?v=78';
+import { AGK } from './arms.js?v=79';
 
 const V = () => new THREE.Vector3();
 const DELAY = .12, SEND_ME = 1 / 20, SEND_WORLD = 1 / 10;
@@ -26,14 +26,27 @@ export const NetSync = {
 
   netInit() {
     const N = this.net; if (!N) return;
-    this._nT = 0; this._wT = 0;
-    this._off = [N.on('*', m => this.netRecv(m)), N.on('closed', () => { this.toast('Disconnected from the server', 'bad'); })];
+    this._nT = 0; this._wT = 0; this._seat = N.seat(); this._rc = null;
+    this._off = [N.on('*', m => this.netRecv(m)), N.on('closed', () => {
+      if (this._seat) { this._rc = { t: 1, left: 90 }; this.toast('Connection lost · reconnecting…', 'bad'); }
+      else this.toast('Disconnected from the server', 'bad');
+    })];
+  },
+  // a dropped connection: reconnect every 2 s for up to 90 s, then ask for our seat back (same player id)
+  netRetry(dt) {
+    const R = this._rc, N = this.net; if (!R || N.open || R.busy) return;
+    R.left -= dt; R.t -= dt;
+    if (R.left <= 0) { this._rc = null; this.toast('Could not reconnect · this match is now offline', 'bad'); return; }
+    if (R.t > 0) return;
+    R.t = 2; R.busy = true;
+    N.connect(this._seat.url).then(() => { R.busy = false; N.rejoin(this._seat.code, this._seat.token); }, () => { R.busy = false; });
   },
   netDispose() { for (const f of this._off ?? []) f(); },
 
   // ---------- sending ----------
   netTick(dt) {
     const N = this.net; if (!N) return;
+    if (!N.open || this._rc) { this.netRetry(dt); if (!N.room) return; }
     this._nT -= dt; this._wT -= dt;
     if (this._nT <= 0) { this._nT = SEND_ME; N.send({ t: 's', d: packPlane(this.player) }); }
     if (this.isHost && this._wT <= 0) {
@@ -63,6 +76,9 @@ export const NetSync = {
         case 'uhit': if (this.isHost) for (const [id, d] of m.list) { const u = this.ground.units.find(x => x.id === id); if (u && this.ground.hurt(u, d)) this.unitKilled(u, this.deref(m.by)); } break;
         case 'ukill': { const u = this.ground.units.find(x => x.id === m.u); if (u && !this.isHost) { u.alive = false; u.hp = 0; u.vel.set(0, 0, 0); this.unitKilled(u, this.deref(m.by)); } break; }
         case 'left': this.netLeft(m); break;
+        case 'back': this.netBack(m); break;
+        case 'rejoined': this._rc = null; this.toast('Reconnected', 'sub'); break;
+        case 'err': if (this._rc) { this._rc = null; this.toast(`Could not rejoin: ${m.msg}`, 'bad'); } break;
         case 'swap': { const p = this.planes[m.p]; if (p && !this.owned(p)) this.reequip(p, m.s, true); break; }
       }
     } finally { this._netRx = false; }
@@ -138,5 +154,13 @@ export const NetSync = {
   netLeft(m) {
     for (const p of this.planes) if (p.owner === m.id) { p.owner = 'host'; p.human = false; p.nb = null; p.ai.mode = 'patrol'; }
     if (this.isHost) this.toast('A player left · bots take over', 'sub');
+  },
+  // a player who dropped is back in their seat: hand their aircraft back, and (as host) resend the whole
+  // ground picture, since dead units are normally sent only once
+  netBack(m) {
+    for (const p of this.planes) if (p.seatId === m.id) { p.owner = m.id; p.human = true; p.nb = null; }
+    if (this.isHost) for (const u of this.ground.units) u._sentDead = false;
+    const p = this.planes.find(x => x.seatId === m.id);
+    this.toast(`${p?.name ?? 'A player'} is back`, 'sub');
   },
 };

@@ -8,7 +8,7 @@
 //   climax     a lead line over the top
 //   danger     (locked up / missile inbound / low hull) the harmony turns Phrygian with a two-note ostinato
 // Stingers mark a kill, the player's death and the end of the match. Reads nothing but the mood it's given.
-import { audioOut } from './audio.js?v=78';
+import { audioOut } from './audio.js?v=79';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const ramp = (x, a, b) => clamp((x - a) / (b - a), 0, 1);
