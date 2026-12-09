@@ -485,6 +485,7 @@ function buildProp(ac, parts, mats) {
     const t = T.ordnance;
     for (let k = 0; k <= t; k++) for (const sx of [1, -1]) { // pair k = slots 2k (+x), 2k+1 (weapons.js)
       const s = span * .5 + k * .45, q = wAt(s), le = q.le - q.chord * .25, y = q.y - q.t * q.chord * .5 - .12;
+      if (T.load?.[k] === 'none') { B.add('metal', at(box(.05, .12, .5), sx * s, y + .06, le - .5)); info.pylons.push(new THREE.Vector3(sx * s, y, le - .5)); continue; } // empty rack
       if (T.load?.[k] === 'bomb') { // bomb on a rack under the wing
         B.add('metal', at(box(.05, .12, .5), sx * s, y + .06, le - .5));
         const bz = le - .55, by = y - .14;
@@ -2432,6 +2433,10 @@ function buildJet(ac, parts, mats) {
     for (let i = 0; i < count && i < slots.length; i++) {
       const [x, y, z, kind, q, sx] = slots[i];
       const w = load?.[i >> 1] ?? (i >= 2 ? 'radar' : 'ir');
+      if (w === 'none') { // empty pair: the bare pylon
+        if (!C.bayAt) B.add('metal', at(box(.08, .25, 1.3), x, y + .12, z));
+        info.pylons.push(new THREE.Vector3(x, y, z)); continue;
+      }
       const big = w !== 'ir', sid = T.pick?.[w];
       const [len, r] = storeDims(sid, w);
       if (C.bayAt) { // internal bay: stored out of sight, shown only while it is launched (anim.js)

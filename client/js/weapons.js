@@ -37,7 +37,10 @@ export const AG = {
 export const pairsFor = (ac, parts) => armsOf(ac).pairs[Math.min(2, armsTier(ac, parts))] ?? 1;
 
 // Can this aircraft carry weapon type w on pair k at its tier? (ok flag + the reason when not)
+// 'none' leaves a pair empty (no stores, a little less drag)
+export const EMPTY = 'none';
 export function canCarry(ac, w, k, parts) {
+  if (w === EMPTY) return { ok: true };
   const W = WEAPONS[w]; if (!W) return { ok: false, why: 'Unknown' };
   if (!storesOf(ac, w).length) return { ok: false, why: `Not used by the ${ac.name}` };
   if (!storesOf(ac, w, armsTier(ac, parts)).length) return { ok: false, why: 'Upgrade missile stack' };
@@ -65,12 +68,13 @@ export function pickFor(ac, parts, pick) {
   }
   return out;
 }
-export const storePer = (w, pick) => ARSENAL[pick?.[w]]?.per ?? WEAPONS[w].per;
+export const storePer = (w, pick) => ARSENAL[pick?.[w]]?.per ?? WEAPONS[w]?.per ?? 0;
 // Ammunition per weapon type for a loadout, plus the station (slot) list each type fires from, in order.
 // Slots follow models.js: pair k = slots 2k (right, +x) and 2k+1 (left).
 export function ammoFor(load, pick) {
   const ammo = {}, slots = {};
   load.forEach((w, k) => {
+    if (w === EMPTY) return;
     ammo[w] = (ammo[w] || 0) + storePer(w, pick);
     (slots[w] ??= []).push(2 * k, 2 * k + 1);
   });

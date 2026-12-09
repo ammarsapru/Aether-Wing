@@ -12,7 +12,7 @@ import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStat
 import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=71';
 import { MODES, modeInfo } from './modes.js?v=71';
 import { MISSIONS, missionById, missionOpen } from './campaign.js?v=71';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=71';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=71';
 import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=71';
 import { STAGES } from './stages.js?v=71';
 import { view, updateView } from './view.js?v=71';
@@ -195,7 +195,9 @@ function renderLeft() {
   $('tabParts').classList.toggle('on', ui.tab === 'parts');
   $('tabFleet').classList.toggle('on', ui.tab === 'fleet');
   $('tabPaint').classList.toggle('on', ui.tab === 'paint');
+  $('tabLoad').classList.toggle('on', ui.tab === 'load');
   const body = $('leftBody');
+  if (ui.tab === 'load') { gsLeft(body); return; }
   if (ui.tab === 'paint') {
     const ac = byId(save.current), L = liveryOf(ac.id), cur = L?.scheme ?? 'factory';
     body.innerHTML = `<div class="sec-h">Paint schemes</div>` + SCHEMES.map(S => {
@@ -260,6 +262,7 @@ function renderRight() {
     return;
   }
   if (ui.tab === 'paint') { renderPaint(R); return; }
+  if (ui.tab === 'load') { gsRight(R); return; }
   const ac = byId(save.current), f = myAc();
   if (!ui.slot) {
     const SL = slotsFor(ac);
@@ -328,6 +331,97 @@ function renderMissiles(R, ac, f) {
   }));
   $('backSlots').addEventListener('click', () => selectSlot(null));
 }
+
+// ---------- Loadout (gunsmith): every station on the jet, everything that can hang on it ----------
+// Pick a station pair on the left; the right shows every store the aircraft really carries for that station
+// (locked ones say what opens them), plus an empty pylon. Choices fit live on the model in the hangar.
+// Data: load (weapon type per pair) and pick (the real store per type), as used by the match.
+const SPEC = id => {
+  const W = ARSENAL[id], aam = W.cat === 'aam', ir = aam && (W.type === 'ir' || W.seek === 'ir');
+  return aam ? `Range ${bar(W.range ?? 1)} Agility ${bar((W.gLim ?? 1) * (W.cone ?? 1), 2.2)} Damage ${bar(W.dmg ?? 1, 1.6)} ${ir ? 'Flare' : 'Chaff'} resist ${bar(1.15 - (ir ? W.flareK ?? 1 : W.chaffK ?? 1), 1)}`
+    : `Damage ${bar(W.dmg ?? 1, 1.6)} Blast ${bar(W.blast ?? 1, 1.6)}`;
+};
+function gsState() {
+  const ac = byId(save.current), f = myAc(), parts = f.eq;
+  return { ac, f, parts, load: fixLoad(ac, parts, f.load), P: pickFor(ac, parts, f.pick), n: pairsFor(ac, parts), max: armsOf(ac).pairs[2], tier: armsTier(ac, parts) };
+}
+const gsName = (w, P) => w === EMPTY ? 'Empty pylon' : (ARSENAL[P[w]]?.name.split(' (')[0] ?? WEAPONS[w].name);
+const gsPair = (ac, k) => ac.era !== 'jet' ? `Pair ${k + 1}` : k === 0 ? 'Pair 1 · outer (light stores)' : `Pair ${k + 1} · ${ac.id && byId(ac.id) && armsOf(ac).pairs[2] > 2 && k === 1 ? 'mid' : 'inner'}`;
+function gsShow(focusK = null) { // fit the current loadout on the hangar model and swing the camera to the stores
+  const { ac, f, load, P } = gsState();
+  if (hangar.id !== ac.id) return;
+  if (ac.era === 'jet') hangar.swap('missiles', { ...f.eq, load, pick: P }); else hangar.swap('ordnance', { ...f.eq, load, pick: P });
+  hangar.highlight(ac.era === 'jet' ? 'missiles' : 'ordnance');
+  const o = hangar.orbit; o.tPitch = .06; o.idle = 0;
+  if (focusK != null) o.tYaw = focusK % 2 ? -2.3 : 2.3; // look along the wing at the chosen pair
+}
+function gsSet(k, w, id) {
+  const { ac, f, parts, load } = gsState();
+  if (!canCarry(ac, w, k, parts).ok) { sfx('deny'); return; }
+  load[k] = w; f.load = load;
+  if (id) f.pick = { ...pickFor(ac, parts, f.pick), [w]: id };
+  persist(); if (net?.room) sendProfile(); sfx('click');
+  gsShow(k); renderLeft(); renderRight();
+}
+const PRESETS = [
+  ['air', 'Air superiority', k => k === 0 ? ['ir'] : ['radar', 'lr', 'ir']],
+  ['multi', 'Multirole', (k, n) => k === 0 ? ['ir'] : k === n - 1 ? ['gbu', 'agm', 'bomb'] : ['radar', 'ir']],
+  ['strike', 'Strike', k => k === 0 ? ['ir', 'rkt'] : ['gbu', 'agm', 'bomb', 'rkt']],
+  ['cas', 'Close support', k => k === 0 ? ['rkt', 'ir'] : ['rkt', 'bomb', 'agm']],
+  ['clean', 'Clean (fast)', k => k === 0 ? ['ir'] : [EMPTY]],
+];
+function gsPreset(id) {
+  const { ac, f, parts, n } = gsState(), fn = PRESETS.find(p => p[0] === id)[2];
+  f.load = Array.from({ length: n }, (_, k) => fn(k, n).find(w => canCarry(ac, w, k, parts).ok) ?? (canCarry(ac, 'ir', k, parts).ok ? 'ir' : EMPTY));
+  persist(); if (net?.room) sendProfile(); sfx('click'); gsShow(); renderLeft(); renderRight();
+}
+function gsLeft(body) {
+  const { ac, f, load, P, n, max, tier } = gsState();
+  const st = load.map((w, k) => { const per = w === EMPTY ? 0 : storePer(w, P);
+    return `<button class="slot gs-st ${ui.station === k ? 'on' : ''}" data-station="${k}"><span class="n">${esc(gsPair(ac, k))}</span><span class="d">${esc(gsName(w, P))}${per ? ` × ${per}` : ''}</span></button>`; }).join('')
+    + Array.from({ length: Math.max(0, max - n) }, (_, i) => `<button class="slot gs-st" disabled><span class="n">Pair ${n + i + 1}</span><span class="d">🔒 ${ac.era === 'jet' ? 'Missile stack' : 'Ordnance'} ${TIERS[armsOf(ac).pairs.findIndex(c => c > n + i)] ?? 'Mk III'}</span></button>`).join('');
+  body.innerHTML = `<div class="sec-h">Presets</div><div class="gs-pre">${PRESETS.map(([id, nm]) => `<button class="slot" data-preset="${id}">${nm}</button>`).join('')}</div>`
+    + `<div class="sec-h">Stations · ${n * 2} of ${max * 2}</div>` + st
+    + `<div class="sec-h">Parts</div>` + slotsFor(ac).map(s => `<button class="slot" data-gspart="${s.id}"><span class="n">${s.name}</span><span class="t">${TIERS[f.eq[s.id] ?? 0]}</span><span class="d">${esc(s.opts[f.eq[s.id] ?? 0])}</span></button>`).join('');
+}
+function gsRight(R) {
+  const { ac, f, parts, load, P, n, max, tier } = gsState();
+  const part = ac.era === 'jet' ? 'missile stack' : 'ordnance', T = TIERS;
+  if (ui.station == null || ui.station >= n) { // overview: the current loadout and everything the type can carry
+    const { ammo } = ammoFor(load, P);
+    const all = WEAPON_IDS.flatMap(w => storesOf(ac, w).map(id => [w, id]));
+    R.innerHTML = `<h2 class="title">Loadout</h2><div class="sub">${esc(ac.name)} · ${n * 2} stations fitted (up to ${max * 2} with the ${part} upgrades). Pick a station on the left to change what hangs on it; the jet in the hangar shows every change.</div>
+      <table class="gs-sum">${load.map((w, k) => `<tr><td>${esc(gsPair(ac, k))}</td><td><b>${esc(gsName(w, P))}</b></td><td>${w === EMPTY ? '' : `× ${storePer(w, P)}`}</td></tr>`).join('')}</table>
+      <div class="note">Carried: ${Object.entries(ammo).map(([w, c]) => `${c} × ${esc(gsName(w, P))}`).join(' · ') || 'nothing'}</div>
+      <div class="sec-h">Everything the ${esc(ac.name)} can carry</div>
+      <div class="gs-grid">${all.map(([w, id]) => { const need = armsOf(ac).w[id], W = ARSENAL[id];
+        return `<div class="gs-card" ${need <= tier ? '' : 'disabled'}><b>${esc(W.name)}</b><i>${esc(WEAPONS[w].name)} · ${esc(NATIONS[W.nat] ?? '')}${need <= tier ? '' : ` · 🔒 ${part} ${T[need]}`}</i><div class="mspec">${SPEC(id)}</div></div>`; }).join('')}</div>`;
+    return;
+  }
+  const k = ui.station, cur = load[k];
+  const sec = w => { const ids = storesOf(ac, w); if (!ids.length) return '';
+    const c = canCarry(ac, w, k, parts);
+    return `<div class="sec-h">${esc(WEAPONS[w].name)}</div><div class="gs-grid">` + ids.map(id => {
+      const need = armsOf(ac).w[id], W = ARSENAL[id], ok = c.ok && need <= tier || (k !== 0 || WEAPONS[w].light || ac.era !== 'jet') && need <= tier;
+      const why = need > tier ? `🔒 ${part} ${T[need]}` : !c.ok ? c.why : '';
+      const on = cur === w && P[w] === id;
+      return `<button class="gs-card ${on ? 'on' : ''}" ${why ? 'disabled' : ''} data-gsw="${w}" data-gsid="${id}"><b>${esc(W.name)}</b><i>${esc(NATIONS[W.nat] ?? '')} · ${storePer(w, { [w]: id })} per pair</i><div class="mspec">${SPEC(id)}</div>${why ? `<div class="why">${esc(why)}</div>` : ''}<span class="mnote">${esc(W.note ?? '')}</span></button>`;
+    }).join('') + '</div>';
+  };
+  R.innerHTML = `<h2 class="title">${esc(gsPair(ac, k))}</h2><div class="sub">${esc(ac.name)} · currently <b>${esc(gsName(cur, P))}</b>. A type's model is shared by every pair carrying that type.</div>
+    <div class="gs-grid"><button class="gs-card ${cur === EMPTY ? 'on' : ''}" data-gsw="${EMPTY}"><b>Empty pylon</b><i>No stores on this pair</i><div class="mspec">Less weight and drag</div></button></div>
+    ${WEAPON_IDS.map(sec).join('')}
+    <button class="cta alt" id="gsBack">Back to the loadout overview</button>`;
+  R.querySelectorAll('[data-gsw]').forEach(b => b.addEventListener('click', () => { if (!b.disabled) gsSet(k, b.dataset.gsw, b.dataset.gsid); }));
+  $('gsBack').addEventListener('click', () => { ui.station = null; sfx('click'); gsShow(); renderLeft(); renderRight(); });
+}
+$('leftBody').addEventListener('click', e => {
+  if (ui.tab !== 'load') return;
+  const st = e.target.closest('[data-station]'), pr = e.target.closest('[data-preset]'), pt = e.target.closest('[data-gspart]');
+  if (st && !st.disabled) { ui.station = +st.dataset.station; sfx('click'); gsShow(ui.station); renderLeft(); renderRight(); if (isSheet()) openSheet(true); }
+  else if (pr) gsPreset(pr.dataset.preset);
+  else if (pt) { ui.tab = 'parts'; selectSlot(pt.dataset.gspart); }
+});
 
 function fit(slotId, t) {
   const f = myAc();
@@ -507,6 +601,7 @@ $('leftBody').addEventListener('click', e => {
   const a = e.target.closest('[data-ac]'); if (a) { ui.fleetSel = a.dataset.ac; if (save.fleet[a.dataset.ac]) { save.current = a.dataset.ac; persist(); } sfx('click'); if (isSheet()) openSheet(true); showAircraft(a.dataset.ac); renderLeft(); renderRight(); renderFav(); $('acname').textContent = byId(a.dataset.ac).name.toUpperCase(); }
 });
 $('tabParts').addEventListener('click', () => { if (ui.tab === 'parts') return; ui.tab = 'parts'; sfx('click'); refreshHome(hangar.id !== save.current); });
+$('tabLoad').addEventListener('click', () => { if (ui.tab === 'load') return; if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq); ui.tab = 'load'; ui.slot = null; ui.preview = null; ui.station = null; sfx('click'); refreshHome(hangar.id !== save.current); gsShow(); });
 $('tabPaint').addEventListener('click', () => { if (ui.tab === 'paint') return; if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq); ui.tab = 'paint'; ui.slot = null; ui.preview = null; sfx('click'); hangar.highlight(null); refreshHome(hangar.id !== save.current); });
 $('tabFleet').addEventListener('click', () => { if (ui.tab === 'fleet') return; if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq); ui.tab = 'fleet'; ui.slot = null; ui.preview = null; ui.fleetSel = save.current; sfx('click'); hangar.highlight(null); renderAll(); });
 $('favBtn').addEventListener('click', () => { const id = viewingId(); if (save.fleet[id]) toggleFav(id); });
@@ -588,10 +683,10 @@ function curPick() { const ac = byId(testId || save.current), f = testId ? save.
 function renderLoadout(hint = '', el = $('loadout')) {
   const swap = el.id === 'swapLoad';
   const ac = byId(testId || save.current), parts = loadoutParts(), load = curLoad(), n = pairsFor(ac, parts), P = curPick();
-  const { ammo } = ammoFor(load, P), nm = w => ARSENAL[P[w]]?.name.split(' (')[0] ?? WEAPONS[w].name;
+  const { ammo } = ammoFor(load, P), nm = w => w === EMPTY ? 'Empty' : ARSENAL[P[w]]?.name.split(' (')[0] ?? WEAPONS[w].name;
   const sum = Object.entries(ammo).map(([w, k]) => `${k} × ${nm(w)}`).join(' · ');
   const label = k => k === 0 && ac.era === 'jet' ? `<b>Pair 1 · outer</b>light stores` : `<b>Pair ${k + 1}</b>${k === 0 ? 'outer' : 'inner'}`;
-  const types = WEAPON_IDS.filter(w => storesOf(ac, w).length);
+  const types = [...WEAPON_IDS.filter(w => storesOf(ac, w).length), EMPTY];
   el.innerHTML = `<div class="lh"><b>LOADOUT · ${esc(ac.name.toUpperCase())}</b><span class="bl">${esc(sum)}</span>${swap ? `<button id="swapApply" class="on" ${battle?.canSwap() || !battle?.player.alive ? '' : ''}>APPLY</button>` : `<button id="readyBtn" class="${lobbyReady ? 'on' : ''}">${net?.room ? (net.isHost ? 'START MATCH' : lobbyReady ? 'READY ✓' : 'READY') : lobbyReady ? 'READY ✓' : 'READY'}</button>`}</div>`
     + load.map((cur, k) => `<div class="pr"><div class="lab">${label(k)}</div><div class="ws">${types.map(w => { const c = canCarry(ac, w, k, parts); const many = storesOf(ac, w, armsTier(ac, parts)).length > 1; return `<button class="w ${w === cur ? 'sel' : ''}" data-k="${k}" data-w="${w}" ${c.ok ? '' : 'disabled'} title="${esc(c.ok ? `${ARSENAL[P[w]]?.name}: ${ARSENAL[P[w]]?.note}${many ? ' (click again to switch model)' : ''}` : c.why)}">${esc(nm(w))}${many && w === cur ? ' ⇄' : ''}</button>`; }).join('')}</div></div>`).join('')
     + modelRow(ac, types, parts, P)
@@ -778,7 +873,7 @@ function setPeek(on) {
 }
 function renderPeek() {
   const ac = byId(save.current), load = curLoad(), P = curPick(), { ammo } = ammoFor(load, P);
-  const nm = w => ARSENAL[P[w]]?.name.split(' (')[0] ?? WEAPONS[w].name;
+  const nm = w => w === EMPTY ? 'Empty' : ARSENAL[P[w]]?.name.split(' (')[0] ?? WEAPONS[w].name;
   $('peekName').textContent = ac.name.toUpperCase();
   $('peekLoad').textContent = Object.entries(ammo).map(([w, k]) => `${k} × ${nm(w)}`).join(' · ') || 'Guns only';
 }

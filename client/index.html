@@ -344,6 +344,17 @@ html.land #stList{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:
 html.land .sthead h2{font-size:24px}
 .ac.variant{margin-left:16px;border-left:3px solid rgba(79,195,247,.55);}
 .ac.variant .era{color:#7fd3ff;}
+.gs-st{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left}
+.gs-st .n{font-weight:700}.gs-st .d{opacity:.75;font-size:12px}
+.gs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:6px 0 12px}
+.gs-card{text-align:left;padding:9px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:inherit;cursor:pointer;font:inherit}
+.gs-card:hover:not([disabled]){border-color:rgba(79,195,247,.7)}
+.gs-card.on{border-color:#4fc3f7;background:rgba(79,195,247,.14);box-shadow:0 0 0 1px #4fc3f7 inset}
+.gs-card[disabled]{opacity:.45;cursor:not-allowed}
+.gs-card b{display:block;font-size:13px}.gs-card i{font-style:normal;font-size:11px;opacity:.75}
+.gs-card .mspec{font-size:11px;margin-top:4px}.gs-card .why{font-size:11px;color:var(--am);margin-top:3px}
+.gs-pre{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.gs-pre button{flex:1 1 45%}
+.gs-sum{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0 10px}.gs-sum td{padding:4px 6px;border-bottom:1px solid rgba(255,255,255,.08)}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
@@ -365,7 +376,7 @@ html.land .sthead h2{font-size:24px}
     <button class="iconbtn panel" id="setBtn" aria-label="Settings">⚙</button>
   </div>
   <div id="left" class="panel pe">
-    <div class="tabs"><button id="tabParts" class="on">Parts</button><button id="tabPaint">Paint</button><button id="tabFleet">Fleet</button></div>
+    <div class="tabs"><button id="tabParts" class="on">Parts</button><button id="tabLoad">Loadout</button><button id="tabPaint">Paint</button><button id="tabFleet">Fleet</button></div>
     <div id="leftBody"></div>
   </div>
   <div id="right" class="panel pe"></div>
