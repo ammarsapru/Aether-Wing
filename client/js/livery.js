@@ -46,7 +46,7 @@ export const FINS = [
   { id: 'bolt', name: 'Lightning bolt' },
   { id: 'checker', name: 'Checkers' },
   { id: 'bar', name: 'Thin bar' },
-  { id: 'flag', name: 'National flag (the emblem'\''s country)' },
+  { id: 'flag', name: 'National flag (matches the emblem)' },
   { id: 'none', name: 'None' },
 ];
 
