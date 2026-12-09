@@ -189,6 +189,11 @@ PROP_CFG.fw190 = scaleProp(PROP_CFG.reisen, { z: .99, w: 1.1, h: 1.05, span: .88
 // Yak-3: L 8.5, span 9.2. The smallest Allied fighter of the war: the P-51-class measured airframe scaled
 // down to its size and slimmed, with the belly radiator scoop and a short-span wing.
 PROP_CFG.yak3 = scaleProp(PROP_CFG.kestrel, { z: .85, w: .9, h: .92, span: .81, chord: .88, tspan: .85 }, { blades: 3, bladeW: .24, guns: 1.4 });
+// Fw 190D-9 'Dora': L 10.2, span 10.5. The long-nose Fw: the A-8 stretched for the Jumo 213 and its annular
+// radiator, with the lengthened tail plug; same wing.
+PROP_CFG.fw190d = scaleProp(PROP_CFG.fw190, { z: 10.2 / 8.95, span: 1, chord: 1, tspan: 1 }, { blades: 3 });
+// A6M5 Zero Model 52: span 11.0 (rounded, clipped tips), L 9.1.
+PROP_CFG.zero52 = scaleProp(PROP_CFG.reisen, { span: 11.0 / 12.0, tspan: 1 });
 const PF_FR = [...Array(9)].map((_, k) => (1 - Math.cos(Math.PI * (k + 1) / 10)) / 2);
 // Catmull-Rom resample of station arrays (keeps the measured stations, adds `sub` in between)
 function pfResample(st, sub = 1) {
@@ -481,6 +486,7 @@ function buildProp(ac, parts, mats) {
     const t = T.ordnance;
     for (let k = 0; k <= t; k++) for (const sx of [1, -1]) { // pair k = slots 2k (+x), 2k+1 (weapons.js)
       const s = span * .5 + k * .45, q = wAt(s), le = q.le - q.chord * .25, y = q.y - q.t * q.chord * .5 - .12;
+      if (T.load?.[k] === 'none') { B.add('metal', at(box(.05, .12, .5), sx * s, y + .06, le - .5)); info.pylons.push(new THREE.Vector3(sx * s, y, le - .5)); continue; } // empty rack
       if (T.load?.[k] === 'bomb') { // bomb on a rack under the wing
         B.add('metal', at(box(.05, .12, .5), sx * s, y + .06, le - .5));
         const bz = le - .55, by = y - .14;
@@ -2051,7 +2057,56 @@ JET_CFG.bomber = (() => {
     gunX: 0, gunY: 0, gunZ: -19, cftX: 2, cft: [.8, .3, -4], tank: { y: -2.5, z: 0 }, pod: [2, -2, 0], irst: null,
   };
 })();
+// ---------- variants (data.js VARIANTS): the parent's airframe, with each variant's own changes ----------
+// rigId keeps the parent's animation tables (anim.js) and markings fallback.
+const variantCfg = (base, f = C => C) => { const C = JET_CFG[base]; return { ...f(C), rigId: C.rigId ?? base }; };
+// raise a spine (dorsal avionics hump) by dh between z0 and z1, blending in at the ends
+const humpSpine = (C, z0, z1, dh) => C.spine && { spine: C.spine.map(q => ({ ...q, ht: q.ht + dh * clamp01((z0 - q.z) / 1.2) * clamp01((q.z - z1) / 1.2) })) };
+const clamp01 = x => Math.max(0, Math.min(1, x));
+// conformal fuel tanks: a flat blister along each side of the spine over the wing root
+const cfts = (C, x, z0, z1, w = .24) => ({ mirror: true, st: [z0, z0 - .5, (z0 + z1) / 2, z1 + .5, z1].map((z, i) => {
+  const k = [0.2, 1, 1, 1, 0.3][i]; return { z, x, y: fusAt(C, z, 'top') - .2, w: w * k, ht: .2 * k + .02, hb: .06, n: 2.2 }; }) });
+for (const id of ['f86pk', 'mig15cn', 'f7pg', 'j7g', 'f4tr', 'nf5', 'gr4', 'j11b', 'f35b']) JET_CFG[id] = variantCfg({ f86pk: 'f86', mig15cn: 'mig15', f7pg: 'mig21', j7g: 'mig21', f4tr: 'f4e', nf5: 'f5e', gr4: 'tornado', j11b: 'borei', f35b: 'f35' }[id]);
+// raise the top of the fuselage (a fuel or avionics hump) by dh between z0 and z1
+const humpFus = (C, z0, z1, dh) => ({ fus: C.fus.map(q => ({ ...q, ht: q.ht + dh * clamp01((z0 - q.z) / 1.5) * clamp01((q.z - z1) / 1.5) })) });
+// MiG-35: the MiG-29M's big dorsal hump and a retractable probe on the left of the windscreen
+JET_CFG.mig35 = variantCfg('mig29', C => ({ ...C, ...humpFus(C, 2.2, -4.6, .16), probe: [-.42, .55, 5.6, 4.3] }));
+// MiG-27: no radar, the sloping 'duck' nose (lower, flatter forebody ahead of the windscreen)
+JET_CFG.mig27 = variantCfg('mig23', C => ({ ...C, probe: null, fus: C.fus.map(q => q.z > C.canopy.z0 - .2 ? { ...q, ht: q.ht * .62, hb: q.hb * .95, y: (q.y ?? 0) - .1 * clamp01((q.z - C.canopy.z0) / 2) } : q) }));
+// MiG-31: the Foxbat stretched (L 22.69, span 13.46) with the tandem two-seat canopy
+JET_CFG.mig31 = variantCfg('mig25', C => { const B = scaleJet(C, 22.69 / C.length, 13.46 / 14.01, 1.03); return { ...B, canopy: { ...B.canopy, z1: B.canopy.z1 - 1.5, frames: [.25, .55, .8] } }; });
+JET_CFG.m5pa = variantCfg('mirage5', C => ({ ...C, probe: [.3, .55, 6.1, 4.4] }));
+// TuAF Block 50+ and PAF Block 52+ Vipers: dorsal avionics spine and conformal tanks
+JET_CFG.f16tr = variantCfg('lance', C => ({ ...C, ...humpSpine(C, 1.6, -3.8, .12), extra: [...(C.extra ?? []), cfts(C, .5, 1.0, -3.4)] }));
+JET_CFG.f16pk = variantCfg('lance', C => ({ ...C, ...humpSpine(C, 1.6, -3.8, .16), extra: [...(C.extra ?? []), cfts(C, .5, 1.0, -3.4, .26)] }));
+// JF-17: Block II and III carry the fixed refuelling probe on the right of the nose; the B is the two-seater
+JET_CFG.jf17b2 = variantCfg('thunder', C => ({ ...C, probe: [.34, .42, 6.3, 4.7] }));
+JET_CFG.jf17b3 = variantCfg('thunder', C => ({ ...C, probe: [.34, .42, 6.3, 4.7] }));
+JET_CFG.jf17b = variantCfg('thunder', C => ({ ...C, canopy: { ...C.canopy, z1: C.canopy.z1 - 1.25, frames: [.14, .5, .86] }, ...humpSpine(C, 1.2, -3.5, .12),
+  tails: C.tails.map(t => ({ ...t, s1: t.s1 * 1.06, le1: t.le0 - (t.le0 - t.le1) * 1.06 })) }));
+JET_CFG.j20s = variantCfg('j20', C => ({ ...C, canopy: { ...C.canopy, z1: C.canopy.z1 - 1.6, frames: [.5] }, ...(humpSpine(C, 1.0, -4, .14) || {}) }));
 const MARKS = {
+  mig35: { modex: '35', code: 'FL', serial: '0735', fin: 'bolt', bigNose: true, tint: 0x2d5f9e },
+  mig27: { modex: '27', code: 'FJ', serial: '2727', fin: 'bolt', tint: 0x8a3b3b },
+  mig31: { modex: '31', code: 'FH', serial: '3131', fin: 'bolt', bigNose: true, tint: 0x2d5f9e },
+  f16tr: { modex: '07-1013', code: '141', serial: '07-1013', fin: 'flag' },
+  f16pk: { modex: '10-801', code: '801', serial: '10801', fin: 'flag' },
+  jf17b2: { modex: '17-283', code: 'TD', serial: '17-283', fin: 'stripes' },
+  jf17b3: { modex: '22-311', code: 'TD', serial: '22-311', fin: 'stripes' },
+  jf17b: { modex: '17-B04', code: 'TD', serial: '17-B04', fin: 'stripes' },
+  fw190d: { modex: '13', code: 'JV', fin: 'band' },
+  zero52: { modex: '53-122', code: '53', fin: 'band' },
+  f86pk: { modex: '10', code: 'PAF', serial: '53-1010', fin: 'flag' },
+  mig15cn: { modex: '2058', code: 'CN', serial: '2058', fin: 'flag' },
+  f7pg: { modex: '01-601', code: 'PG', serial: '01-601', fin: 'flag' },
+  j7g: { modex: '30172', code: 'BY', serial: '30172', fin: 'flag' },
+  f4tr: { modex: '73-1023', code: 'TR', serial: '73-1023', fin: 'flag' },
+  m5pa: { modex: '91-127', code: 'PA', serial: '91-127', fin: 'flag' },
+  nf5: { modex: '70-3020', code: 'TS', serial: '70-3020', fin: 'band' },
+  gr4: { modex: 'ZA-461', code: 'TN', serial: 'ZA-461', fin: 'flag' },
+  j11b: { modex: '20325', code: 'BY', serial: '20325', fin: 'flag', bigNose: true },
+  f35b: { modex: '048', code: '617', serial: 'ZM148', fin: 'bar', lowvis: true },
+  j20s: { modex: '2051', code: 'MD', serial: '78-051', fin: 'bar', lowvis: true },
   kestrel: { modex: '44', code: 'KS', fin: 'band' },
   gale: { modex: '12', code: 'GL', fin: 'band' },
   p400: { modex: '17', code: 'BX', fin: 'band', tint: 0x7a7f52 },
@@ -2386,10 +2441,22 @@ function buildJet(ac, parts, mats) {
     const count = T.load ? 2 * T.load.length : 2 + 2 * t;
     const slots = [];
     for (const p of C.bayAt ?? C.pylonsAt) for (const sx of [1, -1]) slots.push([sx * p[0], p[1], p[2], p[3], p, sx]);
+    // more stores than the model has pylons for (the type's real count, arsenal.js pairs): extra stations in
+    // tandem under the fuselage (semi-recessed or on belly pylons, as on the F-4, Su-27 or Typhoon); in a bay,
+    // further rows of the main bay
+    for (let k = 0; slots.length < count; k++) {
+      const zf = (C.wing.le0 - C.wing.c0 * .2) - k * 2.3, q = C.bayAt?.[C.bayAt.length - 1];
+      const p = C.bayAt ? [q[0] * .7, q[1], q[2] - 1.6 * (k + 1), q[3] ?? 'main', ...q.slice(4)] : [Math.max(.25, fusW(C, zf) * .55), fusAt(C, zf, 'bot') - .02, zf, 'belly'];
+      for (const sx of [1, -1]) slots.push([sx * p[0], p[1], p[2], p[3], p, sx]);
+    }
     const load = T.load; // weapon id per station pair (weapons.js); default: IR outer pair, radar missiles inboard
     for (let i = 0; i < count && i < slots.length; i++) {
       const [x, y, z, kind, q, sx] = slots[i];
       const w = load?.[i >> 1] ?? (i >= 2 ? 'radar' : 'ir');
+      if (w === 'none') { // empty pair: the bare pylon
+        if (!C.bayAt) B.add('metal', at(box(.08, .25, 1.3), x, y + .12, z));
+        info.pylons.push(new THREE.Vector3(x, y, z)); continue;
+      }
       const big = w !== 'ir', sid = T.pick?.[w];
       const [len, r] = storeDims(sid, w);
       if (C.bayAt) { // internal bay: stored out of sight, shown only while it is launched (anim.js)

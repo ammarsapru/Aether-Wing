@@ -33,6 +33,6 @@ export const CM_PROGRAMS = {
   j35:     P('down', 4, 2, .20, 28, 25, 1),
 };
 const JET_DEFAULT = P('down', 4, 2, .25, 30, 30, 1);
-export const cmProgram = ac => CM_PROGRAMS[ac.id] ?? (ac.era === 'jet' ? JET_DEFAULT : null);
+export const cmProgram = ac => CM_PROGRAMS[ac.id] ?? CM_PROGRAMS[ac.variantOf] ?? (ac.era === 'jet' ? JET_DEFAULT : null);
 // how long a program runs (the cooldown before the next one can start is at least this)
 export const cmLength = pr => pr ? (pr.bursts - 1) * pr.interval : 0;
