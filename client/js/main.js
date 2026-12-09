@@ -1,27 +1,28 @@
+import { boardHTML } from './scoreboard.js?v=68';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=67';
-import { setStyle, inkU } from './materials.js?v=67';
-import { Hangar } from './hangar.js?v=67';
-import { Battle, makeRoster } from './battle.js?v=67';
-import { Net, DEFAULT_SERVER } from './net.js?v=67';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=67';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=67';
-import { MODES, modeInfo } from './modes.js?v=67';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=67';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=67';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=67';
-import { STAGES } from './stages.js?v=67';
-import { view, updateView } from './view.js?v=67';
-import { TouchControls, isTouch } from './touch.js?v=67';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=67';
-import { Q, setQuality, probeQuality } from './quality.js?v=67';
-import { initMusic } from './music.js?v=67';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=67';
-import { useCustomModel } from './models.js?v=67';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=67';
+import { GradePass, gradeU } from './grade.js?v=68';
+import { setStyle, inkU } from './materials.js?v=68';
+import { Hangar } from './hangar.js?v=68';
+import { Battle, makeRoster } from './battle.js?v=68';
+import { Net, DEFAULT_SERVER } from './net.js?v=68';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=68';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=68';
+import { MODES, modeInfo } from './modes.js?v=68';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=68';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=68';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=68';
+import { STAGES } from './stages.js?v=68';
+import { view, updateView } from './view.js?v=68';
+import { TouchControls, isTouch } from './touch.js?v=68';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=68';
+import { Q, setQuality, probeQuality } from './quality.js?v=68';
+import { initMusic } from './music.js?v=68';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=68';
+import { useCustomModel } from './models.js?v=68';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=68';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -859,6 +860,7 @@ function endBattle(res) {
   if (mDone) rows.push([`Mission bonus · ${mDone.MS.title}`, '', '+' + mDone.bonus.toLocaleString() + ' cr', 'money']);
   if (mDone?.next) rows.push([`Next mission unlocked: ${mDone.next.title}`, '', '★', 'tot']);
   if (unlocked) rows.push([`New stage unlocked: ${unlocked.name}`, unlocked.place, '★', 'tot']);
+  $('resBoard').innerHTML = boardHTML(res.board);
   $('resRows').innerHTML = rows.map(r => `<div class="rrow ${r[3] || ''}"><span>${r[0]}${r[1] ? `<div class="formula" style="text-align:left">${r[1]}</div>` : ''}</span><b>${r[2]}</b></div>`).join('');
   [...document.querySelectorAll('.rrow')].forEach((el, i) => setTimeout(() => { el.classList.add('in'); sfx('xp'); }, 300 + i * 320));
 }
@@ -1012,7 +1014,7 @@ function frame(now) {
   const c0 = perf.on ? performance.now() : 0;
   if (mode === 'battle' && battle) {
     battle.update(dt);
-    rp.scene = battle.scene; rp.camera = battle.camera;
+    if (battle) { rp.scene = battle.scene; rp.camera = battle.camera; } else { rp.scene = hangar.scene; rp.camera = hangar.camera; } // (the match can end inside update)
     if (peek) { hangar.active = true; hangar.update(dt, T); rp.scene = hangar.scene; rp.camera = hangar.camera; }
   } else {
     hangar.active = mode === 'home';

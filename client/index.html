@@ -157,7 +157,10 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 #readyBtn.on{background:var(--gr)}
 /* results */
 #results .wrap{position:absolute;inset:0;display:grid;place-items:center;background:rgba(3,6,12,.75)}
-#results .card{width:min(560px,calc(92*var(--vw,1vw)));padding:24px 28px}
+#results .card{width:min(680px,calc(92*var(--vw,1vw)));padding:24px 28px;max-height:calc(94*var(--vh,1vh));overflow:auto}
+.board{margin-top:14px;font-size:13px}.board summary{cursor:pointer;font-weight:700;color:var(--cy);font-size:15px;padding:4px 0}
+.board .bdet{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;padding:6px 0}.board .bdet span{opacity:.65}.board .bdet b{font-weight:600;font-variant-numeric:tabular-nums}
+.board table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.board th,.board td{padding:4px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}.board th:nth-child(-n+2),.board td:nth-child(-n+2){text-align:left}.board th{opacity:.6;font-weight:600}.board tr.me td{color:var(--am);font-weight:700}.board td i{display:inline-block;width:3px;height:11px;margin-right:6px;vertical-align:-1px}
 #results h1{margin:0;font-size:52px;font-style:italic}
 .rrow{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:16px;opacity:0;transform:translateX(-12px);transition:.35s}
 .rrow.in{opacity:1;transform:none}
@@ -402,6 +405,7 @@ html.land .sthead h2{font-size:24px}
     <h1 class="title" id="resTitle">MISSION COMPLETE</h1>
     <div id="resSub" class="note" style="margin-bottom:12px"></div>
     <div id="resRows"></div>
+    <div id="resBoard"></div>
     <button class="cta gold" id="resBack" style="margin-top:18px">Return to hangar</button>
   </div></div>
 </div>
@@ -470,6 +474,6 @@ html.land .sthead h2{font-size:24px}
 #controls{z-index:70}
 </style>
 
-<script type="module" src="./js/main.js?v=67"></script>
+<script type="module" src="./js/main.js?v=68"></script>
 </body>
 </html>

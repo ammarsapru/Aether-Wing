@@ -1,24 +1,25 @@
-import { view, pt, local } from './view.js?v=67';
+import { view, pt, local } from './view.js?v=68';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=67';
-import { registerCustom, cleanCustom } from './custom.js?v=67';
+import { battleModel, useCustomModel } from './models.js?v=68';
+import { registerCustom, cleanCustom } from './custom.js?v=68';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=67';
-import { FX } from './fx.js?v=67';
-import { PlaneLOD } from './lod.js?v=67';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=67';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=67';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=67';
-import { makeMode, botRole, seatUsed } from './modes.js?v=67';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=67';
-import { ARSENAL } from './arsenal.js?v=67';
-import { GroundForce, GroundView, PADS } from './ground.js?v=67';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=67';
-import { Landing } from './landing.js?v=67';
-import { NetSync } from './netsync.js?v=67';
-import { cmProgram, cmLength } from './cm.js?v=67';
+import { World, SECTORS, SUN_DIR } from './world.js?v=68';
+import { FX } from './fx.js?v=68';
+import { PlaneLOD } from './lod.js?v=68';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=68';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=68';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=68';
+import { makeMode, botRole, seatUsed } from './modes.js?v=68';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=68';
+import { ARSENAL } from './arsenal.js?v=68';
+import { GroundForce, GroundView, PADS } from './ground.js?v=68';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=68';
+import { Landing } from './landing.js?v=68';
+import { NetSync } from './netsync.js?v=68';
+import { cmProgram, cmLength } from './cm.js?v=68';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=68';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -167,6 +168,7 @@ export class Battle {
         ai: { think: Math.random() * .3, mode: 'patrol', phase: Math.random() * 6.28, skill: seat.skill ?? .55 + Math.random() * .4, jink: 0 },
         invuln: 0, dying: 0, info: mesh.userData.info,
         gearH: mesh.userData.info.gearH ?? 1.8, gearPitch: mesh.userData.info.gearPitch ?? 0, gearCmd: false, gearT: 0, landed: false,
+        sc: newSc(), // battle statistics (scoreboard.js)
         ev: [], // game events for the render side (weapon launch, countermeasures); drained by fx.planeFx
       };
       p.pick = pickFor(ac, parts, seat.pick); // the real store flown for each weapon type (arsenal.js)
@@ -453,6 +455,7 @@ export class Battle {
     const nz = (a.dot(up) + g * up.y) / g;               // accelerometer G (gravity removed)
     p.gLoad = (p.gLoad ?? 1) + (nz - (p.gLoad ?? 1)) * Math.min(1, dt * 8);
     p.aoa = alpha; p.beta = beta;
+    { const S = p.sc; if (p.alive) { S.time += dt; if (p.gLoad > S.maxG) S.maxG = p.gLoad; if (v > S.topSpd) S.topSpd = v; } }
     p.stalled = qd * F.CLmax < g * .95 && v < s.speed * .5;
     // the flight path turns at ω = v̂ × a⊥ / v; the nose follows it (weaker when slow) plus the AoA/sideslip loops
     const om = fW.crossVectors(vh, a).divideScalar(Math.max(v, 25));
@@ -816,6 +819,7 @@ export class Battle {
       this.bullets.push({ pos: pos.clone(), vel: vel.clone(), life: jet ? 1.3 : 1.2, owner: p, team: p.team, dmg: p.stats.gun, w: jet ? .5 : .4, len: jet ? 22 : 16, col: p.team === 0 ? [1.6, 2.6, 3.2] : [3.2, 1.8, .7] });
       if (this.camDist(pos) < 1500) this.fx.muzzle(pos, p.vel);
     }
+    p.sc.gunShots += n;
     if (p.isPlayer) sfx(jet ? 'gun' : 'mg', .7);
     else if (this.camDist(p.pos) < 900) sfx('mg', .25);
   }
@@ -843,6 +847,8 @@ export class Battle {
       m.vel.addScaledVector(dir, jet ? 15 : 60);
       if (bay === 'main') m.vel.addScaledVector(tv2.copy(UP).applyQuaternion(p.q), -6); // SRM kicked clear of the bay
     }
+    if (jet) p.sc.aamShots++; else p.sc.rktShots++;
+    if (jet && target && !target.isUnit) m.tgt0 = target;
     this.missiles.push(m); this.netSendFire(m, jet ? w.cls : 'RKT');
     if (p.isPlayer) sfx('missile'); else if (this.camDist(pos) < 1500) sfx('missile', .3);
   }
@@ -850,7 +856,7 @@ export class Battle {
   dropFlares(p) {
     if (!p.alive || p.flareT > 0) return;
     if (p.flares <= 0) { if (p.isPlayer) this.toast(p.stats.cmCount ? 'Countermeasures empty' : 'No countermeasures fitted', 'bad'); return; }
-    p.flares--;
+    p.flares--; p.sc.flares++;
     if (this.net && this.owned(p)) this.netEvent({ t: 'cm', p: p.idx });
     const pr = cmProgram(p.ac);
     if (!pr) { // prop: chaff and smoke, pursuers lose you for a few seconds
@@ -916,8 +922,9 @@ export class Battle {
 
   camDist(pos) { return this.camera.position.distanceTo(pos); }
 
-  damage(p, dmg, by, pos) {
+  damage(p, dmg, by, pos, wpn) {
     if (!p.alive || p.invuln > 0) return;
+    if (by?.sc) by.sc.dmgDealt += dmg;
     if (!this.owned(p)) { // online: the target's owner applies it
       this.net.send({ t: 'hit', to: this.ownerNetId(p), v: p.idx, d: Math.round(dmg * 10) / 10, by: this.ref(by), pos: pos ? pos.toArray().map(v => Math.round(v)) : null });
       if (pos && this.camDist(pos) < 2000) this.fx.hit(pos, p.vel);
@@ -925,7 +932,8 @@ export class Battle {
       return;
     }
     p.hp -= dmg * (p.stats.armor ?? 1);
-    if (by) p.dmgBy.set(by, this.time);
+    p.sc.dmgTaken += dmg;
+    if (by) { p.dmgBy.set(by, this.time); p.lastW = wpn ?? p.lastW; }
     if (pos && this.camDist(pos) < 2000) this.fx.hit(pos, p.vel);
     if (p.isPlayer) { this.hitFlash = .5; this.camShake = Math.max(this.camShake, .3); sfx('hit', 1); if (this.anime && by) this.camBump(V().subVectors(p.pos, by.pos), .5); }
     if (by?.isPlayer) { this.hitMarker = .2; sfx('hit', .5); }
@@ -951,7 +959,7 @@ export class Battle {
       by = last;
     }
     const k = by && by.team !== p.team ? by : null;
-    if (k) { k.kills++; if (k.isPlayer) { this.stats.kills++; this.popup(`TARGET DOWN`, `+${XP_RULES.kill} XP`); sfx('xp'); if (this.anime) this.killMoment(p); } }
+    if (k) { k.kills++; if (k.sc) { const kw = { gun: 'kGun', aam: 'kAam', rkt: 'kRkt', ag: 'kAg' }[p.lastW]; if (kw) k.sc[kw]++; } if (k.isPlayer) { this.stats.kills++; this.popup(`TARGET DOWN`, `+${XP_RULES.kill} XP`); sfx('xp'); if (this.anime) this.killMoment(p); } }
     for (const [e, t] of p.dmgBy) {
       if (e === k || e.team === p.team || this.time - t > 15) continue;
       e.assists++;
@@ -1138,7 +1146,8 @@ export class Battle {
         if (miss < rad) {
           const fall = 1 - .45 * clamp((miss - 4) / (rad - 4), 0, 1);
           m.pos.copy(p.pos).add(cpa);
-          if (!m.ghost) this.damage(p, m.dmg * fall, m.owner, m.pos.clone());
+          const wk = m.owner?.isUnit ? 'sam' : m.rocket ? 'rkt' : 'aam';
+          if (!m.ghost) { if (m.owner?.sc) m.owner.sc[wk === 'rkt' ? 'rktHits' : 'aamHits']++; this.damage(p, m.dmg * fall, m.owner, m.pos.clone(), wk); }
           m.hit = true; m.life = 0; break;
         }
       }
@@ -1149,6 +1158,7 @@ export class Battle {
     }
     if (m.life > 0 && (m.pos.y < this.world.height(m.pos.x, m.pos.z) || this.world.collide(m.pos))) m.life = 0;
     if (m.life <= 0) {
+      if (!m.hit && !m.ghost && m.tgt0?.alive && m.tgt0.sc) m.tgt0.sc.evaded++; // a missile aimed at it died without a hit
       if (gnd && !m.hit) this.agBlast(m, cd);
       else { this.fx.explosion(m.pos, mv5.set(0, 0, 0), .35); if (cd < 3000) sfx('boom', .3); }
     }
@@ -1173,7 +1183,7 @@ export class Battle {
         const ab = cp.copy(segB).sub(segA); const l2 = ab.lengthSq();
         const f = clamp(tv2.copy(p.pos).sub(segA).dot(ab) / l2, 0, 1);
         const closest = ab.multiplyScalar(f).add(segA);
-        if (closest.distanceToSquared(p.pos) < r * r) { if (b.ghost) this.fx.hit(closest, p.vel); else this.damage(p, b.dmg, b.owner, closest.clone()); b.life = 0; break; }
+        if (closest.distanceToSquared(p.pos) < r * r) { if (b.ghost) this.fx.hit(closest, p.vel); else { if (b.owner?.sc) b.owner.sc.gunHitsAir++; this.damage(p, b.dmg, b.owner, closest.clone(), 'gun'); } b.life = 0; break; }
         segB.copy(b.pos);
       }
       if (b.life > 0 && gAny && !b.ghost && this.bulletVsGround(b, from)) b.life = 0;
@@ -1502,7 +1512,7 @@ export class Battle {
     const base = this.win ? MONEY_BASE.win : MONEY_BASE.loss;
     if (this.stats.caps) { xp.caps = this.stats.caps * 50; xp.total += xp.caps; }
     if (this.stats.ground) { xp.ground = this.stats.ground * XP_GROUND; xp.total += xp.ground; }
-    return { win: !!this.win, abandoned, mode: this.mode.id, modeLine: this.mode.resultLine(), score: [...this.score], ...this.stats, xp, base, money: Math.round(base * xp.total / 100) };
+    return { win: !!this.win, abandoned, mode: this.mode.id, modeLine: this.mode.resultLine(), score: [...this.score], ...this.stats, board: { rows: boardRows(this.planes), mine: detail(this.player) }, xp, base, money: Math.round(base * xp.total / 100) };
   }
 
   // ---------- HUD ----------
@@ -1663,6 +1673,7 @@ export class Battle {
     this.hudPanel(c, 'top', this.mode.id + this.mode.topKey(), W / 2 - 170, 70, 340, 50, g => this.mode.drawTop(g, W));
     this.mode.playerHUD?.(c, W, H);
     if (this.mapOpen) this.drawFullMap(c, W, H);
+    else if (this.held('board')) this.hudPanel(c, 'board', boardKey(this.planes) + W + 'x' + H, 0, 0, W, H, g => drawBoard(g, W, H, this.planes, this.player));
     // popups
     let py = H * .62;
     for (const pp of this.popups) {

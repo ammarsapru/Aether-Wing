@@ -2,11 +2,11 @@
 // air-to-ground missiles, SAM launches, ground lock, CCIP and the airbase rearm. Game logic only (plain data
 // on planes, units and projectiles); installed onto Battle.prototype by battle.js.
 import * as THREE from 'three';
-import { WEAPONS, AG, ammoFor } from './weapons.js?v=67';
-import { ARSENAL } from './arsenal.js?v=67';
-import { UNIT } from './ground.js?v=67';
-import { BAY_T } from './data.js?v=67';
-import { sfx } from './audio.js?v=67';
+import { WEAPONS, AG, ammoFor } from './weapons.js?v=68';
+import { ARSENAL } from './arsenal.js?v=68';
+import { UNIT } from './ground.js?v=68';
+import { BAY_T } from './data.js?v=68';
+import { sfx } from './audio.js?v=68';
 
 const V = () => new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
@@ -150,6 +150,7 @@ export const Arms = {
       life: K.life, arm: K.arm, dmg: K.dmg, fuse: 0, decoy: null, lost: false, search: 0, slot, alt0: p.pos.y, wid: K.wid,
     };
     if (target && K.guide === 'gps') m.gps = target.pos.clone(); // satellite guidance: flies to where the target WAS
+    p.sc.agShots++;
     this.missiles.push(m); this.netSendFire(m, g);
     p.ev.push({ type: 'launch', slot, kind: g === 'agm' ? 'MR' : 'AG', bay: p.info.bays?.[slot] || null });
     if (p.isPlayer) sfx(g === 'agm' ? 'missile' : 'click'); else if (g === 'agm' && this.camDist(pos) < 1500) sfx('missile', .3);
@@ -161,6 +162,7 @@ export const Arms = {
     const K = m.kind, ag = K?.ag, blast = ag ? K.blast : m.blast ?? AG.rkt.blast, dmg = ag ? m.dmg : m.dmg || AG.rkt.dmg;
     const h = this.world.height(m.pos.x, m.pos.z); if (m.pos.y < h + 1) m.pos.y = h + 1;
     if (!m.ghost && (m.arm <= 0 || !ag)) {
+      if (m.owner?.sc && this.ground.blastHits(m.pos, blast, dmg, m.team).length) m.owner.sc[ag ? 'agHits' : 'rktHits']++;
       if (this.isHost) for (const u of this.ground.blast(m.pos, blast, dmg, m.team)) this.unitKilled(u, m.owner);
       else { const list = this.ground.blastHits(m.pos, blast, dmg, m.team).map(([u, d]) => [u.id, Math.round(d)]); if (list.length) this.net.send({ t: 'uhit', to: this.net.room?.host, list, by: this.ref(m.owner) }); }
     }
@@ -183,6 +185,7 @@ export const Arms = {
     const u = this.ground.hitTest(from, b.pos, b.team, .5);
     if (!u) return false;
     const d = b.dmg * (u.type === 'tank' ? .35 : .7);
+    if (b.owner?.sc) b.owner.sc.gunHitsGnd++;
     if (!this.isHost) this.net.send({ t: 'uhit', to: this.net.room?.host, list: [[u.id, Math.round(d * 10) / 10]], by: this.ref(b.owner) });
     else if (this.ground.hurt(u, d)) this.unitKilled(u, b.owner);
     if (this.camDist(b.pos) < 1200) this.fx.hit(b.pos, ZERO);
@@ -196,6 +199,7 @@ export const Arms = {
       isMissile: true, kind: K, pos, vel: dir.clone().multiplyScalar(70), owner: u, team: u.team, t: 0, target,
       life: K.life, arm: .8, dmg: K.dmg, fuse: K.fuse, decoy: null, lost: false, search: 0, slot: 0, alt0: pos.y,
     };
+    m.tgt0 = target;
     this.missiles.push(m); this.netSendFire(m, 'SAM');
     if (target.isPlayer) this.toast('SAM LAUNCH', 'bad');
     if (this.camDist(pos) < 3000) sfx('missile', .4);
