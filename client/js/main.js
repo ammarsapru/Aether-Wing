@@ -1,29 +1,30 @@
-import { boardHTML } from './scoreboard.js?v=80';
+import { boardHTML } from './scoreboard.js?v=81';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=80';
-import { setStyle, inkU } from './materials.js?v=80';
-import { Hangar } from './hangar.js?v=80';
-import { Battle, makeRoster } from './battle.js?v=80';
-import { Net, DEFAULT_SERVER } from './net.js?v=80';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=80';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=80';
-import { MODES, modeInfo } from './modes.js?v=80';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=80';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=80';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=80';
-import { STAGES } from './stages.js?v=80';
-import { view, updateView } from './view.js?v=80';
-import { TouchControls, isTouch } from './touch.js?v=80';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=80';
-import { Q, setQuality, probeQuality } from './quality.js?v=80';
-import { initMusic } from './music.js?v=80';
-import { Score } from './score.js?v=80';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=80';
-import { useCustomModel } from './models.js?v=80';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=80';
+import { GradePass, gradeU } from './grade.js?v=81';
+import { setStyle, inkU } from './materials.js?v=81';
+import { Hangar } from './hangar.js?v=81';
+import { Battle, makeRoster } from './battle.js?v=81';
+import { Net, DEFAULT_SERVER } from './net.js?v=81';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=81';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=81';
+import { MODES, modeInfo } from './modes.js?v=81';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=81';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=81';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=81';
+import { STAGES } from './stages.js?v=81';
+import { view, updateView } from './view.js?v=81';
+import { TouchControls, isTouch } from './touch.js?v=81';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=81';
+import { Q, setQuality, probeQuality } from './quality.js?v=81';
+import { initMusic } from './music.js?v=81';
+import { Score } from './score.js?v=81';
+import { ratingOf, rankOf, notesOf } from './character.js?v=81';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=81';
+import { useCustomModel } from './models.js?v=81';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=81';
 const score = new Score(), music = initMusic(score);
 
 const $ = id => document.getElementById(id);
@@ -76,7 +77,13 @@ const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save
 const MAX_CREDITS = 9999999;
 if (!save.grant1) { save.credits = Math.max(save.credits, MAX_CREDITS); save.grant1 = 1; persist(); }
 
-const levelOf = xp => { let l = 1, need = 300, acc = 0; while (xp >= acc + need) { acc += need; l++; need = Math.round(need * 1.18); } return { l, into: xp - acc, need }; };
+// levels: about two matches each at the start (a match is worth ~300-400 XP), slowly growing
+const levelOf = xp => { let l = 1, need = 650, acc = 0; while (xp >= acc + need) { acc += need; l++; need = Math.round(need * 1.1); } return { l, into: xp - acc, need }; };
+// every PICK_EVERY levels the pilot chooses one new aircraft (free) from a short list
+const PICK_EVERY = 2;
+const picksEarned = () => Math.floor((levelOf(save.xp).l - 1) / PICK_EVERY);
+save.picksUsed ??= picksEarned(); // older saves: no flood of back-dated picks
+const picksDue = () => Math.max(0, picksEarned() - save.picksUsed);
 
 // ---------- renderer ----------
 const canvas = $('gl');
@@ -135,7 +142,7 @@ function resize() {
 let hangar = null, battle = null, mode = 'home';
 let ui = { tab: 'parts', slot: null, preview: null, fleetSel: save.current };
 
-function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); }
+function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); const b = document.getElementById('pickBadge'); if (b) b.style.display = id === 'home' && picksDue() ? '' : 'none'; }
 
 // ---------- home UI ----------
 function myAc() { return save.fleet[save.current]; }
@@ -168,6 +175,13 @@ function renderTop() {
   $('muteBtn').textContent = muted ? '✕' : '♪';
 }
 
+// combat rating (stock performance against every other type) and the type's known strengths and flaws
+function characterCard(ac) {
+  const r = ratingOf(ac), k = rankOf(ac), N = notesOf(ac);
+  const li = (l, c) => l.map(t => `<li style="color:${c}">${esc(t)}</li>`).join('');
+  return `<div class="rate" style="display:flex;align-items:center;gap:10px;margin:6px 0 4px"><b style="font:800 26px 'Chakra Petch',system-ui;color:var(--am)">${r.toFixed(1)}</b><span style="font-size:12px;color:var(--mute);line-height:1.3">Combat rating (stock)<br>${ac.custom ? 'Custom build' : `#${k.n} of ${k.of} in ${esc(genOf(ac).name)}`}</span></div>`
+    + (N.pros.length || N.cons.length ? `<ul style="margin:2px 0 8px;padding-left:16px;font-size:12px;line-height:1.4">${li(N.pros, 'var(--gr)')}${li(N.cons, 'var(--rd)')}</ul>` : '');
+}
 function statRows(ac, parts, previewParts) {
   const s = effectiveStats(ac, parts), p = previewParts ? effectiveStats(ac, previewParts) : null;
   const rows = [
@@ -220,14 +234,15 @@ function renderLeft() {
   } else {
     // custom jets first, then the generation ladder: own UNLOCK_N aircraft in a tier to open the next one
     const cx = [...save.customs, ...(ui.draft && !save.customs.some(c => c.id === ui.draft.id) ? [ui.draft] : [])].map(d => byId(d.id)).filter(Boolean);
-    const cxHtml = `<div class="sec-h tierh"><span>Custom jets</span><span class="tc">${save.customs.length} / ${CUSTOM_MAX}</span></div><div class="fleet">` + cx.map(a => {
+    const rnd = `<div class="sec-h"><span>Feeling lucky</span></div><div class="r" style="display:flex;gap:6px;margin-bottom:8px"><button class="b" data-rnd="pick" style="flex:1">🎲 Random jet</button><button class="b" data-rnd="make" style="flex:1">🎲 Random custom build</button></div>`;
+    const cxHtml = rnd + `<div class="sec-h tierh"><span>Custom jets</span><span class="tc">${save.customs.length} / ${CUSTOM_MAX}</span></div><div class="fleet">` + cx.map(a => {
       const own = !!save.fleet[a.id];
       return `<button class="ac ${ui.fleetSel === a.id ? 'on' : ''}" data-ac="${a.id}"><div class="row"><b>${own ? `<span class="fav ${save.fav === a.id ? 'on' : ''}" data-fav="${a.id}" title="Favourite">${save.fav === a.id ? '★' : '☆'}</span>` : ''}${esc(a.name)}</b><span class="${own ? 'own' : 'p'}">${own ? (a.id === save.current ? 'Flying' : 'Owned') : 'Draft'}</span></div><div class="era">${esc(a.inspired.replace('Custom build: ', ''))}</div></button>`;
     }).join('') + (save.customs.length < CUSTOM_MAX && !(ui.draft && !save.fleet[ui.draft.id]) ? `<button class="ac" data-newcx="1"><div class="row"><b>+ Design a custom jet</b></div><div class="era">Mix the body, wings, tail and canards of jets you own</div></button>` : '') + `</div>`;
     body.innerHTML = cxHtml + tierState(save.fleet).map(T => {
       const list = T.acs.map(a => {
         const own = !!save.fleet[a.id];
-        return `<button class="ac ${a.variantOf ? 'variant' : ''} ${ui.fleetSel === a.id ? 'on' : ''} ${!T.open && !own ? 'locked' : ''}" data-ac="${a.id}"><div class="row"><b>${own ? `<span class="fav ${save.fav === a.id ? 'on' : ''}" data-fav="${a.id}" title="Favourite">${save.fav === a.id ? '★' : '☆'}</span>` : ''}${esc(a.name)}</b>${own ? `<span class="own">${a.id === save.current ? 'Flying' : 'Owned'}</span>` : T.open ? `<span class="p">${a.price.toLocaleString()} cr</span>` : '<span class="p">🔒</span>'}</div><div class="era">${a.variantOf ? `Variant of the ${esc(byId(a.variantOf).name)}` : `${esc(T.name)} · ${esc(T.blurb)}`}</div></button>`;
+        return `<button class="ac ${a.variantOf ? 'variant' : ''} ${ui.fleetSel === a.id ? 'on' : ''} ${!T.open && !own ? 'locked' : ''}" data-ac="${a.id}"><div class="row"><b>${own ? `<span class="fav ${save.fav === a.id ? 'on' : ''}" data-fav="${a.id}" title="Favourite">${save.fav === a.id ? '★' : '☆'}</span>` : ''}${esc(a.name)}</b>${own ? `<span class="own">${a.id === save.current ? 'Flying' : 'Owned'}</span>` : T.open ? `<span class="p">${a.price.toLocaleString()} cr</span>` : '<span class="p">🔒</span>'}</div><div class="era" style="color:var(--am)">Rating ${ratingOf(a).toFixed(1)}</div><div class="era">${a.variantOf ? `Variant of the ${esc(byId(a.variantOf).name)}` : `${esc(T.name)} · ${esc(T.blurb)}`}</div></button>`;
       }).join('');
       const head = `<div class="sec-h tierh"><span>${esc(T.name)}</span><span class="tc">${T.open ? `${Math.min(T.owned, T.acs.length)} / ${T.acs.length} owned` : `🔒 Own ${T.req} ${esc(T.from)} aircraft (${T.req - T.need}/${T.req})`}</span></div>`;
       return head + `<div class="fleet">${list}</div>`;
@@ -251,7 +266,7 @@ function renderRight() {
   if (ui.tab === 'fleet') {
     const ac = byId(ui.fleetSel), own = save.fleet[ac.id];
     const parts = own ? own.eq : defaultParts(ac);
-    R.innerHTML = `<h2 class="title">${esc(ac.name)}</h2><div class="sub">${esc(ac.inspired)}</div>${statRows(ac, parts)}
+    R.innerHTML = `<h2 class="title">${esc(ac.name)}</h2><div class="sub">${esc(ac.inspired)}</div>${characterCard(ac)}${statRows(ac, parts)}
       <div class="spec"><div><span>Real-class top speed</span><span>${ac.real.speed}</span></div><div><span>Service ceiling</span><span>${ac.real.ceiling}</span></div><div><span>Guns</span><span>${ac.real.guns}</span></div></div>
       ${own ? (ac.id === save.current ? `<button class="cta alt" disabled>Currently flying</button>` : `<button class="cta" id="flyBtn">Fly this aircraft</button>`)
         : !tierOpen(ac) ? `<button class="cta gold" disabled>🔒 ${esc(genOf(ac).name)} is locked</button><div class="note">${esc(lockNote(ac))}</div><button class="cta" id="testBtn">Test fly in a match (no rewards)</button>`
@@ -271,7 +286,7 @@ function renderRight() {
     let kitCost = 0;
     if (nextTier <= 2) for (const s of SL) for (let t = f.eq[s.id] + 1; t <= nextTier; t++) if (!f.own[s.id] || f.own[s.id] <= t) kitCost += partPrice(ac, t, s.id);
     kitCost = Math.round(kitCost * .85 / 50) * 50;
-    R.innerHTML = `<h2 class="title">${esc(ac.name)}</h2><div class="sub">${esc(ac.inspired)}</div>${statRows(ac, f.eq)}
+    R.innerHTML = `<h2 class="title">${esc(ac.name)}</h2><div class="sub">${esc(ac.inspired)}</div>${characterCard(ac)}${statRows(ac, f.eq)}
       ${nextTier <= 2 ? `<button class="cta gold" id="kitBtn" ${save.credits < kitCost ? 'disabled' : ''}>Upgrade whole aircraft to ${TIERS[nextTier]} · ${kitCost.toLocaleString()} cr</button><div class="note">Full kit is 15% cheaper than buying the parts one by one.</div>` : `<div class="note">Every part is at Mk III. This airframe is maxed out.</div>`}
       <div class="note">Pick a part on the left to inspect it. Part upgrades are fitted with an animated swap.</div>`;
     $('kitBtn')?.addEventListener('click', () => buyKit(ac, nextTier, kitCost));
@@ -475,7 +490,7 @@ function refreshHome(assemble = true) {
   const id = viewingId();
   if (hangar.id !== id || assemble) showAircraft(id, assemble);
   hangar.highlight(ui.slot);
-  renderAll();
+  renderAll(); renderPickBadge();
   if (ui.tab === 'fleet') $('acname').textContent = byId(ui.fleetSel).name.toUpperCase();
 }
 
@@ -536,6 +551,27 @@ function newDesign() {
   ui.fleetSel = ui.draft.id; sfx('click'); showAircraft(ui.draft.id); renderLeft(); renderRight(); renderFav();
   $('acname').textContent = ui.draft.name.toUpperCase();
 }
+// Random: show any real jet from the hangar list (you can buy or test fly it), or draft a custom jet from
+// random parts of jets you own, with random wing and tail shapes
+function randomPick() {
+  const pool = AIRCRAFT.filter(a => !a.custom && a.id !== ui.fleetSel);
+  const a = pool[Math.random() * pool.length | 0];
+  ui.fleetSel = a.id; if (save.fleet[a.id]) { save.current = a.id; persist(); }
+  sfx('click'); showAircraft(a.id); renderLeft(); renderRight(); renderFav(); $('acname').textContent = a.name.toUpperCase();
+  document.querySelector(`#leftBody [data-ac="${a.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+function randomBuild() {
+  const own = ownedDonors();
+  if (!own.length) { toast('Own at least one jet first: its parts are what you build with'); sfx('deny'); return; }
+  if (save.customs.length >= CUSTOM_MAX && !(ui.draft && !save.fleet[ui.draft.id])) { toast(`You have ${CUSTOM_MAX} custom jets: scrap one to draft another`); sfx('deny'); return; }
+  const r = list => list[Math.random() * list.length | 0], q = (lo, hi, st) => Math.round((lo + Math.random() * (hi - lo)) / st) * st;
+  const cds = canardDonors().filter(a => save.fleet[a.id]), id = ui.draft && !save.fleet[ui.draft.id] ? ui.draft.id : newCustomId();
+  ui.draft = useDesign({ id, name: 'Random ' + (save.customs.length + 1), fuselage: r(own).id, ...Object.fromEntries(CX_PARTS.map(P => [P.id, r(own).id])),
+    canard: Math.random() < .3 && cds.length ? r(cds).id : Math.random() < .5 ? null : 'none', wingScale: q(.8, 1.25, .05), wingShift: q(-1.5, 1.5, .1), tailScale: q(.8, 1.25, .05) });
+  if (!ui.draft) { sfx('deny'); return; }
+  ui.fleetSel = ui.draft.id; sfx('buy'); showAircraft(ui.draft.id); renderLeft(); renderRight(); renderFav();
+  $('acname').textContent = ui.draft.name.toUpperCase();
+}
 function renderDesigner(R) {
   const d = designFor(ui.fleetSel); if (!d) return;
   const ac = byId(d.id), own = !!save.fleet[d.id], donors = ownedDonors(), cds = canardDonors().filter(a => save.fleet[a.id]);
@@ -594,6 +630,7 @@ function toast(text) {
 $('leftBody').addEventListener('click', e => {
   const fv = e.target.closest('[data-fav]'); if (fv) { e.stopPropagation(); toggleFav(fv.dataset.fav); return; }
   if (e.target.closest('[data-newcx]')) { newDesign(); return; }
+  const rb = e.target.closest('[data-rnd]'); if (rb) { rb.dataset.rnd === 'pick' ? randomPick() : randomBuild(); return; }
   const sc = e.target.closest('[data-scheme]'); if (sc) { const ac = byId(save.current), L = liveryOf(ac.id) ?? {}, id = sc.dataset.scheme;
     setLivery(ac.id, id === 'custom' ? toCustom(ac, L) : { scheme: id, emblem: L.emblem, fin: L.fin, shark: L.shark, modex: L.modex }); // a preset keeps your insignia choices
     sfx('click'); showAircraft(ac.id, false); renderLeft(); renderRight(); return; }
@@ -790,6 +827,7 @@ function startBattle() {
   }));
 }
 function beginBattle() {
+  if ($('pickBadge')) $('pickBadge').style.display = 'none';
   mode = 'battle'; show('battleUI'); music.setAway(true);
   $('hudc').style.display = 'block';
   touch?.dispose(); touch = null;
@@ -959,6 +997,7 @@ function endBattle(res) {
   if (mDone) rows.push([`Mission bonus · ${mDone.MS.title}`, '', '+' + mDone.bonus.toLocaleString() + ' cr', 'money']);
   if (mDone?.next) rows.push([`Next mission unlocked: ${mDone.next.title}`, '', '★', 'tot']);
   if (unlocked) rows.push([`New stage unlocked: ${unlocked.name}`, unlocked.place, '★', 'tot']);
+  if (Math.floor((after - 1) / PICK_EVERY) > Math.floor((before - 1) / PICK_EVERY)) rows.push([`Level ${after}: choose a new aircraft`, 'Pick one of three when you return to the hangar', '★', 'tot']);
   $('resBoard').innerHTML = boardHTML(res.board);
   $('resRows').innerHTML = rows.map(r => `<div class="rrow ${r[3] || ''}"><span>${r[0]}${r[1] ? `<div class="formula" style="text-align:left">${r[1]}</div>` : ''}</span><b>${r[2]}</b></div>`).join('');
   [...document.querySelectorAll('.rrow')].forEach((el, i) => setTimeout(() => { el.classList.add('in'); sfx('xp'); }, 300 + i * 320));
@@ -966,7 +1005,46 @@ function endBattle(res) {
 $('resBack').addEventListener('click', () => {
   if (net?.room) { sfx('click'); if (net.isHost) net.endMatch(); openOnlineLobby(); return; }
   renderStageBtn(); mode = 'home'; show('home'); music.setAway(false); sfx('click'); refreshHome(true);
+  if (picksDue()) setTimeout(openPick, 600);
 });
+// ---------- aircraft pick (progression) ----------
+// Three aircraft you don't own yet, near the top of what you fly now: the next steps up the rating ladder.
+function pickOffers() {
+  const best = Math.max(1, ...Object.keys(save.fleet).map(id => byId(id)).filter(a => a && !a.custom).map(ratingOf));
+  const pool = AIRCRAFT.filter(a => !a.custom && !save.fleet[a.id]).sort((a, b) => ratingOf(a) - ratingOf(b));
+  const near = pool.filter(a => ratingOf(a) >= best - 1.2).slice(0, 7);
+  const from = near.length >= 3 ? near : pool.slice(-7);
+  const out = []; while (out.length < 3 && from.length) out.push(from.splice(Math.random() * Math.min(from.length, 5) | 0, 1)[0]);
+  return out.sort((a, b) => ratingOf(a) - ratingOf(b));
+}
+function openPick() {
+  if (!picksDue() || document.getElementById('pickBox')) return;
+  const offers = pickOffers(); if (!offers.length) { save.picksUsed = picksEarned(); persist(); return; }
+  const el = document.createElement('div'); el.id = 'pickBox'; el.className = 'pe';
+  el.style.cssText = 'position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:rgba(3,6,12,.82)';
+  el.innerHTML = `<div class="card panel" style="max-width:860px;width:94vw;padding:18px"><h2 class="title" style="margin:0 0 4px">Choose your next aircraft</h2>
+    <div style="font-size:13px;color:var(--mute);margin-bottom:12px">Level ${levelOf(save.xp).l} · you earn one new aircraft every ${PICK_EVERY} levels. Pick one: it joins your fleet for free.${picksDue() > 1 ? ` (${picksDue()} picks waiting)` : ''}</div>
+    <div style="display:grid;grid-template-columns:repeat(${offers.length},1fr);gap:10px">${offers.map(a => { const N = notesOf(a);
+      return `<button class="mcard" data-pick="${a.id}" style="text-align:left;padding:12px"><b style="font-size:16px">${esc(a.name)}</b><span style="color:var(--am);font-weight:700">Rating ${ratingOf(a).toFixed(1)} · ${esc(genOf(a).name)}</span>
+        <span style="font-size:12px;line-height:1.4">${N.pros.slice(0, 2).map(t => `<span style="color:var(--gr);display:block">+ ${esc(t)}</span>`).join('')}${N.cons.slice(0, 2).map(t => `<span style="color:var(--rd);display:block">− ${esc(t)}</span>`).join('')}</span></button>`; }).join('')}</div>
+    <button class="b" id="pickLater" style="margin-top:12px;background:none;border-color:var(--line)">Decide later</button></div>`;
+  document.body.appendChild(el); sfx('xp');
+  el.addEventListener('click', e => {
+    if (e.target.id === 'pickLater') { el.remove(); sfx('click'); renderPickBadge(); return; }
+    const b = e.target.closest('[data-pick]'); if (!b) return;
+    const ac = byId(b.dataset.pick); save.fleet[ac.id] = newKit(ac.id); save.picksUsed++; save.current = ac.id; persist();
+    el.remove(); sfx('buy'); toast(`${ac.name} joins your fleet`); refreshHome(true); renderPickBadge();
+    if (picksDue()) setTimeout(openPick, 500);
+  });
+}
+// a reminder on the home screen while a pick is waiting
+function renderPickBadge() {
+  let b = $('pickBadge');
+  if (!picksDue()) { b?.remove(); return; }
+  if (!b) { b = document.createElement('button'); b.id = 'pickBadge'; b.className = 'b go pe'; b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:64px;z-index:30'; b.onclick = () => { sfx('click'); openPick(); }; document.body.appendChild(b); }
+  b.textContent = `★ Choose a new aircraft (${picksDue()})`;
+  b.style.display = mode === 'home' ? '' : 'none';
+}
 
 // ---------- online ----------
 // Rooms on the match server (server/index.js). The room host's mode and stage are used; everyone picks

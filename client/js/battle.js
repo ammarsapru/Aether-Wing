@@ -1,27 +1,27 @@
-import { view, pt, local } from './view.js?v=80';
+import { view, pt, local } from './view.js?v=81';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=80';
-import { registerCustom, cleanCustom } from './custom.js?v=80';
+import { battleModel, useCustomModel } from './models.js?v=81';
+import { registerCustom, cleanCustom } from './custom.js?v=81';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=80';
-import { FX } from './fx.js?v=80';
-import { PlaneLOD } from './lod.js?v=80';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=80';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=80';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=80';
-import { makeMode, botRole, seatUsed } from './modes.js?v=80';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=80';
-import { ARSENAL } from './arsenal.js?v=80';
-import { GroundForce, GroundView, PADS } from './ground.js?v=80';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=80';
-import { Landing } from './landing.js?v=80';
-import { NetSync } from './netsync.js?v=80';
-import { cmProgram, cmLength } from './cm.js?v=80';
-import { hudStyle } from './hudstyle.js?v=80';
-import { engineOf } from './traits.js?v=80';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=80';
+import { World, SECTORS, SUN_DIR } from './world.js?v=81';
+import { FX } from './fx.js?v=81';
+import { PlaneLOD } from './lod.js?v=81';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=81';
+import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=81';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=81';
+import { makeMode, botRole, seatUsed } from './modes.js?v=81';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=81';
+import { ARSENAL } from './arsenal.js?v=81';
+import { GroundForce, GroundView, PADS } from './ground.js?v=81';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=81';
+import { Landing } from './landing.js?v=81';
+import { NetSync } from './netsync.js?v=81';
+import { cmProgram, cmLength } from './cm.js?v=81';
+import { hudStyle } from './hudstyle.js?v=81';
+import { engineOf } from './traits.js?v=81';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=81';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -35,7 +35,7 @@ const WRECK_K = {
 };
 const FLARE_CD = .004;
 const AIM_RUDDER = .05; // mouse aim: sideways error (rad) flown with rudder alone // flare drag: a = -cd·|v|·v
-const MATCH_TIME = 360, SCORE_TO_WIN = 70, RESPAWN = 6;
+const MATCH_TIME = 600, SCORE_TO_WIN = 110, RESPAWN = 6; // 10-minute matches
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0);
 const tv1 = V(), tv2 = V(), tv3 = V(), tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion();
@@ -234,7 +234,7 @@ export class Battle {
     p.vel.copy(FWD).applyQuaternion(p.q).multiplyScalar(p.speed); p.gLoad = 1; p.aoa = 0; p.w = null; p.rates.p = p.rates.r = p.rates.y = 0;
     p.hp = p.stats.hp; p.alive = true; p.dying = 0; p.wreck = null; p.cmQ = null; p.dmgBy.clear();
     this.rearm(p); p.flares = p.stats.cmCount; p.gTarget = null; p.gLockT = 0; p.gLocked = false; p.padT = 0; p.boost = 1; p.cloakT = 0;
-    p.landed = false; p.gearCmd = false; p.gearT = 0; p.svcT = 0; p.svcDone = false; p.gPitch = 0;
+    p.landed = false; p.gearCmd = false; p.gearT = 0; p.svcT = 0; p.svcDone = false; p.gPitch = 0; p.hover = false; p.nozT = 0; p.hv = null; p.vtolDown = false;
     p.invuln = initial ? 0 : 3; p.target = null; p.lockT = 0; p.locked = false; p.launchQ = [];
     p.mesh.visible = true;
     p.ai.mode = 'patrol';
@@ -265,7 +265,7 @@ export class Battle {
     const TAPS = {
       missile: () => this.fireOrdnance(this.player), flares: () => this.dropFlares(this.player),
       target: () => this.cycleTarget(), camera: () => { this.camMode = (this.camMode + 1) % 2; },
-      recenter: () => { this._recenter = .45; if (this._lookLock) this.toast('Mouse flies the jet again', 'sub'); this._lookLock = false; this.lookOffY = 0; this.lookOffP = 0; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(), map: () => this.toggleMap(), gear: () => this.toggleGear(),
+      recenter: () => { this._recenter = .45; if (this._lookLock) this.toast('Mouse flies the jet again', 'sub'); this._lookLock = false; this.lookOffY = 0; this.lookOffP = 0; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(), map: () => this.toggleMap(), gear: () => this.toggleGear(), hover: () => this.toggleHover(),
       ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, () => this.selectWeapon(this.player, n - 1)])),
     };
     const bound = new Set(Object.values(this.binds).flat().filter(Boolean));
@@ -384,6 +384,12 @@ export class Battle {
       }
       // the mouse flies the jet to the aim point; a held key overrides only its own axis while held.
       // The aim point (and so the camera) never moves because of a key: release and the jet heads back to it.
+      if (this.inHover(p)) { // hovering: the mouse sets the heading, W/S and A/D tilt the jet to move
+        const f = tv3.set(0, 0, 1).applyQuaternion(p.q), err = wrapPI(this.aimYaw - Math.atan2(f.x, f.z));
+        c.p = pitch; c.r = roll; c.y = yaw || clamp(-err * 2, -1, 1);
+        c.boost = this.held('boost') || !!k.ShiftRight; c.brake = this.held('brake'); c.fire = this.held('fire');
+        return;
+      }
       this.aimSteer(p, dir);
       if (pitch) c.p = pitch;
       if (roll) c.r = roll;
@@ -419,7 +425,10 @@ export class Battle {
   // p.vel is the truth; p.speed = |vel|. p.w = body rates (rad/s); p.rates.p keeps the legacy meaning
   // "pull intensity × stats.turn" for fx/decoy code; p.gLoad = load factor (G), p.aoa = alpha (rad).
   fly(p, dt) {
+    if (p.stats.fm.vtol) this.nozzleStep(p, dt);
     if (p.landed) { this.groundRoll(p, dt); if (p.landed || !p.alive) { this.flyEnd(p, dt); return; } }
+    if (this.inHover(p)) { this.hoverFly(p, dt); return; }
+    p.hv = null;
     const s = p.stats, c = p.ctl, F = s.fm, g = F.g;
     if (c.boost && p.boost > 0) p.boost = Math.max(0, p.boost - dt / s.boostTime); else if (!c.boost) p.boost = Math.min(1, p.boost + dt / 14);
     const boosting = c.boost && p.boost > 0;
@@ -470,6 +479,7 @@ export class Battle {
     const cd = F.CD0 * (F.swing ? lerp(1.06, .86, sw) : 1) * (c.brake ? 3.6 : 1) + this.gearDrag(p) + F.Ki * cl * cl + .5 * beta * beta + .9 * Math.max(0, sa * sa - sS * sS);
     // --- forces (accelerations) ---
     const a = fA.set(0, -g, 0).addScaledVector(fwd, thr).addScaledVector(ld, qd * cl).addScaledVector(sd, -qd * 1.6 * beta).addScaledVector(vh, -qd * cd);
+    if (F.vtol && p.nozT) a.addScaledVector(up, g * p.nozT * .8).addScaledVector(fwd, -thr * p.nozT * .7); // VTOL in transition: nozzles part-way down
     const nz = (a.dot(up) + g * up.y) / g;               // accelerometer G (gravity removed)
     p.gLoad = (p.gLoad ?? 1) + (nz - (p.gLoad ?? 1)) * Math.min(1, dt * 8);
     p.aoa = alpha; p.beta = beta;
@@ -1946,6 +1956,7 @@ export class Battle {
     line(`α ${aoa.toFixed(0)}°`, P.stalled ? R : aoa > fm.alphaS * 57.3 * .85 ? Y : col);
     if (S.mach) line(`${S.cyr ? 'M' : 'M'} ${mach.toFixed(2)}`, col);
     if (S.gmax) line(`${S.cyr ? 'n' : 'G'}max ${P._gmx.toFixed(1)}`, P._gmx > fm.gmax * .95 ? Y : col);
+    if (fm.vtol && (P.hover || P.nozT > .01)) line(`${this.inHover(P) ? 'HOVER' : 'NOZ'} ${Math.round((P.nozT ?? 0) * 90)}° · VS ${P.vel.y >= 0 ? '+' : ''}${P.vel.y.toFixed(0)}`, this.inHover(P) ? col : Y);
     if (P.stalled) this.blink(c, S.cyr ? 'СВАЛИВАНИЕ' : 'STALL', cx, cy + 96, R);
     c.restore();
     // heading scale: top, bottom (Russian ILS) or none (no heading on a reflector sight)

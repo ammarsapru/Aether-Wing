@@ -2,11 +2,11 @@
 // few hooks, so a match server can own the same state later. Rendering bits (the boundary wall, beacons)
 // are read from that state in render(); nothing in the rules depends on them.
 import * as THREE from 'three';
-import { SECTORS } from './world.js?v=80';
-import { UNIT } from './ground.js?v=80';
-import { missionById } from './campaign.js?v=80';
-import { AGK } from './arms.js?v=80';
-import { sfx } from './audio.js?v=80';
+import { SECTORS } from './world.js?v=81';
+import { UNIT } from './ground.js?v=81';
+import { missionById } from './campaign.js?v=81';
+import { AGK } from './arms.js?v=81';
+import { sfx } from './audio.js?v=81';
 
 const clamp = THREE.MathUtils.clamp;
 const TEAM = ['#5fb4ff', '#ff4d5e'], NEUTRAL = '#ffd34d';
@@ -69,7 +69,7 @@ class SectorMode extends Mode {
   onKill(p, k) { this.b.score[k ? k.team : 1 - p.team]++; }
   update(dt) {
     const b = this.b; b.updateSectors(dt);
-    if (b.clock <= 0 || b.score[0] >= 70 || b.score[1] >= 70) b.finish();
+    if (b.clock <= 0 || b.score[0] >= SECTOR_WIN || b.score[1] >= SECTOR_WIN) b.finish();
   }
   beacons() { return this.b.sectorOwn; }
   intro() { return 'Engage! Hold your sector'; }
@@ -92,7 +92,7 @@ class SectorMode extends Mode {
     c.fillStyle = TEAM[0]; c.fillText(b.score[0], x - 120, y);
     c.fillStyle = TEAM[1]; c.fillText(b.score[1], x + 120, y);
     c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
-    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('FIRST TO 70', x, y + 14);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText(`FIRST TO ${SECTOR_WIN}`, x, y + 14);
     for (let i = 0; i < 5; i++) {
       const o = b.sectorOwn[i], sx = x - 60 + i * 30;
       c.fillStyle = o > .99 ? TEAM[0] : o < -.99 ? TEAM[1] : NEUTRAL;
@@ -106,7 +106,8 @@ class SectorMode extends Mode {
 // One life each. A round ends when a team has no aircraft left (or at the time limit: more alive wins,
 // a tie is a draw that nobody scores). Best of 3. The combat area is a circle that shrinks over the
 // first two minutes; outside it you take damage. Dead pilots spectate a teammate.
-const KS = { rounds: 2, time: 180, r0: 12500, r1: 3200, shrink: 120, outDmg: 7, grace: 2.5, rest: 4.5 };
+const SECTOR_WIN = 110; // sector battle: first to this many points (10-minute clock)
+const KS = { rounds: 2, time: 270, r0: 12500, r1: 3200, shrink: 120, outDmg: 7, grace: 2.5, rest: 4.5 };
 class KillMode extends Mode {
   id = 'kill';
   constructor(b) {
@@ -209,7 +210,7 @@ class KillMode extends Mode {
 // aircraft inside and the other has none for ZC.hold seconds; an enemy entering pauses the count.
 // Every ZC.tick s, each zone held beyond the other side's count drains ZC.bleed enemy tickets; every death
 // costs its team one ticket. A team at zero tickets loses; at the time limit, more tickets wins.
-const ZC = { hold: 10, radius: 2800, ceil: 1100, tickets: 200, tick: 2, bleed: 2, time: 480 };
+const ZC = { hold: 10, radius: 2800, ceil: 1100, tickets: 300, tick: 2, bleed: 2, time: 720 };
 class ZoneMode extends Mode {
   id = 'zone';
   constructor(b) {
@@ -330,7 +331,7 @@ class ZoneMode extends Mode {
 
 // ---------- Ground strike ----------
 // Both teams deploy ground forces (ground.js). Destroyed units score their points value, aircraft 2.
-const GS = { win: 120, time: 480, air: 2 };
+const GS = { win: 180, time: 720, air: 2 };
 class StrikeMode extends Mode {
   id = 'strike';
   constructor(b) { super(b); b.ground.deploy(0); b.ground.deploy(1); b.clock = GS.time; }
@@ -376,7 +377,7 @@ function unitsOnRadar(b, c, map) {
 // The convoy is in the air: a heavy bomber carrying one special weapon flies from your side of the map to the
 // enemy's base. Your team escorts it; every enemy fighter is out to shoot it down. Win when the weapon goes off
 // over the drop zone; lose if the bomber falls or the clock runs out. The bomber does not respawn.
-const ES = { time: 600, alt: 1700, dropR: 650, blast: 1500, speed: 205 };
+const ES = { time: 780, alt: 1700, dropR: 650, blast: 1500, speed: 205 };
 class ConvoyMode extends Mode {
   id = 'convoy';
   constructor(b) {

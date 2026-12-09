@@ -1,7 +1,7 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=80';
-import { COMBAT } from './combat.js?v=80';
+import { traitsOf } from './traits.js?v=81';
+import { COMBAT } from './combat.js?v=81';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.
@@ -796,7 +796,7 @@ export function flightModel(ac, s) {
   // thrust vectoring flies past the stall, fly-by-wire answers the stick quicker, heavies are slower to start
   const T = traitsOf(ac), CLm = CLmax * (T.delta ? 1.06 : 1);
   return { jet, CLa, CLmax: CLm, alphaS: CLm / CLa * (T.tvc ? 1.35 : 1), gmax, gmin: jet ? -3 : -2.5, Lk, Ki: Ki * (T.delta ? 1.2 : 1), CD0, T0, ab, shape, rollMax: s.roll, vRoll: (jet ? .55 : .6) * b.speed, g: FM_G, H: FM_H, href: FM_HREF,
-    tvc: !!T.tvc, swing: !!T.swing, resp: (T.fbw ? 1.4 : 1) * (T.heavy ? .8 : 1) };
+    tvc: !!T.tvc, swing: !!T.swing, vtol: !!T.vtol, resp: (T.fbw ? 1.4 : 1) * (T.heavy ? .8 : 1) };
 }
 
 // Rewards, as specified.

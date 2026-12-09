@@ -3,7 +3,7 @@
 // p.landed, p.svcT (service clock) and the wheel height p.gearH / three-point pitch p.gearPitch copied from
 // the model info when the plane spawns. The rig (anim.js) draws the gear from p.gearT.
 import * as THREE from 'three';
-import { sfx } from './audio.js?v=80';
+import { sfx } from './audio.js?v=81';
 
 const clamp = THREE.MathUtils.clamp, D = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0), FWD = new THREE.Vector3(0, 0, 1);
@@ -39,12 +39,70 @@ export const Landing = {
     // auto gear: lowered on a slow, low approach to your own runway, raised after a climb-out
     const B = this.ground.bases[p.team], R = this.runwayFrame(p, B), agl = p.pos.y - this.world.height(p.pos.x, p.pos.z);
     const manual = this.time - (p.gearManualT ?? -99) < 25;
+    if (!p.gearCmd && !manual && this.inHover(p) && agl < 80) { p.gearCmd = true; this.toast('Gear DOWN (auto) · sink with BRAKE to land', 'sub'); sfx('click'); }
     if (!p.gearCmd && !manual && R.s < B.len / 2 && R.s > -7000 && Math.abs(R.x) < 900 && agl < 420 && p.vel.y < 1 && p.speed < p.stats.speed * .62) {
       p.gearCmd = true; this.toast('Gear DOWN (auto) · land on the runway to refuel, repair and rearm', 'sub'); sfx('click');
     }
     if (p.gearCmd && !manual && agl > 250 && p.vel.y > 2 && p.speed > this.vRotate(p) * 1.15 && p.liftT != null && this.time - p.liftT < 30) {
       p.gearCmd = false; p.liftT = null; this.toast('Gear UP', 'sub'); sfx('click');
     }
+  },
+  // ---------- VTOL (F-35B, Harrier): hover mode ----------
+  // p.hover: wanted; p.nozT: nozzles 0 aft .. 1 down, swinging at 0.5/s and only below 110 m/s. Jet-borne
+  // (hoverFly) once they are more than half down and the jet is slower than 75 m/s; in between, fly() adds
+  // part of the lift (transition).
+  toggleHover(p = this.player) {
+    if (!p.alive) return;
+    if (!p.stats.fm.vtol) { if (p.isPlayer) this.toast(`The ${p.ac.name} cannot hover · F-35B and Harrier only`, 'bad'); return; }
+    p.hover = !p.hover; sfx('click');
+    if (!p.isPlayer) return;
+    if (p.hover && !p.landed && p.speed > 110) this.toast('Hover mode armed · slow below 110 m/s and the nozzles swing down', 'sub');
+    else this.toast(p.hover ? 'Hover mode · BOOST climbs, BRAKE sinks, stick tilts the jet to move · gear down to land anywhere flat' : 'Hover mode off · nozzles aft, gain speed', 'sub');
+  },
+  // leaving the hover the nozzles follow the speed back aft (jet-borne to wing-borne), so the jet never drops
+  nozzleStep(p, dt) {
+    const want = !p.alive ? 0 : p.hover ? (p.speed < 110 ? 1 : 0) : p.hv && !p.landed ? clamp((88 - p.speed) / 50, 0, 1) : 0;
+    p.nozT = clamp((p.nozT ?? 0) + clamp(want - (p.nozT ?? 0), -dt * .5, dt * .5), 0, 1);
+  },
+  inHover(p) { return !!p.stats.fm.vtol && (p.hover || p.hv) && (p.nozT ?? 0) > .2 && p.speed < 75 && !p.landed; },
+  hoverFly(p, dt) {
+    const c = p.ctl, g = p.stats.fm.g, F = p.stats.fm;
+    const h = p.hv ??= (() => { const f = v1.copy(FWD).applyQuaternion(p.q); return { yaw: Math.atan2(f.x, f.z), pitch: Math.asin(clamp(f.y, -1, 1)), roll: 0 }; })();
+    // attitude follows the stick (tilt to translate) and comes back level when it is released
+    h.pitch += (clamp(c.p, -1, 1) * 25 * D + (p.hover ? 3 : -4) * D - h.pitch) * Math.min(1, dt * 2.2);
+    h.roll += (clamp(c.r, -1, 1) * 22 * D - h.roll) * Math.min(1, dt * 2.5);
+    h.yaw += (-c.y * .8 - c.r * .3) * dt;
+    p.q.setFromAxisAngle(UP, h.yaw).multiply(q1.setFromAxisAngle(LEFT, -h.pitch)).multiply(q2.setFromAxisAngle(FWD, h.roll));
+    const up = v2.copy(UP).applyQuaternion(p.q), fwd = v1.copy(FWD).applyQuaternion(p.q);
+    p.boosting = !!c.boost;
+    const k = clamp((p.nozT - .55) / .45, 0, 1);
+    const lift = g / Math.max(.5, up.y) * (p.hover ? .85 + .15 * k : 1) * (1 + (c.boost ? .45 : 0) - (c.brake ? .5 : 0));
+    // hover off: the nozzles swing aft as speed builds and the thrust pushes the jet forward
+    const push = p.hover ? F.T0 * (1 - p.nozT) * .6 : F.T0 * .8 * (c.boost ? 1.3 : 1);
+    const a = v3.set(0, -g, 0).addScaledVector(up, lift).addScaledVector(fwd, push);
+    // the flight control system damps drift: neutral stick holds position and height
+    const damp = !p.hover ? .02 : Math.abs(c.p) + Math.abs(c.r) > .1 ? .08 : .35;
+    a.x -= p.vel.x * damp; a.z -= p.vel.z * damp; a.y -= p.vel.y * .9;
+    p.vel.addScaledVector(a, dt); p.speed = p.vel.length();
+    p.pos.addScaledVector(p.vel, dt);
+    if (p.w) p.w.p = p.w.r = p.w.y = p.w.qa = p.w.qb = 0;
+    p.rates.p = p.rates.r = p.rates.y = 0; p.gLoad = 1; p.aoa = h.pitch; p.beta = 0; p.stalled = false;
+    if (p.alive) p.sc.time += dt;
+    // the ground: a gentle vertical landing (gear down, level, slow) anywhere flat, else a crash
+    const ground = this.world.height(p.pos.x, p.pos.z);
+    if (p.alive && p.pos.y < ground + p.gearH) {
+      const hs = Math.hypot(p.vel.x, p.vel.z), sink = -p.vel.y;
+      const slope = Math.abs(this.world.height(p.pos.x + 4, p.pos.z) - this.world.height(p.pos.x - 4, p.pos.z)) + Math.abs(this.world.height(p.pos.x, p.pos.z + 4) - this.world.height(p.pos.x, p.pos.z - 4));
+      const fail = (p.gearT ?? 0) < .98 ? 'Gear up' : sink > 6 ? 'Too fast a descent' : hs > 14 ? 'Moving too fast' : Math.abs(h.roll) > 15 * D ? 'Wing tip on the ground' : slope > 3.5 ? 'Too steep to land' : null;
+      if (fail) { if (p.isPlayer) this.toast(fail, 'bad'); this.kill(p, null, true); }
+      else {
+        p.landed = true; p.vtolDown = true; p.pos.y = ground + p.gearH; p.vel.set(0, 0, 0); p.speed = 0; p.gPitch = p.gearPitch ?? 0; p.svcT = 0; p.svcDone = false; p.liftT = null; p.hv = null;
+        if (p.isPlayer) { this.toast(`Vertical landing · ${sink < 1.5 ? 'Butter' : sink < 3 ? 'Smooth' : 'Firm'} · BOOST to lift off`, 'sub'); sfx('hit'); }
+        this.tyreSmoke(p, .6);
+      }
+    } else if (p.alive && this.world.collide(p.pos)) this.kill(p, null, true);
+    if (Math.abs(p.pos.x) > 14000 || Math.abs(p.pos.z) > 14000 || this.mode.outside(p)) p.outside = true; else p.outside = false;
+    this.flyEnd(p, dt);
   },
   // gear adds drag (and is not built for full speed)
   gearDrag(p) { return (p.gearT ?? 0) * p.stats.fm.CD0 * .9; },
@@ -82,6 +140,12 @@ export const Landing = {
   // Wheels on the runway: steering, idle/takeoff thrust, wheel brakes, rotation and liftoff.
   groundRoll(p, dt) {
     const s = p.stats, c = p.ctl, F = s.fm;
+    if (F.vtol && p.hover && (p.nozT ?? 0) > .55 && c.boost) { // vertical takeoff
+      p.landed = false; p.vtolDown = false; p.hv = null; p.liftT = this.time; p.svcT = 0; p.svcDone = false;
+      p.vel.set(0, 3, 0); p.speed = 3; p.pos.y += .4;
+      if (p.isPlayer) this.toast('Vertical takeoff · turn hover off (J) and push the nose down to fly away', 'sub');
+      return;
+    }
     if (c.boost && p.boost > 0) p.boost = Math.max(0, p.boost - dt / s.boostTime * .5); else if (!c.boost) p.boost = Math.min(1, p.boost + dt / 14);
     p.boosting = c.boost && p.boost > 0;
     const fwd = v1.copy(FWD).applyQuaternion(p.q);
@@ -108,13 +172,13 @@ export const Landing = {
     p.rates.p = p.rates.r = p.rates.y = 0; p.gLoad = 1; p.aoa = p.gPitch; p.beta = 0; p.stalled = false;
     // off the end or the side of the strip: fine at walking pace, a wreck at speed
     const B = this.stripUnder(p) ?? (this.ground.bases.find(b => this.onStrip(p, b, 120)));
-    if (!B || !this.onStrip(p, B, 8)) {
+    if ((!B || !this.onStrip(p, B, 8)) && !(p.vtolDown && v < 22)) {
       if (v > 22) { this.kill(p, null, true); if (p.isPlayer) this.toast('Ran off the runway', 'bad'); return; }
       if (!B) { p.landed = false; this.kill(p, null, true); return; }
     }
     // liftoff
     if (v > vr && c.p > .2 && p.gPitch > 5 * D) {
-      p.landed = false; p.liftT = this.time; p.svcT = 0; p.svcDone = false;
+      p.landed = false; p.vtolDown = false; p.liftT = this.time; p.svcT = 0; p.svcDone = false;
       p.vel.copy(FWD).applyQuaternion(p.q).multiplyScalar(v); p.vel.y = Math.max(p.vel.y, 2.5); p.pos.y += .3;
       if (p.isPlayer) this.toast('Airborne · L raises the gear (it also goes up by itself in the climb)', 'sub');
     }
