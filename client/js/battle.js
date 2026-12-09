@@ -1,27 +1,27 @@
-import { view, pt, local } from './view.js?v=76';
+import { view, pt, local } from './view.js?v=77';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=76';
-import { registerCustom, cleanCustom } from './custom.js?v=76';
+import { battleModel, useCustomModel } from './models.js?v=77';
+import { registerCustom, cleanCustom } from './custom.js?v=77';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=76';
-import { FX } from './fx.js?v=76';
-import { PlaneLOD } from './lod.js?v=76';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=76';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=76';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=76';
-import { makeMode, botRole, seatUsed } from './modes.js?v=76';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=76';
-import { ARSENAL } from './arsenal.js?v=76';
-import { GroundForce, GroundView, PADS } from './ground.js?v=76';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=76';
-import { Landing } from './landing.js?v=76';
-import { NetSync } from './netsync.js?v=76';
-import { cmProgram, cmLength } from './cm.js?v=76';
-import { hudStyle } from './hudstyle.js?v=76';
-import { engineOf } from './traits.js?v=76';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=76';
+import { World, SECTORS, SUN_DIR } from './world.js?v=77';
+import { FX } from './fx.js?v=77';
+import { PlaneLOD } from './lod.js?v=77';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=77';
+import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=77';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=77';
+import { makeMode, botRole, seatUsed } from './modes.js?v=77';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=77';
+import { ARSENAL } from './arsenal.js?v=77';
+import { GroundForce, GroundView, PADS } from './ground.js?v=77';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=77';
+import { Landing } from './landing.js?v=77';
+import { NetSync } from './netsync.js?v=77';
+import { cmProgram, cmLength } from './cm.js?v=77';
+import { hudStyle } from './hudstyle.js?v=77';
+import { engineOf } from './traits.js?v=77';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=77';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
