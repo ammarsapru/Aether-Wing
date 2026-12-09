@@ -126,6 +126,8 @@ export const GUN_VOICES = {
   gsh302:  { name: '30 mm GSh-30-2 twin-barrel', kind: 'rotary', rps: 50, band: 1200, q: .8, nv: .34, growl: .2, lp: 600, spin: .05 },
   gau22:   { name: '25 mm GAU-22 four-barrel rotary', kind: 'rotary', rps: 55, band: 1700, q: 1, nv: .3, growl: .16, lp: 800, spin: .3 },
   vulcan:  { name: '20 mm M61 Vulcan rotary', kind: 'rotary', rps: 100, band: 2300, q: 1.1, nv: .3, growl: .12, lp: 1200, spin: .35 },
+  gsh630:  { name: '30 mm GSh-6-30 six-barrel', kind: 'rotary', rps: 75, band: 900, q: .7, nv: .4, growl: .3, lp: 450, spin: .25 },
+  gsh623:  { name: '23 mm GSh-6-23 six-barrel', kind: 'rotary', rps: 150, band: 2000, q: 1, nv: .3, growl: .12, lp: 1300, spin: .25 },
   gau8:    { name: '30 mm GAU-8 Avenger', kind: 'rotary', rps: 65, band: 700, q: .6, nv: .42, growl: .34, lp: 380, spin: .45 },
 };
 export const GUN_OF = {
@@ -136,7 +138,7 @@ export const GUN_OF = {
   a10: 'gau8', su25: 'gsh302', harrier: 'aden', lance: 'vulcan', tejas: 'gsh23', thunder: 'gsh23', borei: 'gsh301',
   rafale: 'm791', f35: 'gau22', j35: 'gsh301', wraith: 'vulcan', f15: 'vulcan', mig29: 'gsh301', typhoon: 'bk27', f14: 'vulcan', j20: 'gsh301',
   m2k: 'aden', f18: 'vulcan', gripen: 'bk27', su30: 'gsh301', j10: 'gsh23', su35: 'gsh301', kaan: 'vulcan', su75: 'gsh301', amca: 'gsh23', pfx: 'gsh23', su57: 'gsh301',
-  fw190d: 'cannon20', zero52: 'type99', f86pk: 'mg50', mig15cn: 'ns37', f7pg: 'nr30', j7g: 'nr30', f4tr: 'vulcan', m5pa: 'aden', nf5: 'm39', gr4: 'bk27',
+  mig27: 'gsh630', mig31: 'gsh623', mig35: 'gsh301', fw190d: 'cannon20', zero52: 'type99', f86pk: 'mg50', mig15cn: 'ns37', f7pg: 'nr30', j7g: 'nr30', f4tr: 'vulcan', m5pa: 'aden', nf5: 'm39', gr4: 'bk27',
   f16tr: 'vulcan', f16pk: 'vulcan', j11b: 'gsh301', jf17b2: 'gsh23', jf17b3: 'gsh23', jf17b: 'gsh23', f35b: 'gau22', j20s: 'gsh301',
 };
 export const gunVoiceOf = (id, era) => GUN_OF[id] ?? (era === 'jet' ? 'aden' : 'mg50');

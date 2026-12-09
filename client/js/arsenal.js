@@ -210,6 +210,9 @@ export const ARMS = {
   pfx:     { pairs: [3, 3, 3], w: { pl10: 0, sd10: 0, pl15e: 1, lt2: 1, cm400: 2 } },
   su57:    { pairs: [3, 4, 4], w: { r74m: 0, r77: 0, r77m: 1, r37m: 2, kab500s: 1, kh38mt: 1 } },
   // variants
+  mig27:   { pairs: [2, 3, 3], w: { r60m: 0, s8: 0, ofab250: 0, fab500: 0, kh29t: 1, kab500l: 2 } },
+  mig31:   { pairs: [3, 4, 4], w: { r40: 0, r60m: 0, r73: 1, r77: 1, r37m: 2 } },
+  mig35:   { pairs: [4, 4, 4], w: { r73: 0, r27r: 0, r77: 1, r77m: 2, s8: 0, fab500: 0, kab500s: 1, kh29t: 1, kh38mt: 2 } },
   fw190d:  { pairs: [1, 2, 2], w: { wgr21: 0, sc250: 0 } },
   zero52:  { pairs: [2, 2, 2], w: { type3: 0, type98: 0 } },
   f86pk:   { pairs: [2, 2, 2], w: { aim9b: 0, hvar: 0, anm64: 0, mk82: 1 } },

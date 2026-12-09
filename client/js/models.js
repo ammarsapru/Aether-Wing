@@ -2066,6 +2066,14 @@ const clamp01 = x => Math.max(0, Math.min(1, x));
 const cfts = (C, x, z0, z1, w = .24) => ({ mirror: true, st: [z0, z0 - .5, (z0 + z1) / 2, z1 + .5, z1].map((z, i) => {
   const k = [0.2, 1, 1, 1, 0.3][i]; return { z, x, y: fusAt(C, z, 'top') - .2, w: w * k, ht: .2 * k + .02, hb: .06, n: 2.2 }; }) });
 for (const id of ['f86pk', 'mig15cn', 'f7pg', 'j7g', 'f4tr', 'nf5', 'gr4', 'j11b', 'f35b']) JET_CFG[id] = variantCfg({ f86pk: 'f86', mig15cn: 'mig15', f7pg: 'mig21', j7g: 'mig21', f4tr: 'f4e', nf5: 'f5e', gr4: 'tornado', j11b: 'borei', f35b: 'f35' }[id]);
+// raise the top of the fuselage (a fuel or avionics hump) by dh between z0 and z1
+const humpFus = (C, z0, z1, dh) => ({ fus: C.fus.map(q => ({ ...q, ht: q.ht + dh * clamp01((z0 - q.z) / 1.5) * clamp01((q.z - z1) / 1.5) })) });
+// MiG-35: the MiG-29M's big dorsal hump and a retractable probe on the left of the windscreen
+JET_CFG.mig35 = variantCfg('mig29', C => ({ ...C, ...humpFus(C, 2.2, -4.6, .16), probe: [-.42, .55, 5.6, 4.3] }));
+// MiG-27: no radar, the sloping 'duck' nose (lower, flatter forebody ahead of the windscreen)
+JET_CFG.mig27 = variantCfg('mig23', C => ({ ...C, probe: null, fus: C.fus.map(q => q.z > C.canopy.z0 - .2 ? { ...q, ht: q.ht * .62, hb: q.hb * .95, y: (q.y ?? 0) - .1 * clamp01((q.z - C.canopy.z0) / 2) } : q) }));
+// MiG-31: the Foxbat stretched (L 22.69, span 13.46) with the tandem two-seat canopy
+JET_CFG.mig31 = variantCfg('mig25', C => { const B = scaleJet(C, 22.69 / C.length, 13.46 / 14.01, 1.03); return { ...B, canopy: { ...B.canopy, z1: B.canopy.z1 - 1.5, frames: [.25, .55, .8] } }; });
 JET_CFG.m5pa = variantCfg('mirage5', C => ({ ...C, probe: [.3, .55, 6.1, 4.4] }));
 // TuAF Block 50+ and PAF Block 52+ Vipers: dorsal avionics spine and conformal tanks
 JET_CFG.f16tr = variantCfg('lance', C => ({ ...C, ...humpSpine(C, 1.6, -3.8, .12), extra: [...(C.extra ?? []), cfts(C, .5, 1.0, -3.4)] }));
@@ -2077,6 +2085,9 @@ JET_CFG.jf17b = variantCfg('thunder', C => ({ ...C, canopy: { ...C.canopy, z1: C
   tails: C.tails.map(t => ({ ...t, s1: t.s1 * 1.06, le1: t.le0 - (t.le0 - t.le1) * 1.06 })) }));
 JET_CFG.j20s = variantCfg('j20', C => ({ ...C, canopy: { ...C.canopy, z1: C.canopy.z1 - 1.6, frames: [.5] }, ...(humpSpine(C, 1.0, -4, .14) || {}) }));
 const MARKS = {
+  mig35: { modex: '35', code: 'FL', serial: '0735', fin: 'bolt', bigNose: true, tint: 0x2d5f9e },
+  mig27: { modex: '27', code: 'FJ', serial: '2727', fin: 'bolt', tint: 0x8a3b3b },
+  mig31: { modex: '31', code: 'FH', serial: '3131', fin: 'bolt', bigNose: true, tint: 0x2d5f9e },
   f16tr: { modex: '07-1013', code: '141', serial: '07-1013', fin: 'flag' },
   f16pk: { modex: '10-801', code: '801', serial: '10801', fin: 'flag' },
   jf17b2: { modex: '17-283', code: 'TD', serial: '17-283', fin: 'stripes' },
