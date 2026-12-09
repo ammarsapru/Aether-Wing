@@ -1,13 +1,13 @@
-import { view, pt, local } from './view.js?v=71';
+import { view, pt, local } from './view.js?v=73';
 // Hangar scene: turntable, lighting, and the part assembly animations.
 import * as THREE from 'three';
-import { buildPart, liveryMaterials } from './models.js?v=71';
-import { resolveLivery, liveryKey } from './livery.js?v=71';
-import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=71';
-import { holoMaterial, softTexture, repaint } from './materials.js?v=71';
-import { byId, slotsFor } from './data.js?v=71';
-import { sfx } from './audio.js?v=71';
-import { buildBay, BAYS, HALL } from './hangarbay.js?v=71';
+import { buildPart, liveryMaterials } from './models.js?v=73';
+import { resolveLivery, liveryKey } from './livery.js?v=73';
+import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=73';
+import { holoMaterial, softTexture, repaint } from './materials.js?v=73';
+import { byId, slotsFor } from './data.js?v=73';
+import { sfx } from './audio.js?v=73';
+import { buildBay, BAYS, HALL } from './hangarbay.js?v=73';
 
 const ease = {
   outBack: t => { const c = 1.9; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; },
@@ -390,7 +390,12 @@ export class Hangar {
     // internal bays: closed (stores hidden) unless the missile stack is selected, then the bays cycle open
     // swing wings: a slow spread-sweep cycle on display, quicker while the wings slot is selected
     if (this.parts.wings && this.info?.anim?.sweep) { const k = this.slot === 'wings' ? 1.2 : .45; rigSetSweep(this.parts.wings, Math.min(1, Math.max(0, .5 - .62 * Math.cos(time * k))), this.info); }
-    if (this.parts.missiles && this.info?.anim?.slots) rigSetBay(this.parts.missiles, this.slot === 'missiles' ? Math.min(1, 1.25 * (.5 - .5 * Math.cos(time * 1.1))) : 0, this.info);
+    if (this.parts.missiles && this.info?.anim?.slots) { // the doors live on the core, the stores on the missiles part
+      // the loadout screen holds them open; picking the missiles part cycles them
+      const t = this.bayOpen ? 1 : this.slot === 'missiles' ? Math.min(1, 1.25 * (.5 - .5 * Math.cos(time * 1.1))) : 0;
+      const f = this._bayF = this.bayOpen ? Math.min(1, (this._bayF ?? 0) + dt * .8) : t;
+      rigSetBay(this.parts.missiles, f, this.info); if (this.parts.core) rigSetBay(this.parts.core, f, this.info);
+    }
     // selected part pulse
     if (this.slot && this.parts[this.slot]) {
       const mats = this.parts[this.slot].userData.mats;

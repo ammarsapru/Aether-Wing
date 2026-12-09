@@ -3,7 +3,7 @@
 // p.landed, p.svcT (service clock) and the wheel height p.gearH / three-point pitch p.gearPitch copied from
 // the model info when the plane spawns. The rig (anim.js) draws the gear from p.gearT.
 import * as THREE from 'three';
-import { sfx } from './audio.js?v=71';
+import { sfx } from './audio.js?v=73';
 
 const clamp = THREE.MathUtils.clamp, D = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0), FWD = new THREE.Vector3(0, 0, 1);

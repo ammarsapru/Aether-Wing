@@ -8,10 +8,10 @@
 </head><body><div id="out"></div>
 <script type="module">
 import * as THREE from 'three';
-import { battleModel, frameBox } from '../../client/js/models.js?v=71';
-import { AIRSHOW } from '../../client/js/airshow.js?v=71';
-import { byId, defaultParts } from '../../client/js/data.js?v=71';
-import { inkU } from '../../client/js/materials.js?v=71';
+import { battleModel, frameBox } from '../../client/js/models.js?v=73';
+import { AIRSHOW } from '../../client/js/airshow.js?v=73';
+import { byId, defaultParts } from '../../client/js/data.js?v=73';
+import { inkU } from '../../client/js/materials.js?v=73';
 const qs = new URLSearchParams(location.search);
 const ids = qs.get('ids') ? qs.get('ids').split(',') : Object.keys(AIRSHOW);
 const W = +(qs.get('w') ?? 420), H = +(qs.get('h') ?? 260), scheme = qs.get('scheme') ?? 'airshow';
