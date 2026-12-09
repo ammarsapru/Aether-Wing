@@ -1,12 +1,12 @@
-import { view, pt, local } from './view.js?v=75';
+import { view, pt, local } from './view.js?v=77';
 // In-flight effects: particles, tracers, flames, explosions.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { softTexture, toonOn } from './materials.js?v=75';
-import { missileGeo } from './geo.js?v=75';
-import { storeParts, STORE_COLORS } from './storegeo.js?v=75';
-import { animateRig, rigBayStart } from './anim.js?v=75';
-import { Q } from './quality.js?v=75';
+import { softTexture, toonOn } from './materials.js?v=77';
+import { missileGeo } from './geo.js?v=77';
+import { storeParts, STORE_COLORS } from './storegeo.js?v=77';
+import { animateRig, rigBayStart } from './anim.js?v=77';
+import { Q } from './quality.js?v=77';
 // missile motor ignition (all styles): flash size/grow (m, m/s) and life (s), smoke puff count and size (m)
 const XAX = new THREE.Vector3(1, 0, 0);
 const IGN = { size: 1.6, grow: 5, life: .1, puffs: 3, puff: .8 }, TRAIL_RAMP = 1.6; // trail: thin at launch, full after (1 - .1) / RAMP s
@@ -129,6 +129,7 @@ class Particles {
   }
 }
 
+const clamp01 = x => Math.max(0, Math.min(1, x));
 // Engine exhaust: one mesh + one material per aircraft holding every plume
 // (outer cone, inner core), a camera-facing glow card and the hot turbine-face
 // disc for each nozzle. Shells: 0 outer, 1 core, 2 glow card, 3 turbine face.
@@ -158,7 +159,7 @@ const flameVert = `attribute float aShell; attribute vec3 aCtr; attribute float 
     }
     gl_Position = projectionMatrix * mv;
   }`;
-const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; uniform float uSeed; uniform vec3 uCol; uniform vec3 uCore;
+const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; uniform float uSeed; uniform vec3 uCol; uniform vec3 uCore; uniform float uKnot;
   uniform float uHeat; uniform float uPop; uniform float uToon;
   varying vec2 vU; varying float vShell; varying float vFace;
   float band3(float x){ return x > 0.62 ? 1.0 : x > 0.32 ? 0.6 : x > 0.1 ? 0.28 : 0.0; }
@@ -192,7 +193,7 @@ const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; unif
     float flick = 0.8 + 0.2 * n;
     float fade = 1.0 - smoothstep(0.04 + 0.22 * uAB, 1.0, along);
     // standing shock diamonds (Mach discs) close to the nozzle, only in afterburner
-    float knots = pow(1.0 - abs(fract(along * 9.0 - 0.15) - 0.5) * 2.0, 8.0) * smoothstep(0.03, 0.09, along) * (1.0 - smoothstep(0.3, 0.62, along)) * pow(vFace, 3.0);
+    float knots = pow(1.0 - abs(fract(along * 9.0 - 0.15) - 0.5) * 2.0, 8.0) * smoothstep(0.03, 0.09, along) * (1.0 - smoothstep(0.3, 0.62, along)) * pow(vFace, 3.0) * uKnot;
     if (toon) { // flat banded plume: white core, burner tone, darker rim, hard white shock discs
       float S = body * fade * flick * (vShell > 0.5 ? 1.3 : 1.0) + uPop * 0.35 * (1.0 - along);
       float K = clamp((0.22 + 0.78 * uAB) * (0.4 + 0.6 * uThr) + uPop * 0.6, 0.0, 1.0);
@@ -221,11 +222,14 @@ const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; unif
     gl_FragColor = vec4(col * a, a * 0.9);
   }`;
 const FLAME_COLS = [[1, .55, .2], [1, .42, .35], [.55, .5, 1.1]], FLAME_CORES = [[.6, .8, 1], [.8, .85, 1], [.85, .95, 1.2]];
-function flameMaterial(tier) {
+// eng: the type's engine signature (traits.js) tints the tier colours and scales the shock diamonds
+function flameMaterial(tier, eng = null) {
+  const col = new THREE.Color(...FLAME_COLS[tier] ?? FLAME_COLS[0]), core = new THREE.Color(...FLAME_CORES[tier] ?? FLAME_CORES[0]);
+  if (eng) { col.lerp(new THREE.Color(...eng.tint), tier === 2 ? .35 : .7); core.lerp(new THREE.Color(...eng.core), tier === 2 ? .3 : .6); }
   return new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 0 }, uThr: { value: .5 }, uAB: { value: 0 }, uLen: { value: .5 }, uSeed: { value: Math.random() * 6.28 },
+    uniforms: { uKnot: { value: eng?.knots ?? 1 }, uT: { value: 0 }, uThr: { value: .5 }, uAB: { value: 0 }, uLen: { value: .5 }, uSeed: { value: Math.random() * 6.28 },
       uOpen: { value: 0 }, uHeat: { value: .3 }, uPop: { value: 0 }, uToon: toonOn,
-      uCol: { value: new THREE.Color(...FLAME_COLS[tier] ?? FLAME_COLS[0]) }, uCore: { value: new THREE.Color(...FLAME_CORES[tier] ?? FLAME_CORES[0]) } },
+      uCol: { value: col }, uCore: { value: core } },
     vertexShader: flameVert, fragmentShader: flameFrag,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -425,7 +429,7 @@ export class FX {
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3();
   }
 
-  flameFor(nozzles, tier = 0) {
+  flameFor(nozzles, tier = 0, eng = null) {
     const geos = [];
     for (const nz of nozzles) {
       const len = nz.r * 10;
@@ -436,11 +440,11 @@ export class FX {
       if (nz.face && !nz.flat) geos.push(liner(nz));
     }
     for (const g of geos) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'aShell', 'aCtr', 'aR'].includes(k)) g.deleteAttribute(k);
-    const mat = flameMaterial(tier);
+    const mat = flameMaterial(tier, eng);
     const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
     mesh.frustumCulled = false; mesh.renderOrder = 4;
     const g = new THREE.Group(); g.add(mesh);
-    g.userData = { mats: [mat], nozzles, thr: .5, ab: 0, trail: 0, jet: true, heat: .3, pop: 0, abOn: 0, lit: false };
+    g.userData = { mats: [mat], nozzles, thr: .5, ab: 0, trail: 0, jet: true, heat: .3, pop: 0, abOn: 0, lit: false, eng, smk: 0 };
     return g;
   }
 
@@ -468,17 +472,18 @@ export class FX {
       // Staged afterburner: the nozzle starts opening at once (anim.js), ~80 ms later the burner lights
       // with a pop, the plume grows over ~0.3 s with a slight overshoot and flickers; on release it
       // shrinks over ~0.45 s while the nozzle liner / turbine face stay hot and fade over a few seconds.
-      if (boost) { u.abOn += dt; if (u.abOn >= .08 && !u.lit) { u.lit = true; u.pop = 1; this.abPop(p); } }
+      const noAB = u.eng?.noAB;
+      if (boost) { u.abOn += dt; if (u.abOn >= .08 && !u.lit) { u.lit = true; if (!noAB) { u.pop = 1; this.abPop(p); } } }
       else { u.abOn = 0; u.lit = false; }
       u.ab = u.lit ? Math.min(1, u.ab + dt / .3) : Math.max(0, u.ab - dt / .45);
       u.pop = Math.max(0, u.pop - dt / .18);
       const hT = .25 + u.thr * .4 + u.ab * .85;
       u.heat += (hT - u.heat) * Math.min(1, dt * (hT > u.heat ? 5 : .55));
       const x = u.ab - 1, abL = u.lit ? 1 + 2.70158 * x * x * x + 1.70158 * x * x : u.ab * u.ab * (3 - 2 * u.ab);
-      U.uAB.value = u.ab * u.ab * (3 - 2 * u.ab); U.uPop.value = u.pop; U.uHeat.value = u.heat;
+      U.uAB.value = u.ab * u.ab * (3 - 2 * u.ab) * (noAB ? .3 : 1); U.uPop.value = u.pop; U.uHeat.value = u.heat;
       U.uOpen.value = p.mesh.userData.rig?.st.open ?? U.uAB.value;
       const sd = U.uSeed.value;
-      len = .3 + .3 * u.thr + .8 * abL + .3 * u.pop + .04 * Math.sin(time * 23 + sd) + u.ab * (.05 * Math.sin(time * 31 + sd * 2) + .03 * Math.sin(time * 57 + sd));
+      len = (.3 + .3 * u.thr + (noAB ? .25 : .8) * abL + .3 * u.pop + .04 * Math.sin(time * 23 + sd) + u.ab * (.05 * Math.sin(time * 31 + sd * 2) + .03 * Math.sin(time * 57 + sd))) * (u.eng?.len ?? 1);
     } else {
       u.ab += ((boost ? 1 : 0) - u.ab) * Math.min(1, dt * (boost ? 6 : 3.5));
       U.uAB.value = u.ab;
@@ -501,6 +506,18 @@ export class FX {
           }
         }
       } else u.trail = 0;
+      // the engine's own smoke at dry power (J79, RD-33, early turbojets); the burner burns it off
+      const smoke = (u.eng?.smoke ?? 0) * clamp01((u.thr - .45) / .4) * (1 - (u.eng?.noAB ? 0 : u.ab));
+      if (smoke > .03 && this.near(P, 3500)) {
+        u.smk += dt * (p.isPlayer ? 16 : 7);
+        while (u.smk >= 1) {
+          u.smk -= 1;
+          for (const nz of u.nozzles) {
+            V.copy(nz.pos).applyQuaternion(q).add(P);
+            this.smoke.emit(V, this._s.copy(p.vel).multiplyScalar(.1), { life: 2.2 + smoke * 1.6, size: nz.r * 1.7, grow: 3 + smoke * 3, drag: .8, c0: [.22, .21, .2, .3 * smoke], c1: [.42, .42, .43, 0] });
+          }
+        }
+      } else u.smk = 0;
     } else {
       // piston engine: occasional dark puffs, more under boost
       u.trail += dt * (boost ? 14 : 4);
