@@ -12,6 +12,42 @@ export const SECTORS = [-8000, -4000, 0, 4000, 8000].map((x, i) => new THREE.Vec
 export const EXT = 16000;
 const GN = 321, GS = (2 * EXT) / (GN - 1);
 
+// Ground detail the 100 m heightfield can't carry: world-space noise at several scales (fields of tone,
+// patches, grain), rock strata and streaks on steep faces, darker gullies, and a sparkle of snow and sand
+// at grazing light. Pure shader work, so it costs no geometry and reads at low level and from altitude.
+function terrainDetail(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vWp; varying vec3 vWn;
+float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 q = vWp.xz; float d = length(vWp - cameraPosition);
+  float big = tn(q * .0021) * .55 + tn(q * .0067) * .45;                 // fields of tone, a few hundred metres
+  float mid = tn(q * .031) * .6 + tn(q * .083) * .4;                     // patches and scrub
+  float fine = tn(q * .37) * .5 + tn(q * 1.3) * .5;                      // grain, only up close
+  float slope = 1.0 - clamp(vWn.y, 0.0, 1.0);
+  float steep = smoothstep(.28, .55, slope);
+  float strata = smoothstep(.2, .8, .5 + .5 * sin(vWp.y * .09 + tn(q * .004) * 9.0));       // rock bands following the height
+  float streak = tn(vec2(q.x * .05 + q.y * .05, vWp.y * .011));          // fall-line streaks on cliffs
+  float wet = water(vWp.y);
+  float k = mix(.86, 1.12, big) * mix(.9, 1.08, mid) * mix(1.0, mix(.93, 1.06, fine), 1.0 - smoothstep(300.0, 1500.0, d));
+  k *= mix(1.0, mix(.88, 1.05, strata) * mix(.84, 1.04, streak), steep);
+  diffuseColor.rgb *= k * mix(1.0, .82, wet);
+  // snow on high, gentle ground stays bright
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .97, 1.0), smoothstep(.82, .9, dot(diffuseColor.rgb, vec3(.333))) * (1.0 - steep) * .35);
+}`);
+    sh.fragmentShader = sh.fragmentShader.replace('varying vec3 vWp; varying vec3 vWn;', 'varying vec3 vWp; varying vec3 vWn;\nfloat water(float y){ return 1.0 - smoothstep(-2.0, 6.0, y); }');
+  };
+  mat.customProgramCacheKey = () => 'terrainDetail';
+}
+
 // ---------- shapes ----------
 const SHAPES = {
   box: () => new THREE.BoxGeometry(1, 1, 1),
@@ -198,6 +234,7 @@ export class World {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     this.mapPix = this.mapPixels(p, n, col);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });
+    terrainDetail(mat);
     this.terrainMat = mat;
     this.terrainChunks(g, mat);
     // trees

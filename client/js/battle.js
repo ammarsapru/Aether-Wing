@@ -223,6 +223,7 @@ export class Battle {
     const dir = p.team === 0 ? 1 : -1;
     const sec = SECTORS[p.sq];
     p.pos.set(sec.x + (p.m - 1.5) * 60 + (initial ? 0 : (Math.random() - .5) * 400), 1400 + p.m * 40 + Math.random() * 100, -dir * (initial ? 7500 : 8200) - dir * p.m * 70);
+    p.pos.y = Math.max(p.pos.y, this.world.obstacle(p.pos.x, p.pos.z) + 450); // never inside a mountain
     p.q.setFromAxisAngle(UP, dir > 0 ? 0 : Math.PI);
     p.speed = p.stats.speed * .8;
     p.vel.copy(FWD).applyQuaternion(p.q).multiplyScalar(p.speed); p.gLoad = 1; p.aoa = 0; p.w = null; p.rates.p = p.rates.r = p.rates.y = 0;

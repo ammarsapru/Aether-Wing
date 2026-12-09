@@ -22,6 +22,29 @@ export const STAGES = [
 const SECT = [-8000, -4000, 0, 4000, 8000].map((x, i) => [x, i % 2 ? 900 : -900]);
 const nearSector = (x, z, r) => SECT.some(([sx, sz]) => (x - sx) ** 2 + (z - sz) ** 2 < r * r);
 const H = h => new THREE.Color(h);
+// ---------- grand terrain: mountain ranges and dune seas shared by the stages ----------
+const sectD = (x, z) => { let d = 1e9; for (const [sx, sz] of SECT) d = Math.min(d, Math.hypot(x - sx, z - sz)); return d; };
+// 1 away from the fights and the airbases (z = +-11200 on x = 0), 0 on them
+// and low along the spawn lanes (each sector's x, from the fight out to the spawn points at z = +-7500..9000)
+const laneK = (x, z) => { let d = 1e9; for (const [sx] of SECT) d = Math.min(d, Math.abs(x - sx)); const az = Math.abs(z); return lerp(1, smooth(450, 1500, d) * .85 + .15 * smooth(800, 1900, d), smooth(1800, 3000, az) * (1 - smooth(9400, 10600, az))); };
+const openK = (x, z, r0 = 1400, r1 = 3200) => smooth(r0, r1, sectD(x, z)) * laneK(x, z) * smooth(1800, 4200, Math.min(Math.hypot(x, z - 11200), Math.hypot(x, z + 11200)));
+// a band toward the map's edges (0 in the middle, 1 from r1 out), faded again just inside the coast
+const rimK = (x, z, r0, r1) => { const e = Math.max(Math.abs(x), Math.abs(z)); return smooth(r0, r1, e) * (1 - smooth(14600, 15700, e) * .7); };
+// sharp ridged peaks with long spurs: amp is the highest summit above the base
+function massif(x, z, amp, sd = 0) {
+  const r = ridged(x * .00021 + sd, z * .00021 - sd, 6);
+  return Math.pow(r, 1.7) * amp * (.65 + .55 * fbm(x * .00009 - sd, z * .00009 + sd, 2)) + fbm(x * .0013 + sd, z * .0013, 3) * amp * .05;
+}
+// star-dune sea: crests across the wind with a gentle windward slope and a steep slip face, crossed by a
+// second, weaker set, all on slow swells; amp is the tallest crest
+function dunes(x, z, amp, sd = 0) {
+  const w = fbm(x * .00035 + sd, z * .00035, 3) * 3.2;
+  const ridge = (u) => { const f = u - Math.floor(u); return f < .78 ? Math.pow(f / .78, 1.6) : Math.pow((1 - f) / .22, .8); };
+  const a = ridge(x * .0009 + z * .00035 + w), b = ridge(z * .0011 - x * .0003 + w * .7 + sd);
+  const swell = .45 + .75 * fbm(x * .00012 + sd, z * .00012 - sd, 3);
+  return (a * .72 + b * .28) * amp * swell;
+}
+
 const tmp = new THREE.Color(), tmp2 = new THREE.Color();
 const mix = (c, a, b, t) => c.copy(a).lerp(b, Math.min(1, Math.max(0, t)));
 
@@ -222,7 +245,7 @@ function riverPath(fn) { return (u, off) => { const z = -14500 + u * 29000; retu
 // ====================================================================================
 // STAGE 1: GIZA
 // ====================================================================================
-const GZ = { sand: H(0xdcb06c), sand2: H(0xc8934f), dune: H(0xe8c27f), rock: H(0xa06b3e), green: H(0x4f9a35), green2: H(0x7fb33e), field: H(0xc4a04a), mud: H(0x8c7448) };
+const GZ = { sand: H(0xdcb06c), sand2: H(0xc8934f), dune: H(0xe8c27f), rock: H(0xa06b3e), crest: H(0xf3d9a2), mtn: H(0x9a5a3a), mtn2: H(0x6e3f2c), green: H(0x4f9a35), green2: H(0x7fb33e), field: H(0xc4a04a), mud: H(0x8c7448) };
 const nile = z => -2600 + 1400 * Math.sin(z * .00021) + 500 * Math.sin(z * .00063 + 1.3);
 const PYR = [[2400, -3000, 330, 430], [1700, -3700, 300, 405], [1150, -4300, 165, 215], [2980, -2950, 55, 70], [2980, -3150, 55, 70], [2980, -3350, 55, 70]];
 const giza = {
@@ -240,6 +263,10 @@ const giza = {
     if (d < 200) h = lerp(-16, h, smooth(120, 200, d));
     const pd = Math.hypot(x - 2000, z - 3400 * -1);
     h = lerp(45, h, smooth(1500, 2400, pd));
+    // grand desert: a sea of tall dunes beyond the valley, the red mountains of the eastern desert on the rim
+    const open = openK(x, z) * smooth(1500, 3200, d) * smooth(2400, 4200, pd);
+    h += dunes(x, z, 260, 3) * open;
+    h += massif(x, z, 3200, 11) * rimK(x, z, 5500, 10000) * open;
     return h;
   },
   color(x, z, h, s, c) {
@@ -251,7 +278,10 @@ const giza = {
       return mix(c, c, GZ.sand, smooth(900, 1300, d));
     }
     mix(c, GZ.sand2, GZ.dune, fbm(x * .004, z * .004) * 1.4 - .2 + (1 - s) * .3);
+    if (h > 120 && h < 520 && s < .25) mix(c, c, GZ.crest, smooth(.06, .02, s) * .6);       // pale dune crests and flanks
+    if (h > 420) mix(c, c, GZ.mtn, smooth(420, 700, h) * smooth(.12, .3, s + (h > 900 ? .2 : 0)));
     if (s > .3) mix(c, c, GZ.rock, (s - .3) * 3);
+    if (h > 1500) mix(c, c, GZ.mtn2, smooth(1500, 2100, h) * .7);
   },
   tree(x, z, h, s, r) {
     const d = Math.abs(x - nile(z));
@@ -303,7 +333,7 @@ const giza = {
 // ====================================================================================
 // STAGE 2: ROME
 // ====================================================================================
-const RM = { grass: H(0x79a944), olive: H(0x5f8f3a), wheat: H(0xbfae55), city: H(0xc9a27a), city2: H(0xb88a62), sand: H(0xe6d3a3), rock: H(0x9d8f7a) };
+const RM = { grass: H(0x79a944), olive: H(0x5f8f3a), wheat: H(0xbfae55), city: H(0xc9a27a), city2: H(0xb88a62), sand: H(0xe6d3a3), rock: H(0x9d8f7a), forest: H(0x3b5f2e), snow: H(0xf2f5f8) };
 const tiber = z => 600 + 900 * Math.sin(z * .00028 + .5) + 300 * Math.sin(z * .0009);
 const ROMA = [-1000, 1600];
 const rome = {
@@ -319,6 +349,8 @@ const rome = {
     for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2; const hx = ROMA[0] + Math.cos(a) * 1500, hz = ROMA[1] + Math.sin(a) * 1300; h += 70 * Math.exp(-((x - hx) ** 2 + (z - hz) ** 2) / (420 * 420)); }
     const d = Math.abs(x - tiber(z));
     if (d < 230) h = lerp(-14, h, smooth(150, 230, d)); else h = lerp(Math.min(h, 22), h, smooth(230, 700, d));
+    // the Apennines: a snow-capped range round the campagna, clear of the city and the coast
+    h += massif(x, z, 3400, 5) * openK(x, z) * smooth(4000, 7000, dc) * rimK(x, z, 4500, 9500) * (1 - smooth(-7500, -10000, z));
     h = lerp(h, -40, smooth(-10500, -12800, z));
     return h;
   },
@@ -328,10 +360,13 @@ const rome = {
     if (dc < 3000) { mix(c, RM.city, RM.city2, hash(Math.floor(x / 90), Math.floor(z / 90))); return mix(c, c, RM.grass, smooth(2400, 3000, dc)); }
     const k = hash(Math.floor(x / 320 + fbm(x * .001, z * .001) * 2), Math.floor(z / 260));
     c.copy(k < .5 ? RM.grass : k < .75 ? RM.olive : RM.wheat);
+    if (h > 500) mix(c, c, RM.forest, smooth(500, 800, h));
+    if (h > 1300) mix(c, c, RM.rock, smooth(1300, 1700, h));
     if (s > .35) mix(c, c, RM.rock, (s - .35) * 3);
+    if (h > 1900) mix(c, c, RM.snow, smooth(1900, 2200, h) * (1 - smooth(.45, .7, s)));
   },
   tree(x, z, h, s, r) {
-    if (h < 5 || s > .4) return null;
+    if (h < 5 || h > 1600 || s > .4) return null;
     const dc = Math.hypot(x - ROMA[0], z - ROMA[1]);
     if (dc < 2600) return r() < .25 ? { type: 'blob', s: 26, c: 0x3d6b2e } : null;
     if (r() < .5) return { type: 'cone', s: 10 + r() * 6, c: 0x2c5a2a };
@@ -429,7 +464,8 @@ const wall = {
   },
   height(x, z) {
     const r = ridged(x * .00042, z * .00042);
-    let h = 90 + Math.pow(r, 1.5) * 1350 + fbm(x * .001, z * .001) * 140;
+    let h = 90 + Math.pow(r, 1.5) * 1650 + fbm(x * .001, z * .001) * 140;
+    h += massif(x, z, 2400, 2) * rimK(x, z, 7000, 12000) * openK(x, z);
     h *= lerp(1, .55, smooth(5600, 7600, Math.abs(z)));
     const d = Math.abs(z - valleyZ(x));
     h = lerp(40 + fbm(x * .002, z * .002) * 25, h, smooth(650, 2300, d));
@@ -502,7 +538,7 @@ const wall = {
 // ====================================================================================
 // STAGE 4: HARBOUR METROPOLIS
 // ====================================================================================
-const HB = { street: H(0x7e8188), park: H(0x6fae4f), park2: H(0x5b9a43), sub: H(0x9a9184), sub2: H(0x7f9a5f), sand: H(0xd9cba5), dock: H(0x6d6a66) };
+const HB = { street: H(0x7e8188), park: H(0x6fae4f), park2: H(0x5b9a43), sub: H(0x9a9184), sub2: H(0x7f9a5f), sand: H(0xd9cba5), dock: H(0x6d6a66), forest: H(0x3e6a3a), rock: H(0x7d7a76), snow: H(0xeef2f5) };
 const islandX = z => 300 * Math.sin(z * .0004);
 const harbor = {
   pal: {
@@ -518,7 +554,7 @@ const harbor = {
     const shore = 3300 + 300 * Math.sin(z * .0003);
     for (const s of [-1, 1]) {
       const dm = shore - s * x; // >0 means water side
-      const land = 24 + fbm(x * .0006, z * .0006) * 140;
+      const land = 24 + fbm(x * .0006, z * .0006) * 140 + massif(x, z, 2300, 9) * smooth(4200, 7000, s * x) * openK(x, z);
       if (dm < 140 && z > -5800) h = Math.max(h, lerp(land, -40, smooth(-60, 140, dm)) - Math.max(0, -z - 5200) * .3);
     }
     const dsI = Math.hypot(x + 2600, z + 6600); if (dsI < 300) h = Math.max(h, lerp(14, -40, smooth(180, 300, dsI)));
@@ -530,11 +566,14 @@ const harbor = {
     if (onIsland) { if (Math.abs(x - islandX(z)) < 500 && z > 1500 && z < 3200) return mix(c, HB.park, HB.park2, fbm(x * .01, z * .01)); return c.copy(HB.street); }
     if (z < -4200 && z > -5900) return c.copy(HB.dock);
     mix(c, HB.sub, HB.sub2, fbm(x * .002, z * .002) * 1.4 - .2);
+    if (h > 220) mix(c, c, HB.forest, smooth(220, 450, h));
+    if (s > .4 || h > 1100) mix(c, c, HB.rock, Math.max(smooth(.4, .6, s), smooth(1100, 1400, h)));
+    if (h > 1450) mix(c, c, HB.snow, smooth(1450, 1650, h) * (1 - smooth(.5, .75, s)));
   },
   tree(x, z, h, s, r) {
     const ix = x - islandX(z);
     if (Math.abs(ix) < 480 && z > 1550 && z < 3150) return r() < .9 ? { type: 'blob', s: 16 + r() * 8, c: 0x3c7a33 } : null;
-    if (Math.abs(x) > 3600 && h > 5 && r() < .3) return { type: 'blob', s: 18, c: 0x4a7f3a };
+    if (Math.abs(x) > 3600 && h > 5 && h < 1250 && s < .5 && r() < .3) return { type: 'blob', s: 18, c: 0x4a7f3a };
     return null;
   },
   treeCount: 4000,
@@ -629,7 +668,7 @@ const petra = {
     water: { deep: 0x0c4a6e, shallow: 0x2aa3a8, sky: 0x9ccbf0 }, cloud: { n: 9, alt: 3000, lit: 0xffffff, shade: 0xb6c0d0 }, night: 0, exposure: .95,
   },
   height(x, z) {
-    let h = 380 + fbm(x * .0004, z * .0004) * 200;
+    let h = 380 + fbm(x * .0004, z * .0004) * 200 + massif(x, z, 2000, 7) * rimK(x, z, 5500, 10500) * openK(x, z);
     const t = h / 60; h = (Math.floor(t) + smooth(.72, 1, t - Math.floor(t))) * 60;
     const fl = 55 + fbm(x * .003, z * .003) * 25;
     // main canyon linking all sectors
