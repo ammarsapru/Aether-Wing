@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 
-const AW = 1024, AH = 512;
+const AW = 1024, AH = 640;
 const GLYPHS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/.';
 const cells = {};
 let _atlas;
@@ -123,6 +123,27 @@ function drawAtlas() {
     }
     g.fill(); cell('teeth', ox + 2, y + 2, W - 4, H - 4);
   }
+  // Row 6: national markings, drawn in their own colours (stamped with a white tint so the texture shows)
+  const nat = (name, i, fn) => { const x = i * 128, y = 512; g.save(); g.translate(x, y); fn(); g.restore(); cell(name, x + 2, y + 2, 124, 124); };
+  const disc = (r, col) => { g.fillStyle = col; g.beginPath(); g.arc(64, 64, r, 0, Math.PI * 2); g.fill(); };
+  const star = (cx, cy, R, r, col, rot = -Math.PI / 2) => { g.fillStyle = col; g.beginPath(); for (let k = 0; k < 10; k++) { const a = rot + k * Math.PI / 5, q = k % 2 ? r : R; g.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); } g.closePath(); g.fill(); };
+  const rings = cols => cols.forEach(([r, c]) => disc(r, c));
+  nat('nat_us', 0, () => { // star and bar
+    g.fillStyle = '#fff'; g.fillRect(4, 44, 120, 40); g.fillStyle = '#1c2f6b'; g.fillRect(2, 42, 124, 4); g.fillRect(2, 82, 124, 4); g.fillRect(2, 42, 4, 44); g.fillRect(122, 42, 4, 44);
+    g.fillStyle = '#b22234'; g.fillRect(6, 59, 116, 10);
+    disc(36, '#1c2f6b'); star(64, 64, 33, 13, '#fff'); });
+  nat('nat_ru', 1, () => { star(64, 66, 60, 24, '#1d3f9a'); star(64, 66, 52, 21, '#fff'); star(64, 66, 44, 17, '#d52b1e'); });
+  nat('nat_cn', 2, () => { star(64, 66, 60, 24, '#ffd400'); star(64, 66, 52, 21, '#d52b1e');
+    g.fillStyle = '#ffd400'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('\u516b\u4e00', 64, 70); });
+  nat('nat_fr', 3, () => rings([[60, '#d52b1e'], [40, '#fff'], [20, '#1d3f9a']]));
+  nat('nat_uk', 4, () => rings([[60, '#1d3f9a'], [40, '#fff'], [20, '#d52b1e']]));
+  nat('nat_in', 5, () => rings([[60, '#ff9933'], [40, '#fff'], [20, '#138808']]));
+  nat('nat_jp', 6, () => rings([[60, '#fff'], [48, '#bc002d']]));
+  nat('nat_se', 7, () => { // three crowns on blue
+    disc(60, '#1d3f9a');
+    const crown = (cx, cy, w) => { g.fillStyle = '#fecc02'; g.beginPath(); g.moveTo(cx - w, cy + w * .5); g.lineTo(cx - w, cy - w * .3); g.lineTo(cx - w * .5, cy); g.lineTo(cx, cy - w * .6); g.lineTo(cx + w * .5, cy); g.lineTo(cx + w, cy - w * .3); g.lineTo(cx + w, cy + w * .5); g.closePath(); g.fill(); };
+    crown(42, 46, 16); crown(86, 46, 16); crown(64, 86, 16); });
+  g.fillStyle = '#fff';
   _atlas = new THREE.CanvasTexture(c);
   _atlas.colorSpace = THREE.SRGBColorSpace;
   _atlas.anisotropy = 4;

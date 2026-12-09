@@ -13,15 +13,24 @@ export const CAMO = [
 ];
 export const CAMO_ID = Object.fromEntries(CAMO.map((c, i) => [c.id, i]));
 
-// All original symbols (decals.js): no national insignia or real unit marks.
+// Original symbols, plus real national markings as an opt-in choice (drawn in their own colours).
 export const EMBLEMS = [
   { id: 'emblem', name: 'Winged chevron' },
   { id: 'star4', name: 'Compass star' },
   { id: 'trident', name: 'Trident' },
   { id: 'skull', name: 'Winged skull' },
   { id: 'firebird', name: 'Firebird' },
+  { id: 'nat_us', name: 'National: United States' },
+  { id: 'nat_ru', name: 'National: Russia' },
+  { id: 'nat_cn', name: 'National: China' },
+  { id: 'nat_fr', name: 'National: France' },
+  { id: 'nat_uk', name: 'National: United Kingdom' },
+  { id: 'nat_se', name: 'National: Sweden' },
+  { id: 'nat_in', name: 'National: India' },
+  { id: 'nat_jp', name: 'National: Japan' },
   { id: 'none', name: 'None' },
 ];
+export const isNational = id => /^nat_/.test(id ?? '');
 export const FINS = [
   { id: 'band', name: 'Chevron band' },
   { id: 'stripes', name: 'Stripes' },

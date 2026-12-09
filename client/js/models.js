@@ -281,7 +281,7 @@ function buildProp(ac, parts, mats) {
       const S = new Stamper(B), P = palette(ac.id, mats), up = V3(0, 1, 0);
       const zA = cz.z1 - .85, zB = cz.z1 - 1.95, yA = pfAt(C, zA), yB = pfAt(C, zB);
       for (const sx of [1, -1]) {
-        if (P.mk.emblem !== 'none') S.stamp(fusG, P.mk.emblem, V3(sx * 6, (yA.yt + yA.yb) / 2 + .05, zA), V3(-sx, 0, 0), up, Math.min(.62, (yA.yt - yA.yb) * .55), P.team);
+        if (P.mk.emblem !== 'none') S.stamp(fusG, P.mk.emblem, V3(sx * 6, (yA.yt + yA.yb) / 2 + .05, zA), V3(-sx, 0, 0), up, Math.min(.62, (yA.yt - yA.yb) * .55), P.mk.nat ? NAT_TINT : P.team);
         S.text(fusG, P.mk.code, V3(sx * 6, (yB.yt + yB.yb) / 2 + .03, zB), V3(-sx, 0, 0), up, Math.min(.42, (yB.yt - yB.yb) * .45), P.ink, { spacing: .7 });
         S.stamp(fusG, 'NOPUSH', V3(sx * 6, (yB.yt + yB.yb) / 2 - .2, zB - .9), V3(-sx, 0, 0), up, .09, P.ink);
         if (P.mk.shark) { // nose art on the cowling, just behind the spinner
@@ -398,7 +398,7 @@ function buildProp(ac, parts, mats) {
     { // upper-wing emblems
       const S = new Stamper(B), P = palette(ac.id, mats);
       const q = wAt(span * .66);
-      if (P.mk.emblem !== 'none') wgs.forEach((g, i) => S.stamp(g, P.mk.emblem, V3((i ? -1 : 1) * span * .66, q.y + 6, q.le - q.chord * .5), V3(0, -1, 0), V3(0, 0, 1), Math.min(q.chord * .72, 1.1), P.team));
+      if (P.mk.emblem !== 'none') wgs.forEach((g, i) => S.stamp(g, P.mk.emblem, V3((i ? -1 : 1) * span * .66, q.y + 6, q.le - q.chord * .5), V3(0, -1, 0), V3(0, 0, 1), Math.min(q.chord * .72, 1.1), P.mk.nat ? NAT_TINT : P.team));
     }
     groups.wings = B.build('wings');
   }
@@ -1372,11 +1372,12 @@ function fusAt(C, z, which) {
   const f = get(C.fus) ?? 0, sp = C.spine && which === 'top' ? get(C.spine) : null;
   return sp != null ? Math.max(f, sp) : f;
 }
+const NAT_TINT = new THREE.Color(1, 1, 1);
 const MOUTH = new THREE.Color(0x4a0c10); // shark-mouth nose art: a dark open mouth reads on any paint
 function palette(id, mats) {
   const ud = mats.decal.userData, skin = ud.skin.clone();
   const mk = { ...(MARKS[id] ?? { modex: '100', code: 'AW', serial: '100', fin: 'band' }), ...(ud.mk ?? {}) }; // livery overrides (livery.js)
-  mk.emblem ??= 'emblem';
+  mk.emblem ??= 'emblem'; mk.nat = mk.emblem.startsWith('nat_'); // national markings carry their own colours
   const team = !ud.teamGiven && mk.tint != null ? new THREE.Color(mk.tint) : ud.team.clone();
   if (mk.lowvis) { // tone-on-tone greys with a hint of team hue
     const ink = skin.clone().multiplyScalar(.6);
@@ -1496,6 +1497,12 @@ function buildJet(ac, parts, mats) {
           S.stamp(fusG, 'teeth', V3(sx * 6, sh.y, sh.z), side, up, sh.h, P.white, { flip: sx < 0 });
         }
       }
+      if (mk.nat) { // national marking on the intake sides (or the fuselage sides behind the cockpit)
+        const side = intakeG.filter(it => !C.inlets?.[0]?.center);
+        if (side.length) for (const it of side) S.stamp(it.geo, mk.emblem, V3(it.x + it.sx * 6, it.y + .05, it.z - 1.6), V3(-it.sx, 0, 0), up, .8, NAT_TINT);
+        else for (const sx of [1, -1]) { const zf = cz.z1 - .9, hb = fusAt(C, zf, 'bot'), ht = fusAt(C, zf, 'top');
+          S.stamp(fusG, mk.emblem, V3(sx * 6, hb + (ht - hb) * .5, zf), V3(-sx, 0, 0), up, Math.min(.9, (ht - hb) * .55), NAT_TINT); }
+      }
       for (const it of intakeG) S.stamp(it.geo, 'chevron', V3(it.x + it.sx * 6, it.y, it.z), V3(-it.sx, 0, 0), V3(0, 0, -1), .3, P.red);
     }
     // moving parts owned by the core: speedbrake panels and weapon-bay doors (see anim.js)
@@ -1604,7 +1611,7 @@ function buildJet(ac, parts, mats) {
       const [wl, wr] = wgs;
       for (const [g, sx] of [[wl, 1], [wr, -1]]) {
         const s = W.s0 + (W.s1 - W.s0) * .5, h = Math.min(ch(s) * .5, 1.5);
-        if (P.mk.emblem !== 'none') S.stamp(g, P.mk.lowvis && P.mk.emblem === 'emblem' ? 'emblemLo' : P.mk.emblem, V3(sx * s, W.y + 5, fr(s) - ch(s) * .42), down, fwd, h, P.team);
+        if (P.mk.emblem !== 'none') S.stamp(g, P.mk.lowvis && P.mk.emblem === 'emblem' ? 'emblemLo' : P.mk.emblem, V3(sx * s, W.y + 5, fr(s) - ch(s) * .42), down, fwd, h, P.mk.nat ? NAT_TINT : P.team);
         const s2 = W.s0 + .7;
         S.stamp(g, 'NOSTEP', V3(sx * s2, W.y + 5, fr(s2) - ch(s2) * .62), down, fwd, .11, P.mk.lowvis ? P.ink : P.ink);
       }
