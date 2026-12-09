@@ -87,6 +87,11 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 .spec div span:first-child{color:var(--mute)}
 /* bottom */
 #bottom{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px}
+.acrow{display:flex;align-items:center;justify-content:center;gap:12px}
+.favbtn{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:rgba(10,18,30,.55);color:rgba(255,255,255,.45);font-size:20px;line-height:1;padding:0;cursor:pointer;flex:none}
+.favbtn.on{color:#ffc42e;border-color:rgba(255,196,46,.7);text-shadow:0 0 12px rgba(255,196,46,.8)}
+.ac .fav{color:rgba(255,255,255,.4);margin-right:6px;cursor:pointer;font-size:15px}
+.ac .fav.on{color:#ffc42e}
 #acname{font-size:44px;font-style:italic;text-shadow:0 0 24px rgba(79,210,255,.35)}
 #launch{font-family:"Saira Condensed";font-size:30px;font-weight:800;font-style:italic;letter-spacing:.04em;padding:14px 64px;color:#08111c;background:linear-gradient(90deg,#ffd34d,#ffb000);clip-path:polygon(18px 0,100% 0,calc(100% - 18px) 100%,0 100%);box-shadow:0 0 30px rgba(255,190,40,.4);min-height:56px}
 #launch:hover{filter:brightness(1.1)}
@@ -127,6 +132,7 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 #campList .ms.done b{color:var(--gr)}
 #campList .ms:disabled{opacity:.35;cursor:not-allowed}
 #loadout{width:min(1100px,100%);padding:12px 16px;display:grid;gap:8px}
+#peekBar{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:none;align-items:center;gap:10px;padding:10px 14px;max-width:94vw;flex-wrap:wrap;justify-content:center}#peekBar .pk{display:flex;flex-direction:column;align-items:center;min-width:220px}#peekBar .pk b{font:italic 700 22px 'Chakra Petch',system-ui;letter-spacing:.04em}#peekBar .pk span{font-size:12.5px;color:var(--mute);text-align:center}#peekBar .pkh{font-size:11px;color:var(--mute);width:100%;text-align:center}#swapPeek{margin-left:auto;font-size:11px;padding:4px 10px}
 #swapLoad{display:grid;gap:6px;margin-top:6px}#swapBox{margin:10px 0;padding:10px 12px;border:1px solid var(--line);background:rgba(10,18,30,.5);max-height:44vh;overflow:auto}#swapBox .swh{display:flex;justify-content:space-between;gap:10px;font-size:12px;align-items:baseline}#swapBox .swh span{color:var(--mute);font-size:11.5px}
 .swac{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.swac button{padding:5px 9px;font-size:12px;background:rgba(255,255,255,.06);border:1px solid transparent;border-radius:4px}.swac button.sel{background:rgba(79,210,255,.25);border-color:var(--cy)}
 #loadout .lh,#swapLoad .lh{display:flex;justify-content:space-between;align-items:center;gap:12px}
@@ -157,7 +163,31 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 #help .cap{font-size:15px;font-weight:700;color:var(--am);margin-bottom:4px}
 #help .row{margin-top:8px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 #help button{padding:8px 16px;background:rgba(255,255,255,.08);min-height:40px}
-#loading{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:10;font-size:18px;color:var(--mute)}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:10;font-size:18px;color:var(--mute)}
+#loading{flex-direction:column;gap:14px;background:radial-gradient(ellipse at 50% 60%,#16283c 0%,#0a0f16 70%);transition:opacity .8s}
+#loading.out,#sortieLoad.out{opacity:0}
+#loading .lgo{font-size:min(10vw,72px);font-style:italic;color:#fff;letter-spacing:.06em;text-shadow:0 0 30px rgba(79,210,255,.55)}
+#loading .lsub{font:600 14px 'Chakra Petch',system-ui;letter-spacing:.28em;text-transform:uppercase;color:#9fd8ff}
+#loading .lbar,#sortieLoad .slbar{width:min(60vw,420px);height:4px;background:rgba(255,255,255,.12);overflow:hidden}
+#loading .lbar i{display:block;height:100%;width:40%;background:linear-gradient(90deg,transparent,#4fd2ff,#ffc42e);animation:lslide 1.1s ease-in-out infinite}
+@keyframes lslide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+#loading .ljet{position:absolute;bottom:14%;left:-20%;width:120px;height:28px;background:linear-gradient(90deg,transparent,rgba(79,210,255,.6));clip-path:polygon(0 45%,70% 40%,78% 0,86% 40%,100% 50%,86% 60%,78% 100%,70% 60%,0 55%);animation:ljet 2.6s linear infinite}
+@keyframes ljet{to{left:120%}}
+#sortieLoad{position:fixed;inset:0;z-index:40;display:none;background:#06090d;transition:opacity .6s}
+#sortieLoad.on{display:block}
+#slShot{position:absolute;inset:0;background-size:cover;background-position:center;filter:saturate(1.1) brightness(.75);transform:scale(1.04);animation:slzoom 6s ease-out forwards}
+@keyframes slzoom{to{transform:scale(1.12)}}
+#sortieLoad .slv{position:absolute;inset:0;background:linear-gradient(90deg,rgba(6,9,13,.92) 0%,rgba(6,9,13,.55) 45%,rgba(6,9,13,0) 75%),repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 3px)}
+#sortieLoad .slbox{position:absolute;left:6vw;bottom:12vh;display:flex;flex-direction:column;gap:10px;max-width:min(560px,80vw)}
+#sortieLoad .slk{font:600 13px 'Chakra Petch',system-ui;letter-spacing:.32em;color:#ffc42e}
+#slStage{font-size:min(9vw,64px);font-style:italic;line-height:1;color:#fff;text-shadow:0 0 28px rgba(79,210,255,.45)}
+#slPlace{font:500 15px 'Chakra Petch',system-ui;color:#9fb4c8;letter-spacing:.06em}
+#slMode{font:600 17px 'Chakra Petch',system-ui;color:#4fd2ff;letter-spacing:.08em;text-transform:uppercase}
+#sortieLoad .slbar{margin-top:10px}
+#sortieLoad .slbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4fd2ff,#ffc42e)}
+#sortieLoad .sltip{font:400 15px system-ui;color:#d8e4ee;line-height:1.45}
+#sortieLoad .sltip b{font:700 12px 'Chakra Petch',system-ui;letter-spacing:.2em;color:#ffc42e;margin-right:6px}
+
 .toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);padding:10px 18px;font-weight:700;z-index:5;transition:opacity .3s}
 /* @media(max-width:900px) → class w900 (set from the logical, possibly rotated, viewport) */
   html.w900 #left{top:auto;bottom:150px;left:10px;right:10px;width:auto;max-height:calc(28*var(--vh,1vh))}
@@ -307,7 +337,10 @@ html.land .sthead h2{font-size:24px}
 <body>
 <canvas id="gl"></canvas>
 <canvas id="hudc"></canvas>
-<div id="loading">Rolling out the hangar…</div>
+<div id="loading"><div class="lgo title">AETHERWING</div><div class="lsub">Rolling out the hangar…</div><div class="lbar"><i></i></div><div class="ljet"></div></div>
+<div id="sortieLoad"><div id="slShot"></div><div class="slv"></div>
+  <div class="slbox"><div class="slk">SORTIE BRIEFING</div><div id="slStage" class="title">CASTLE VALLEY</div><div id="slPlace"></div><div id="slMode"></div>
+  <div class="slbar"><i id="slBar"></i></div><div class="sltip"><b>TIP</b> <span id="slTip"></span></div></div></div>
 
 <div id="home" class="screen">
   <div id="top" class="pe">
@@ -324,7 +357,7 @@ html.land .sthead h2{font-size:24px}
   </div>
   <div id="right" class="panel pe"></div>
   <div id="bottom" class="pe">
-    <div id="acname" class="title">KESTREL P-1</div>
+    <div class="acrow"><div id="acname" class="title">KESTREL P-1</div><button id="favBtn" class="favbtn" aria-label="Favourite">★</button></div>
     <button id="stageBtn"><span class="sw" id="stageSw"></span><span style="opacity:.65;font-size:.8em;letter-spacing:.08em">MODE &amp; MAP ▸</span><span id="stageLbl">Stage 1</span></button>
     <div class="row"><button id="statsBtn">Stats</button><button id="freeBtn">Free play</button><button id="onlineBtn">ONLINE</button><button id="launch">LAUNCH SORTIE</button></div>
     <div id="hint">Drag to orbit the aircraft · scroll to zoom · pick a part to inspect and upgrade it</div>
@@ -346,11 +379,12 @@ html.land .sthead h2{font-size:24px}
 
 <div id="battleUI" class="screen">
   <button id="menuBtn" class="pe">☰ Menu · Esc</button><button id="mapBtn" class="pe">Map · M</button>
+  <div id="peekBar" class="panel pe"><button id="peekBack">◂ Back to menu</button><button id="peekPrev">◂</button><div class="pk"><b id="peekName"></b><span id="peekLoad"></span></div><button id="peekNext">▸</button><span class="pkh">Drag to orbit · scroll to zoom</span></div>
   <div id="help" class="panel pe">
     <div class="cap keyhelp" id="pauseCap">Paused · press Resume or click the sky to fly · Esc opens this menu</div><div class="cap touchhelp">Touch controls</div>
     <div class="keyhelp" id="keyList"></div>
     <div class="touchhelp">Drag anywhere on the left half to fly: down pulls the nose up, sideways rolls.<br>Hold <b>GUN</b> to fire, tap <b>MSL</b> for missiles or rockets, hold <b>BOOST</b> or <b>BRAKE</b>, tap <b>CM</b> for countermeasures, ◀ ▶ for rudder.<br>Drag on the empty right side of the screen to look around; let go to snap back behind the jet.<br>Top buttons: next target, camera, fullscreen, this menu. Landscape works best.</div>
-    <div id="swapBox"><div class="swh"><b>CHANGE AIRCRAFT / LOADOUT</b><span id="swapNote"></span></div><div class="swac" id="swapAc"></div><div id="swapLoad"></div></div>
+    <div id="swapBox"><div class="swh"><b>CHANGE AIRCRAFT / LOADOUT</b><span id="swapNote"></span><button id="swapPeek">VIEW IN HANGAR ▸</button></div><div class="swac" id="swapAc"></div><div id="swapLoad"></div></div>
     <div class="row"><button id="resumeBtn" style="background:rgba(79,210,255,.3)">Resume</button><button id="leaveBtn">Leave sortie (no completion XP)</button></div>
   </div>
 </div>
@@ -428,6 +462,6 @@ html.land .sthead h2{font-size:24px}
 #controls{z-index:70}
 </style>
 
-<script type="module" src="./js/main.js?v=53"></script>
+<script type="module" src="./js/main.js?v=54"></script>
 </body>
 </html>
