@@ -2,12 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=56';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=56';
-import { Stamper } from './decals.js?v=56';
-import { byId, defaultParts } from './data.js?v=56';
-import { storeParts, storeDims } from './storegeo.js?v=56';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=56';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=57';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=57';
+import { resolveLivery, liveryKey } from './livery.js?v=57';
+import { Stamper } from './decals.js?v=57';
+import { byId, defaultParts } from './data.js?v=57';
+import { storeParts, storeDims } from './storegeo.js?v=57';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=57';
 
 const D = Math.PI / 180;
 
@@ -280,9 +281,14 @@ function buildProp(ac, parts, mats) {
       const S = new Stamper(B), P = palette(ac.id, mats), up = V3(0, 1, 0);
       const zA = cz.z1 - .85, zB = cz.z1 - 1.95, yA = pfAt(C, zA), yB = pfAt(C, zB);
       for (const sx of [1, -1]) {
-        S.stamp(fusG, 'emblem', V3(sx * 6, (yA.yt + yA.yb) / 2 + .05, zA), V3(-sx, 0, 0), up, Math.min(.62, (yA.yt - yA.yb) * .55), P.team);
+        if (P.mk.emblem !== 'none') S.stamp(fusG, P.mk.emblem, V3(sx * 6, (yA.yt + yA.yb) / 2 + .05, zA), V3(-sx, 0, 0), up, Math.min(.62, (yA.yt - yA.yb) * .55), P.team);
         S.text(fusG, P.mk.code, V3(sx * 6, (yB.yt + yB.yb) / 2 + .03, zB), V3(-sx, 0, 0), up, Math.min(.42, (yB.yt - yB.yb) * .45), P.ink, { spacing: .7 });
         S.stamp(fusG, 'NOPUSH', V3(sx * 6, (yB.yt + yB.yb) / 2 - .2, zB - .9), V3(-sx, 0, 0), up, .09, P.ink);
+        if (P.mk.shark) { // nose art on the cowling, just behind the spinner
+          const zs = C.fus[0][0] - .9, yS = pfAt(C, zs), hs = Math.min(.8, (yS.yt - yS.yb) * .55), ys = yS.yb + (yS.yt - yS.yb) * .32;
+          S.stamp(fusG, 'shark', V3(sx * 6, ys, zs), V3(-sx, 0, 0), up, hs, MOUTH, { flip: sx < 0 });
+          S.stamp(fusG, 'teeth', V3(sx * 6, ys, zs), V3(-sx, 0, 0), up, hs, P.white, { flip: sx < 0 });
+        }
       }
     }
     groups.core = B.build('core');
@@ -392,7 +398,7 @@ function buildProp(ac, parts, mats) {
     { // upper-wing emblems
       const S = new Stamper(B), P = palette(ac.id, mats);
       const q = wAt(span * .66);
-      wgs.forEach((g, i) => S.stamp(g, 'emblem', V3((i ? -1 : 1) * span * .66, q.y + 6, q.le - q.chord * .5), V3(0, -1, 0), V3(0, 0, 1), Math.min(q.chord * .72, 1.1), P.team));
+      if (P.mk.emblem !== 'none') wgs.forEach((g, i) => S.stamp(g, P.mk.emblem, V3((i ? -1 : 1) * span * .66, q.y + 6, q.le - q.chord * .5), V3(0, -1, 0), V3(0, 0, 1), Math.min(q.chord * .72, 1.1), P.team));
     }
     groups.wings = B.build('wings');
   }
@@ -1366,9 +1372,11 @@ function fusAt(C, z, which) {
   const f = get(C.fus) ?? 0, sp = C.spine && which === 'top' ? get(C.spine) : null;
   return sp != null ? Math.max(f, sp) : f;
 }
+const MOUTH = new THREE.Color(0x4a0c10); // shark-mouth nose art: a dark open mouth reads on any paint
 function palette(id, mats) {
-  const mk = MARKS[id] ?? { modex: '100', code: 'AW', serial: '100', fin: 'band' };
   const ud = mats.decal.userData, skin = ud.skin.clone();
+  const mk = { ...(MARKS[id] ?? { modex: '100', code: 'AW', serial: '100', fin: 'band' }), ...(ud.mk ?? {}) }; // livery overrides (livery.js)
+  mk.emblem ??= 'emblem';
   const team = !ud.teamGiven && mk.tint != null ? new THREE.Color(mk.tint) : ud.team.clone();
   if (mk.lowvis) { // tone-on-tone greys with a hint of team hue
     const ink = skin.clone().multiplyScalar(.6);
@@ -1474,12 +1482,19 @@ function buildJet(ac, parts, mats) {
     {
       const S = new Stamper(B), P = palette(ac.id, mats), up = V3(0, 1, 0), mk = P.mk;
       const h = mk.bigNose ? .42 : .3, half = mk.modex.length * h * .62 / 2;
-      const zN = Math.min(cz.z0 + .8 + (mk.bigNose ? .6 : 0), C.fus[2].z + .3 - half - .08);
+      // shark-mouth nose art sits just behind the radome seam (the radome is its own mesh), the nose number behind it
+      const sh = mk.shark ? (() => { let z = C.fus[2].z - .05, hb = fusAt(C, z, 'bot'), ht = fusAt(C, z, 'top'); const hs = Math.min(1.1, (ht - hb) * .8); z -= hs * 1.0;
+        hb = fusAt(C, z, 'bot'); ht = fusAt(C, z, 'top'); return { z, y: hb + (ht - hb) * .32, h: hs }; })() : null;
+      const zN = Math.min(cz.z0 + .8 + (mk.bigNose ? .6 : 0), C.fus[2].z + .3 - half - .08, sh ? sh.z - sh.h - half - .15 : 99);
       for (const sx of [1, -1]) {
         const side = V3(-sx, 0, 0);
         S.text(fusG, mk.modex, V3(sx * 6, mk.bigNose ? .0 : .06, zN), side, up, h, mk.bigNose ? P.team : P.ink);
         if (!mk.lowvis) S.stamp(fusG, 'RESCUE', V3(sx * 6, cz.y - .16, cz.z1 + .6), side, up, .14, P.red);
         S.stamp(fusG, 'eject', V3(sx * 6, cz.y - .14, cz.z0 - .35), side, up, .2, mk.lowvis ? P.ink : P.red);
+        if (sh) { // nose art: the dark mouth, then its teeth over it
+          S.stamp(fusG, 'shark', V3(sx * 6, sh.y, sh.z), side, up, sh.h, MOUTH, { flip: sx < 0 });
+          S.stamp(fusG, 'teeth', V3(sx * 6, sh.y, sh.z), side, up, sh.h, P.white, { flip: sx < 0 });
+        }
       }
       for (const it of intakeG) S.stamp(it.geo, 'chevron', V3(it.x + it.sx * 6, it.y, it.z), V3(-it.sx, 0, 0), V3(0, 0, -1), .3, P.red);
     }
@@ -1589,7 +1604,7 @@ function buildJet(ac, parts, mats) {
       const [wl, wr] = wgs;
       for (const [g, sx] of [[wl, 1], [wr, -1]]) {
         const s = W.s0 + (W.s1 - W.s0) * .5, h = Math.min(ch(s) * .5, 1.5);
-        S.stamp(g, P.mk.lowvis ? 'emblemLo' : 'emblem', V3(sx * s, W.y + 5, fr(s) - ch(s) * .42), down, fwd, h, P.team);
+        if (P.mk.emblem !== 'none') S.stamp(g, P.mk.lowvis && P.mk.emblem === 'emblem' ? 'emblemLo' : P.mk.emblem, V3(sx * s, W.y + 5, fr(s) - ch(s) * .42), down, fwd, h, P.team);
         const s2 = W.s0 + .7;
         S.stamp(g, 'NOSTEP', V3(sx * s2, W.y + 5, fr(s2) - ch(s2) * .62), down, fwd, .11, P.mk.lowvis ? P.ink : P.ink);
       }
@@ -1674,7 +1689,7 @@ function buildJet(ac, parts, mats) {
         for (const sd of [1, -1]) {
           const dir = nrm.clone().multiplyScalar(-sd), off = nrm.clone().multiplyScalar(sd * 4);
           const a = pt(.74, .52);
-          if (mk.fin === 'band' || mk.fin === 'bar') S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, mk.fin === 'bar' ? .14 : .3, P.team, { w: a.ch * .95 });
+          if (mk.fin === 'none') { /* no fin flash */ } else if (mk.fin === 'band' || mk.fin === 'bar') S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, mk.fin === 'bar' ? .14 : .3, P.team, { w: a.ch * .95 });
           else S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, Math.min(a.ch * .5, .75), P.team);
           const b = pt(.42, .5), hc = Math.min(b.ch * .2, .5);
           S.text(f, mk.code, b.p.clone().add(off), dir, span, hc, P.ink, { spacing: .7 });
@@ -1782,15 +1797,23 @@ function buildJet(ac, parts, mats) {
 }
 
 // Public: build a full aircraft model.
-export function buildAircraft(id, parts = {}, teamColor = null) {
+export function buildAircraft(id, parts = {}, teamColor = null, livery = null) {
   const ac = byId(id);
   const p = { ...defaultParts(ac), ...parts };
-  const mats = makeMaterials(ac.paint, teamColor);
+  const mats = liveryMaterials(ac, livery, teamColor);
   const { groups, info } = ac.era === 'jet' ? buildJet(ac, p, mats) : buildProp(ac, p, mats);
   const root = new THREE.Group();
   for (const k in groups) root.add(groups[k]);
   root.userData = { id, groups, info, mats };
   return root;
+}
+
+// Materials for an aircraft type in a livery (livery.js); the livery's marks ride on the decal material.
+export function liveryMaterials(ac, livery, teamColor = null) {
+  const { paint, marks } = resolveLivery(ac, livery);
+  const mats = makeMaterials(paint, teamColor);
+  mats.decal.userData.mk = marks;
+  return mats;
 }
 
 // Build a single part group (for hangar swaps)
@@ -1817,11 +1840,11 @@ function inkHull(geos, color) {
 
 // Flatten a model into as few meshes as possible for in-match rendering.
 const _cache = new Map();
-export function battleModel(id, parts, teamColor) {
-  const key = id + JSON.stringify(parts) + teamColor;
+export function battleModel(id, parts, teamColor, livery = null) {
+  const lv = liveryKey(livery), key = id + JSON.stringify(parts) + teamColor + lv;
   let proto = _cache.get(key);
   if (!proto) {
-    const src = buildAircraft(id, parts, teamColor);
+    const src = buildAircraft(id, parts, teamColor, livery);
     src.updateMatrixWorld(true);
     const byMat = new Map();
     const dyn = [];
@@ -1846,7 +1869,7 @@ export function battleModel(id, parts, teamColor) {
     }
     const hull = inkHull(hullSrc, teamColor ?? src.userData.mats.skin.color);
     if (hull) body.add(hull);
-    const lk = id + '|' + teamColor;
+    const lk = id + '|' + teamColor + '|' + lv;
     if (!_lod.has(lk)) _lod.set(lk, buildLod(src, teamColor));
     proto = { body, dyn: dyn.map(d => { d.parent.remove(d); return d; }), info: src.userData.info, mats: src.userData.mats, rig: rigSrc.length ? rigProto(rigSrc) : null, ink: teamColor ?? src.userData.mats.skin.color, lod: _lod.get(lk), lodKey: lk };
     _cache.set(key, proto);

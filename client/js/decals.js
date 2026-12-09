@@ -84,6 +84,45 @@ function drawAtlas() {
     for (let k = 0; k < 9; k++) { const o = x + 14 + k * 56; g.beginPath(); g.moveTo(o, y + 22); g.lineTo(o + 22, y + 22); g.lineTo(o + 36, y + 32); g.lineTo(o + 22, y + 42); g.lineTo(o, y + 42); g.lineTo(o + 14, y + 32); g.closePath(); g.fill(); }
     cell('band', x + 2, y + 4, 508, 56); }
   { const x = 512, y = 330; g.fillRect(x, y, 256, 24); cell('bar', x + 4, y + 4, 248, 16); }
+  // Row 5: livery insignia (livery.js), 128 x 128, all original designs
+  const sym5 = (name, i, fn) => { const x = i * 128, y = 384; g.save(); g.translate(x, y); fn(); g.restore(); cell(name, x + 2, y + 2, 124, 124); };
+  sym5('star4', 0, () => { // four-point compass star in a ring
+    g.lineWidth = 8; g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 - Math.PI / 2, r = k % 2 ? 14 : 44; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } g.closePath(); g.fill();
+  });
+  sym5('trident', 1, () => { // trident over a wave
+    g.fillRect(58, 30, 12, 66);
+    for (const x of [30, 64, 98]) { g.beginPath(); g.moveTo(x, 10); g.lineTo(x + 10, 32); g.lineTo(x - 10, 32); g.closePath(); g.fill(); }
+    g.fillRect(26, 30, 10, 26); g.fillRect(92, 30, 10, 26); g.fillRect(26, 50, 76, 10);
+    g.lineWidth = 9; g.beginPath(); g.moveTo(8, 110); for (let k = 0; k <= 8; k++) g.quadraticCurveTo(8 + k * 14 + 7, k % 2 ? 98 : 122, 8 + (k + 1) * 14, 110); g.stroke();
+  });
+  sym5('skull', 2, () => { // skull on swept wings
+    for (const d of [1, -1]) { g.beginPath(); g.moveTo(64 + d * 22, 62); g.lineTo(64 + d * 62, 40); g.lineTo(64 + d * 58, 56); g.lineTo(64 + d * 62, 62); g.lineTo(64 + d * 56, 74); g.lineTo(64 + d * 26, 80); g.closePath(); g.fill(); }
+    g.beginPath(); g.arc(64, 54, 28, Math.PI, 0); g.lineTo(92, 74); g.lineTo(80, 80); g.lineTo(80, 100); g.lineTo(48, 100); g.lineTo(48, 80); g.lineTo(36, 74); g.closePath(); g.fill();
+    g.save(); g.globalCompositeOperation = 'destination-out';
+    for (const x of [52, 76]) { g.beginPath(); g.arc(x, 62, 8, 0, Math.PI * 2); g.fill(); }
+    g.beginPath(); g.moveTo(64, 72); g.lineTo(70, 82); g.lineTo(58, 82); g.closePath(); g.fill();
+    for (const x of [56, 64, 72]) g.fillRect(x - 1.5, 88, 3, 12);
+    g.restore();
+  });
+  sym5('firebird', 3, () => { // rising bird of flame
+    g.beginPath(); g.moveTo(64, 8); g.quadraticCurveTo(74, 34, 70, 52); g.quadraticCurveTo(96, 30, 122, 24); g.quadraticCurveTo(100, 50, 84, 64);
+    g.quadraticCurveTo(104, 66, 116, 58); g.quadraticCurveTo(102, 84, 74, 84); g.lineTo(84, 120); g.lineTo(64, 98); g.lineTo(44, 120); g.lineTo(54, 84);
+    g.quadraticCurveTo(26, 84, 12, 58); g.quadraticCurveTo(24, 66, 44, 64); g.quadraticCurveTo(28, 50, 6, 24); g.quadraticCurveTo(32, 30, 58, 52); g.quadraticCurveTo(54, 34, 64, 8); g.closePath(); g.fill();
+  });
+  { // nose art: shark mouth (open end to the right (+u), the corner of the mouth to the left) and its teeth
+    const x = 640, y = 384, W = 192, H = 96;
+    const mouth = () => { g.beginPath(); g.moveTo(x + 6, y + 50); g.quadraticCurveTo(x + 70, y - 6, x + 188, y + 10); g.quadraticCurveTo(x + 150, y + 48, x + 188, y + 88); g.quadraticCurveTo(x + 70, y + 104, x + 6, y + 50); g.closePath(); };
+    mouth(); g.fill(); cell('shark', x + 2, y + 2, W - 4, H - 4);
+    const qb = (p0, c, p1, t) => [(1 - t) * (1 - t) * p0[0] + 2 * (1 - t) * t * c[0] + t * t * p1[0], (1 - t) * (1 - t) * p0[1] + 2 * (1 - t) * t * c[1] + t * t * p1[1]];
+    const ox = x + 192; g.beginPath();
+    for (let k = 1; k < 10; k++) { // upper jaw teeth point down, lower jaw teeth point up
+      const t = k / 10, [ux, uy] = qb([6, 50], [70, -6], [188, 10], t), [lx, ly] = qb([188, 88], [70, 104], [6, 50], 1 - t), s = 4 + 5 * t;
+      g.moveTo(ox + ux - s, y + uy - 1); g.lineTo(ox + ux + s, y + uy - 1); g.lineTo(ox + ux, y + uy + s * 2.2); g.closePath();
+      g.moveTo(ox + lx - s, y + ly + 1); g.lineTo(ox + lx + s, y + ly + 1); g.lineTo(ox + lx, y + ly - s * 2.2); g.closePath();
+    }
+    g.fill(); cell('teeth', ox + 2, y + 2, W - 4, H - 4);
+  }
   _atlas = new THREE.CanvasTexture(c);
   _atlas.colorSpace = THREE.SRGBColorSpace;
   _atlas.anisotropy = 4;
@@ -144,7 +183,7 @@ export class Stamper {
     if (!m) { if (!geo.boundingSphere) geo.computeBoundingSphere(); m = new THREE.Mesh(geo, _dummyMat); this.targets.set(geo, m); }
     return m;
   }
-  stamp(geo, name, origin, dir, up, h, color, { w, depth = 0.35, rot = 0 } = {}) {
+  stamp(geo, name, origin, dir, up, h, color, { w, depth = 0.35, rot = 0, flip = false } = {}) {
     const c = cells[name] ?? (decalAtlas(), cells[name]);
     if (!c) return null;
     const mesh = this.mesh(geo);
@@ -161,7 +200,7 @@ export class Stamper {
     const col = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
       pos.setXYZ(i, pos.getX(i) + nor.getX(i) * .012, pos.getY(i) + nor.getY(i) * .012, pos.getZ(i) + nor.getZ(i) * .012);
-      uv.setXY(i, c.u0 + uv.getX(i) * (c.u1 - c.u0), c.v0 + uv.getY(i) * (c.v1 - c.v0));
+      uv.setXY(i, c.u0 + (flip ? 1 - uv.getX(i) : uv.getX(i)) * (c.u1 - c.u0), c.v0 + uv.getY(i) * (c.v1 - c.v0));
       col[i * 3] = color.r; col[i * 3 + 1] = color.g; col[i * 3 + 2] = color.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));

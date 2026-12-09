@@ -1,12 +1,13 @@
-import { view, pt, local } from './view.js?v=56';
+import { view, pt, local } from './view.js?v=57';
 // Hangar scene: turntable, lighting, and the part assembly animations.
 import * as THREE from 'three';
-import { buildPart } from './models.js?v=56';
-import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=56';
-import { makeMaterials, holoMaterial, softTexture } from './materials.js?v=56';
-import { byId, slotsFor } from './data.js?v=56';
-import { sfx } from './audio.js?v=56';
-import { buildBay, BAYS, HALL } from './hangarbay.js?v=56';
+import { buildPart, liveryMaterials } from './models.js?v=57';
+import { resolveLivery, liveryKey } from './livery.js?v=57';
+import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=57';
+import { holoMaterial, softTexture, repaint } from './materials.js?v=57';
+import { byId, slotsFor } from './data.js?v=57';
+import { sfx } from './audio.js?v=57';
+import { buildBay, BAYS, HALL } from './hangarbay.js?v=57';
 
 const ease = {
   outBack: t => { const c = 1.9; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; },
@@ -199,14 +200,22 @@ export class Hangar {
     this.baseDist = ac.era === 'jet' ? 30 : 25; this.orbit.tDist = this.baseDist;
   }
 
+  // Liveries by aircraft id (livery.js); set before setAircraft / setParked.
+  setLiveries(map) { this.liveries = map ?? {}; }
+  // Live colour preview while a picker is dragged: recolour the shown jet without rebuilding it.
+  repaintLive(livery) {
+    const { paint } = resolveLivery(byId(this.id), livery);
+    for (const k in this.parts) { const m = this.parts[k].userData.mats; if (m) repaint(m, paint); }
+  }
+
   // The rest of your fleet, parked in the bays round the hall (static, built once per change).
   setParked(list) {
-    const key = list.map(p => p.id).join(',');
+    const key = list.map(p => p.id + liveryKey(this.liveries?.[p.id])).join(',');
     if (key === this._parkKey) return; this._parkKey = key;
     if (this.parked) { this.scene.remove(this.parked); this.parked.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
     this.parked = new THREE.Group();
     list.slice(0, BAYS.length).forEach(({ id, parts }, i) => {
-      const ac = byId(id), mats = makeMaterials(ac.paint), g = new THREE.Group();
+      const ac = byId(id), mats = liveryMaterials(ac, this.liveries?.[id]), g = new THREE.Group();
       for (const k in mats) mats[k].envMapIntensity = k === 'glass' ? 1.6 : 0.7;
       for (const slot of ['core', ...slotsFor(ac).map(sl => sl.id)]) g.add(buildPart(id, parts, slot, mats).group);
       let lo = Infinity; g.children[0].traverse(o => { if (o.isMesh && o.userData.rig) { o.geometry.computeBoundingBox(); lo = Math.min(lo, o.geometry.boundingBox.min.y); } });
@@ -220,7 +229,7 @@ export class Hangar {
 
   makePart(slot, parts) {
     const ac = byId(this.id);
-    const mats = makeMaterials(ac.paint);
+    const mats = liveryMaterials(ac, this.liveries?.[this.id]);
     for (const k in mats) mats[k].envMapIntensity = k === 'glass' ? 1.6 : 0.7;
     const { group, info } = buildPart(this.id, parts, slot, mats);
     group.userData.mats = mats; group.userData.slot = slot;

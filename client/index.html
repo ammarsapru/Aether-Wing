@@ -43,6 +43,13 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 .tabs{display:flex;gap:6px;margin-bottom:12px}
 .tabs button{flex:1;padding:10px 0;font-weight:700;background:rgba(255,255,255,.05);border-bottom:2px solid transparent}
 .tabs button.on{border-color:var(--cy);background:rgba(79,210,255,.12);color:#fff}
+.scheme{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;margin-bottom:6px;background:rgba(255,255,255,.04);border-left:3px solid transparent;min-height:44px}
+.scheme:hover{background:rgba(79,210,255,.08)}.scheme.on{border-color:var(--cy);background:rgba(79,210,255,.14)}
+.scheme .sw{display:flex;width:54px;height:26px;border-radius:5px;overflow:hidden;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.2)}.scheme .sw i{flex:1}
+.paint label{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:40px;font-size:.92em}
+.paint input[type=color]{width:54px;height:30px;border:0;padding:0;background:none;cursor:pointer}
+.paint select,.paint input[type=text]{font:14px inherit;background:rgba(255,255,255,.07);color:#fff;border:1px solid var(--line);padding:6px 8px;border-radius:6px;min-width:150px}
+.paint .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.paint .chips button{padding:6px 10px;font-size:.85em;background:rgba(255,255,255,.05)}.paint .chips button.on{background:rgba(79,210,255,.22);color:#fff}
 .slot{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;text-align:left;padding:10px 12px;margin-bottom:6px;background:rgba(255,255,255,.04);border-left:3px solid transparent;min-height:44px}
 .slot:hover{background:rgba(79,210,255,.08)}
 .slot.on{border-color:var(--cy);background:rgba(79,210,255,.14)}
@@ -352,7 +359,7 @@ html.land .sthead h2{font-size:24px}
     <button class="iconbtn panel" id="setBtn" aria-label="Settings">⚙</button>
   </div>
   <div id="left" class="panel pe">
-    <div class="tabs"><button id="tabParts" class="on">Parts</button><button id="tabFleet">Fleet</button></div>
+    <div class="tabs"><button id="tabParts" class="on">Parts</button><button id="tabPaint">Paint</button><button id="tabFleet">Fleet</button></div>
     <div id="leftBody"></div>
   </div>
   <div id="right" class="panel pe"></div>
@@ -462,6 +469,6 @@ html.land .sthead h2{font-size:24px}
 #controls{z-index:70}
 </style>
 
-<script type="module" src="./js/main.js?v=56"></script>
+<script type="module" src="./js/main.js?v=57"></script>
 </body>
 </html>

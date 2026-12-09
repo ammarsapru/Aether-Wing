@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=56';
+import { decalMaterial } from './decals.js?v=57';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -47,20 +47,41 @@ function toonUniforms() { return { uToon: toonOn, uShadeTint: { value: TOON_SHAD
 export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim = 0x9fd8ff, rimStr = 0.35 } = {}) {
   const m = new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
   m.userData.rim = new THREE.Color(rim);
-  m.userData.uniforms = { uRim: { value: m.userData.rim }, uRimStr: { value: rimStr }, uPanel: { value: panel }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color(0x4fd2ff) }, ...toonUniforms() };
+  m.userData.uniforms = { uRim: { value: m.userData.rim }, uRimStr: { value: rimStr }, uPanel: { value: panel }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color(0x4fd2ff) },
+    uCamo: { value: 0 }, uC2: { value: new THREE.Color(color) }, uBelly: { value: new THREE.Color(color) }, uBellyOn: { value: 0 }, ...toonUniforms() };
   m.onBeforeCompile = sh => {
     toonPatch(sh, m.userData.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj; varying vec3 vObjN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position; vObjN = objectNormal;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec3 vObj; uniform vec3 uRim; uniform float uRimStr; uniform float uPanel; uniform float uGlow; uniform vec3 uGlowCol;
+varying vec3 vObj; varying vec3 vObjN; uniform vec3 uRim; uniform float uRimStr; uniform float uPanel; uniform float uGlow; uniform vec3 uGlowCol;
+uniform float uCamo; uniform vec3 uC2; uniform vec3 uBelly; uniform float uBellyOn;
 float hsh(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
 float vnoise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(mix(hsh(i),hsh(i+vec3(1,0,0)),f.x),mix(hsh(i+vec3(0,1,0)),hsh(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(hsh(i+vec3(0,0,1)),hsh(i+vec3(1,0,1)),f.x),mix(hsh(i+vec3(0,1,1)),hsh(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+// livery (livery.js): camouflage pattern in the model's own space, then a lighter or darker belly
+if (uCamo > .5 || uBellyOn > .5) {
+  float own = 1.0;
+#ifdef USE_COLOR
+  own = step(length(vColor.rgb - vec3(1.0)), .02); // rig pieces tinted to another material keep their colour
+#endif
+  vec3 q = vObj; float cm = 0.0;
+  if (uCamo > 4.5) cm = smoothstep(.55, .62, sin(q.z * 1.9 + abs(q.x) * .6 + vnoise(q * .5) * 6.0));                // tiger stripes
+  else if (uCamo > 3.5) cm = smoothstep(.2, .28, sin(q.z * .55 + abs(q.x) * .35 + vnoise(q * .25) * 5.0));           // wave
+  else if (uCamo > 2.5) { vec3 d = floor(q * 3.0) / 3.0; cm = step(.53, vnoise(d * .4) * .65 + vnoise(d * 1.1) * .35); } // digital
+  else if (uCamo > 1.5) cm = smoothstep(.52, .55, vnoise(q * .38) * .65 + vnoise(q * .95) * .35);                     // woodland blotches
+  else if (uCamo > .5) {                                                                                               // splinter
+    vec3 a = vec3(q.x * .8 + q.z * .6, q.y, q.z * .8 - q.x * .6), b = vec3(q.x * .45 - q.z * .9, q.y * 1.3, q.z * .45 + q.x * .9);
+    cm = step(.5, fract(hsh(floor(a * .32)) + hsh(floor(b * .42 + 3.1))));
+  }
+  vec3 col = mix(diffuseColor.rgb, uC2 * (diffuseColor.rgb / max(diffuse, vec3(.02))), cm * own);
+  float bl = smoothstep(-.2, -.6, normalize(vObjN).y) * uBellyOn * own;
+  diffuseColor.rgb = mix(col, uBelly * (diffuseColor.rgb / max(diffuse, vec3(.02))), bl);
+}
 {
   vec3 q = vObj;
   float lz = abs(fract(q.z * 0.62 + 0.13) - 0.5);
@@ -125,11 +146,26 @@ export function makeMaterials(paint, teamColor) {
     propDisc: new THREE.MeshBasicMaterial({ map: propDiscTexture(), transparent: true, depthWrite: false, opacity: 0.0, side: THREE.DoubleSide }),
   };
   for (const k in mats) mats[k].name = k;
+  applyCamo(mats, paint);
   // marking palette (baked into decal vertex colours at build time)
   mats.decal.userData.team = new THREE.Color(teamColor ?? paint.accent);
   mats.decal.userData.skin = new THREE.Color(paint.base);
   mats.decal.userData.teamGiven = teamColor != null;
   return mats;
+}
+
+// Livery camouflage and belly on the skin material (colours from livery.js resolveLivery).
+export function applyCamo(mats, paint) {
+  const u = mats.skin.userData.uniforms;
+  u.uCamo.value = paint.camo ?? 0; u.uC2.value.set(paint.c2 ?? paint.base);
+  u.uBellyOn.value = paint.belly != null ? 1 : 0; u.uBelly.value.set(paint.belly ?? paint.base);
+}
+// Live repaint in the hangar (no rebuild): skin, radome, trim and accent colours plus the camo uniforms.
+export function repaint(mats, paint) {
+  mats.skin.color.set(paint.base); mats.radome.color.set(paint.base).multiplyScalar(.94);
+  mats.trim.color.set(paint.trim); mats.accent.color.set(paint.accent);
+  if (mats.rig) mats.rig.color.copy(mats.skin.color);
+  applyCamo(mats, paint);
 }
 
 // Painted markings get the same banded light as the skin underneath them.

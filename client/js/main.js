@@ -2,23 +2,24 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=56';
-import { setStyle, inkU } from './materials.js?v=56';
-import { Hangar } from './hangar.js?v=56';
-import { Battle, makeRoster } from './battle.js?v=56';
-import { Net, DEFAULT_SERVER } from './net.js?v=56';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=56';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=56';
-import { MODES, modeInfo } from './modes.js?v=56';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=56';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=56';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=56';
-import { STAGES } from './stages.js?v=56';
-import { view, updateView } from './view.js?v=56';
-import { TouchControls, isTouch } from './touch.js?v=56';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=56';
-import { Q, setQuality, probeQuality } from './quality.js?v=56';
-import { initMusic } from './music.js?v=56';
+import { GradePass, gradeU } from './grade.js?v=57';
+import { setStyle, inkU } from './materials.js?v=57';
+import { Hangar } from './hangar.js?v=57';
+import { Battle, makeRoster } from './battle.js?v=57';
+import { Net, DEFAULT_SERVER } from './net.js?v=57';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=57';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=57';
+import { MODES, modeInfo } from './modes.js?v=57';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=57';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=57';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=57';
+import { STAGES } from './stages.js?v=57';
+import { view, updateView } from './view.js?v=57';
+import { TouchControls, isTouch } from './touch.js?v=57';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=57';
+import { Q, setQuality, probeQuality } from './quality.js?v=57';
+import { initMusic } from './music.js?v=57';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=57';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -135,7 +136,11 @@ function showParts(id) {
   const ac = byId(id), f = save.fleet[id], eq = f?.eq ?? defaultParts(ac);
   return ac.era === 'jet' ? { ...eq, load: fixLoad(ac, eq, f?.load), pick: pickFor(ac, eq, f?.pick) } : eq;
 }
+// Liveries (livery.js) are saved per aircraft; null = the type's factory paint.
+function liveryOf(id) { return cleanLivery(save.livery?.[id]); }
+function setLivery(id, L) { (save.livery ??= {})[id] = L; persist(); }
 function showAircraft(id, assemble = true) {
+  hangar.setLiveries(Object.fromEntries(Object.keys(save.livery ?? {}).map(k => [k, liveryOf(k)])));
   hangar.setAircraft(id, showParts(id), { assemble });
   const others = AIRCRAFT.filter(a => save.fleet[a.id] && a.id !== id).sort((a, b) => (b.id === save.fav) - (a.id === save.fav) || b.price - a.price);
   hangar.setParked(others.slice(0, 4).map(a => ({ id: a.id, parts: showParts(a.id) })));
@@ -179,8 +184,16 @@ function statRows(ac, parts, previewParts) {
 function renderLeft() {
   $('tabParts').classList.toggle('on', ui.tab === 'parts');
   $('tabFleet').classList.toggle('on', ui.tab === 'fleet');
+  $('tabPaint').classList.toggle('on', ui.tab === 'paint');
   const body = $('leftBody');
-  if (ui.tab === 'parts') {
+  if (ui.tab === 'paint') {
+    const ac = byId(save.current), L = liveryOf(ac.id), cur = L?.scheme ?? 'factory';
+    body.innerHTML = `<div class="sec-h">Paint schemes</div>` + SCHEMES.map(S => {
+      const c = liveryColors(ac, S.id === 'custom' ? (cur === 'custom' ? L : toCustom(ac, L)) : { scheme: S.id });
+      const sw = [c.base, c.c2, c.belly, c.trim, c.accent].map(v => `<i style="background:${hex(v)}"></i>`).join('');
+      return `<button class="scheme ${cur === S.id ? 'on' : ''}" data-scheme="${S.id}"><span class="sw">${sw}</span><span>${esc(S.name)}</span></button>`;
+    }).join('');
+  } else if (ui.tab === 'parts') {
     const ac = byId(save.current), f = myAc();
     let lastG = '';
     body.innerHTML = slotsFor(ac).map(s => {
@@ -230,6 +243,7 @@ function renderRight() {
     $('testBtn')?.addEventListener('click', () => { initAudio(); sfx('buy'); startLobby(ac.id); });
     return;
   }
+  if (ui.tab === 'paint') { renderPaint(R); return; }
   const ac = byId(save.current), f = myAc();
   if (!ui.slot) {
     const SL = slotsFor(ac);
@@ -355,6 +369,48 @@ function refreshHome(assemble = true) {
   if (ui.tab === 'fleet') $('acname').textContent = byId(ui.fleetSel).name.toUpperCase();
 }
 
+const hex = v => '#' + (v >>> 0).toString(16).padStart(6, '0').slice(-6);
+// Paint shop (right panel): your own colours, camouflage, insignia, fin flash, nose art and nose number.
+function renderPaint(R) {
+  const ac = byId(save.current), L = liveryOf(ac.id) ?? { scheme: 'factory' }, col = liveryColors(ac, L), S = schemeById(L.scheme);
+  const { marks } = resolveLivery(ac, L);
+  const camo = L.scheme === 'custom' ? (L.camo ?? 'none') : (S.camo ?? 'none');
+  const opt = (list, v) => list.map(o => `<option value="${o.id}" ${o.id === v ? 'selected' : ''}>${esc(o.name)}</option>`).join('');
+  R.innerHTML = `<h2 class="title">Paint shop</h2><div class="sub">${esc(ac.name)} · ${esc(S.name)}. Pick a scheme on the left, or set your own colours here. Your livery shows in matches, and other pilots see it online.</div>
+    <div class="paint">
+      <div class="sec-h">Colours</div>
+      <label>Main colour<input type="color" data-col="base" value="${hex(col.base)}"></label>
+      <label>Camouflage colour<input type="color" data-col="c2" value="${hex(col.c2)}"></label>
+      <label>Underside<input type="color" data-col="belly" value="${hex(col.belly)}"></label>
+      <label>Trim<input type="color" data-col="trim" value="${hex(col.trim)}"></label>
+      <label>Markings and accent<input type="color" data-col="accent" value="${hex(col.accent)}"></label>
+      <label>Camouflage pattern<select data-k="camo">${opt(CAMO, camo)}</select></label>
+      <div class="sec-h">Insignia</div>
+      <label>Wing and fuselage emblem<select data-k="emblem">${opt(EMBLEMS, L.emblem ?? 'emblem')}</select></label>
+      <label>Fin flash<select data-k="fin">${opt(FINS, marks.fin ?? 'factory')}${marks.fin ? '' : '<option value="factory" selected>Type default</option>'}</select></label>
+      <label>Shark mouth nose art<input type="checkbox" data-k="shark" ${marks.shark ? 'checked' : ''}></label>
+      <label>Nose number<input type="text" data-k="modex" maxlength="4" placeholder="auto" value="${esc(L.modex ?? '')}"></label>
+      <button class="cta alt" id="paintReset">Back to factory paint</button>
+    </div>`;
+}
+function paintEdit(k, v, live = false) {
+  const ac = byId(save.current); let L = liveryOf(ac.id) ?? { scheme: 'factory' };
+  if (['base', 'c2', 'belly', 'trim', 'accent', 'camo'].includes(k) && L.scheme !== 'custom') L = toCustom(ac, L);
+  L = { ...L, [k]: v };
+  if (k === 'fin' && v === 'factory') delete L.fin;
+  if (k === 'modex' && !v) delete L.modex;
+  setLivery(ac.id, L);
+  if (live) { hangar.repaintLive(liveryOf(ac.id)); return; }
+  showAircraft(ac.id, false); renderLeft(); renderRight();
+}
+$('right').addEventListener('input', e => { const c = e.target.closest('[data-col]'); if (c) paintEdit(c.dataset.col, parseInt(c.value.slice(1), 16), true); });
+$('right').addEventListener('change', e => {
+  const c = e.target.closest('[data-col]'); if (c) { paintEdit(c.dataset.col, parseInt(c.value.slice(1), 16)); return; }
+  const k = e.target.closest('[data-k]'); if (!k) return;
+  paintEdit(k.dataset.k, k.type === 'checkbox' ? k.checked : k.value); sfx('click');
+});
+$('right').addEventListener('click', e => { if (e.target.id === 'paintReset') { setLivery(save.current, null); sfx('click'); showAircraft(save.current, false); renderLeft(); renderRight(); } });
+
 let toastT;
 function toast(text) {
   let el = document.querySelector('.toast');
@@ -365,10 +421,14 @@ function toast(text) {
 
 $('leftBody').addEventListener('click', e => {
   const fv = e.target.closest('[data-fav]'); if (fv) { e.stopPropagation(); toggleFav(fv.dataset.fav); return; }
+  const sc = e.target.closest('[data-scheme]'); if (sc) { const ac = byId(save.current), L = liveryOf(ac.id) ?? {}, id = sc.dataset.scheme;
+    setLivery(ac.id, id === 'custom' ? toCustom(ac, L) : { scheme: id, emblem: L.emblem, fin: L.fin, shark: L.shark, modex: L.modex }); // a preset keeps your insignia choices
+    sfx('click'); showAircraft(ac.id, false); renderLeft(); renderRight(); return; }
   const s = e.target.closest('[data-slot]'); if (s) { selectSlot(ui.slot === s.dataset.slot ? null : s.dataset.slot); return; }
   const a = e.target.closest('[data-ac]'); if (a) { ui.fleetSel = a.dataset.ac; if (save.fleet[a.dataset.ac]) { save.current = a.dataset.ac; persist(); } sfx('click'); if (isSheet()) openSheet(true); showAircraft(a.dataset.ac); renderLeft(); renderRight(); renderFav(); $('acname').textContent = byId(a.dataset.ac).name.toUpperCase(); }
 });
 $('tabParts').addEventListener('click', () => { if (ui.tab === 'parts') return; ui.tab = 'parts'; sfx('click'); refreshHome(hangar.id !== save.current); });
+$('tabPaint').addEventListener('click', () => { if (ui.tab === 'paint') return; if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq); ui.tab = 'paint'; ui.slot = null; ui.preview = null; sfx('click'); hangar.highlight(null); refreshHome(hangar.id !== save.current); });
 $('tabFleet').addEventListener('click', () => { if (ui.tab === 'fleet') return; if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq); ui.tab = 'fleet'; ui.slot = null; ui.preview = null; ui.fleetSel = save.current; sfx('click'); hangar.highlight(null); renderAll(); });
 $('favBtn').addEventListener('click', () => { const id = viewingId(); if (save.fleet[id]) toggleFav(id); });
 $('muteBtn').addEventListener('click', () => { initAudio(); setMuted(!muted); renderTop(); });
@@ -460,7 +520,7 @@ function renderLoadout(hint = '', el = $('loadout')) {
 function loadoutClick(e) {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
   const el = e.currentTarget, swap = el.id === 'swapLoad';
-  if (b.id === 'swapApply') { battle?.requestSwap({ ac: save.current, parts: myAc().eq, load: curLoad(), pick: curPick() }); sfx('buy'); renderSwap(); return; }
+  if (b.id === 'swapApply') { battle?.requestSwap({ ac: save.current, parts: myAc().eq, load: curLoad(), pick: curPick(), livery: liveryOf(save.current) }); sfx('buy'); renderSwap(); return; }
   if (b.id === 'readyBtn' && net?.room) { onlineReady(); return; }
   if (b.id === 'readyBtn') { lobbyReady = true; sfx('buy'); renderLoadout(); if (lobbyFull) countdown(); else $('lobbyStatus').textContent = 'Ready. Waiting for the lobby to fill…'; return; }
   const ac = byId(testId || save.current), f = testId ? (save.fleet[testId] ??= { eq: loadoutParts(), own: {} }) : myAc(), w = b.dataset.w;
@@ -550,7 +610,7 @@ function beginBattle() {
     $('help').style.display = 'block';
   }
   const online = netMatch; netMatch = null;
-  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, gAssist: !!save.gAssist, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, pick: curPick(), load: curLoad() }, endBattle);
+  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, livery: liveryOf(testId || save.current), invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, gAssist: !!save.gAssist, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, pick: curPick(), load: curLoad() }, endBattle);
   battle.resize(view.w, view.h);
   renderer.shadowMap.enabled = false;
 }
@@ -719,7 +779,7 @@ let net = null, netMatch = null;
 const onlineMode = () => (save.modeSel === 'mission' ? 'sector' : save.modeSel);
 function myProfile() {
   const ac = save.current, f = save.fleet[ac];
-  return { ac, parts: f.eq, load: curLoad(), pick: pickFor(byId(ac), f.eq, f.pick), ready: lobbyReady, mode: onlineMode(), stage: save.stageSel };
+  return { ac, parts: f.eq, load: curLoad(), pick: pickFor(byId(ac), f.eq, f.pick), livery: liveryOf(ac), ready: lobbyReady, mode: onlineMode(), stage: save.stageSel };
 }
 function sendProfile() { net?.profile(myProfile()); }
 $('onlineBtn').addEventListener('click', () => {
@@ -770,7 +830,7 @@ function onlineReady() {
   if (waiting.length) { $('lobbyStatus').textContent = `Waiting for ${waiting.map(p => p.name).join(', ')} to press READY`; sfx('click'); return; }
   const P = net.room.players.find(p => p.id === net.id).profile;
   const S = { mode: P.mode, stage: P.stage };
-  const humans = net.room.players.filter(p => p.profile).map(p => ({ id: p.id, team: p.team, name: p.name, ac: p.profile.ac, parts: p.profile.parts, load: p.profile.load, pick: p.profile.pick }));
+  const humans = net.room.players.filter(p => p.profile).map(p => ({ id: p.id, team: p.team, name: p.name, ac: p.profile.ac, parts: p.profile.parts, load: p.profile.load, pick: p.profile.pick, livery: cleanLivery(p.profile.livery) }));
   humans.sort((a, b) => (b.id === net.id) - (a.id === net.id)); // the host's aircraft sets the bots' tier
   net.start({ mode: S.mode, stage: S.stage, roster: makeRoster(S, humans) });
 }
