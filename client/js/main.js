@@ -1,29 +1,29 @@
-import { boardHTML } from './scoreboard.js?v=77';
+import { boardHTML } from './scoreboard.js?v=80';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=77';
-import { setStyle, inkU } from './materials.js?v=77';
-import { Hangar } from './hangar.js?v=77';
-import { Battle, makeRoster } from './battle.js?v=77';
-import { Net, DEFAULT_SERVER } from './net.js?v=77';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=77';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=77';
-import { MODES, modeInfo } from './modes.js?v=77';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=77';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=77';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=77';
-import { STAGES } from './stages.js?v=77';
-import { view, updateView } from './view.js?v=77';
-import { TouchControls, isTouch } from './touch.js?v=77';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=77';
-import { Q, setQuality, probeQuality } from './quality.js?v=77';
-import { initMusic } from './music.js?v=77';
-import { Score } from './score.js?v=77';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=77';
-import { useCustomModel } from './models.js?v=77';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=77';
+import { GradePass, gradeU } from './grade.js?v=80';
+import { setStyle, inkU } from './materials.js?v=80';
+import { Hangar } from './hangar.js?v=80';
+import { Battle, makeRoster } from './battle.js?v=80';
+import { Net, DEFAULT_SERVER } from './net.js?v=80';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=80';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=80';
+import { MODES, modeInfo } from './modes.js?v=80';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=80';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=80';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=80';
+import { STAGES } from './stages.js?v=80';
+import { view, updateView } from './view.js?v=80';
+import { TouchControls, isTouch } from './touch.js?v=80';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=80';
+import { Q, setQuality, probeQuality } from './quality.js?v=80';
+import { initMusic } from './music.js?v=80';
+import { Score } from './score.js?v=80';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=80';
+import { useCustomModel } from './models.js?v=80';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=80';
 const score = new Score(), music = initMusic(score);
 
 const $ = id => document.getElementById(id);
@@ -497,7 +497,7 @@ function renderPaint(R) {
       <label>Camouflage pattern<select data-k="camo">${opt(CAMO, camo)}</select></label>
       <div class="sec-h">Insignia</div>
       <label>Wing and fuselage emblem<select data-k="emblem">${opt(EMBLEMS, marks.emblem ?? 'emblem')}</select></label>
-      <label>Fin flash<select data-k="fin">${opt(FINS, marks.fin ?? 'factory')}${marks.fin ? '' : '<option value="factory" selected>Type default</option>'}</select></label>
+      <label>Fin flash<select data-k="fin">${opt(FINS, (marks.fin === 'auto' ? null : marks.fin) ?? 'factory')}${marks.fin && marks.fin !== 'auto' ? '' : '<option value="factory" selected>Type default</option>'}</select></label>
       <label>Shark mouth nose art<input type="checkbox" data-k="shark" ${marks.shark ? 'checked' : ''}></label>
       <label>Nose number<input type="text" data-k="modex" maxlength="4" placeholder="auto" value="${esc(L.modex ?? '')}"></label>
       <button class="cta alt" id="paintReset">Back to factory paint</button>
@@ -983,30 +983,65 @@ $('onlineBtn').addEventListener('click', () => {
   const shown = hangar.id || save.current;
   if (!save.fleet[shown]) { toast(`Buy the ${byId(shown).name} first: online matches use aircraft you own`); return; }
   save.current = shown; persist();
-  $('netServer').value = save.server || DEFAULT_SERVER; $('netMsg').textContent = '';
-  mode = 'online'; show('online');
+  $('netServer').value = save.server || DEFAULT_SERVER; $('netMsg').textContent = ''; $('netPublic').checked = save.netPublic ?? true;
+  mode = 'online'; show('online'); refreshRooms(true); showRejoin();
 });
-$('netClose').addEventListener('click', () => { mode = 'home'; show('home'); sfx('click'); });
-async function netConnect() {
+// rejoin after a reload or crash: the seat is held on the server for 2 minutes after the drop
+const SEAT_KEY = 'aw.seat';
+function heldSeat() { try { const s = JSON.parse(sessionStorage.getItem(SEAT_KEY)); return s && Date.now() - s.t < 115e3 ? s : null; } catch { return null; } }
+function showRejoin() { const s = heldSeat(); $('netRejoin').style.display = s ? '' : 'none'; if (s) $('netRejoin').textContent = `REJOIN MATCH · ROOM ${s.code}`; }
+addEventListener('pagehide', () => { if (battle?.net && battle._seat) sessionStorage.setItem(SEAT_KEY, JSON.stringify({ ...battle._seat, t: Date.now() })); });
+$('netRejoin').addEventListener('click', async () => {
+  const s = heldSeat(); if (!s) { showRejoin(); return; }
+  $('netServer').value = s.url; if (!(await netConnect())) return;
+  const ok = await new Promise(res => { const a = net.on('rejoined', m => { a(); b(); res(m); }), b = net.on('err', () => { a(); b(); res(null); }); net.rejoin(s.code, s.token); });
+  sessionStorage.removeItem(SEAT_KEY); showRejoin();
+  if (ok) { clearInterval(roomsT); onlineStart(ok.settings); }
+});
+$('netClose').addEventListener('click', () => { clearInterval(roomsT); mode = 'home'; show('home'); sfx('click'); });
+// the public room list: polled every 5 s while the Online screen is open
+let roomsT = 0;
+const STAGE_NAME = id => STAGES.find(x => x.id === id)?.name ?? '';
+async function refreshRooms(start) {
+  if (start) { clearInterval(roomsT); roomsT = setInterval(() => { if (mode === 'online') refreshRooms(); else clearInterval(roomsT); }, 5000); }
+  if (!/^wss?:\/\//.test($('netServer').value.trim())) { $('netRooms').innerHTML = '<div style="color:var(--mute)">Enter the match server address to see open matches.</div>'; return; }
+  if (!net?.open && !(await netConnect(true))) return;
+  net.list();
+}
+function renderRooms(list) {
+  const el = $('netRooms');
+  if (!list.length) { el.innerHTML = '<div style="color:var(--mute)">No open matches right now. Quick Play starts one.</div>'; return; }
+  el.innerHTML = list.map(r => `<button class="b" data-room="${r.code}" style="display:flex;justify-content:space-between;gap:8px;text-align:left;min-height:40px"><span><b>${esc(r.host)}</b> · ${esc(MODES.find(x => x.id === r.mode)?.name ?? 'Match')} · ${esc(STAGE_NAME(r.stage))}</span><span>${r.players}/${r.max}</span></button>`).join('');
+}
+$('netRefresh').addEventListener('click', () => { sfx('click'); refreshRooms(); });
+$('netPublic').addEventListener('change', () => { save.netPublic = $('netPublic').checked; persist(); });
+$('netRooms').addEventListener('click', async e => {
+  const b = e.target.closest('[data-room]'); if (!b) return;
+  if (!(await netConnect())) return; net.join(b.dataset.room, save.callsign); if (await joined()) { clearInterval(roomsT); openOnlineLobby(); }
+});
+$('netQuick').addEventListener('click', async () => { if (!(await netConnect())) return; net.quick(save.callsign); if (await joined()) { clearInterval(roomsT); openOnlineLobby(); } });
+async function netConnect(quiet) {
   const url = $('netServer').value.trim();
   if (!/^wss?:\/\//.test(url)) { $('netMsg').textContent = 'Enter the match server address (wss://…)'; return null; }
   save.server = url; persist();
   if (net?.open) return net;
-  $('netMsg').textContent = 'Connecting…';
+  if (!quiet) $('netMsg').textContent = 'Connecting…';
   try {
     net = await new Net().connect(url);
     net.on('room', () => { if (mode === 'lobby' && $('lobby').classList.contains('online')) renderOnlineLobby(); });
     net.on('err', m => { $('netMsg').textContent = m.msg; });
+    net.on('rooms', m => renderRooms(m.rooms ?? []));
+    $('netMsg').textContent = '';
     net.on('start', m => onlineStart(m.settings));
     net.on('closed', () => { if (mode === 'lobby') { toast('Lost the connection to the match server'); leaveOnline(); } });
     return net;
-  } catch (e) { $('netMsg').textContent = e.message; net = null; return null; }
+  } catch (e) { if (!quiet) $('netMsg').textContent = e.message; else $('netRooms').innerHTML = `<div style="color:var(--mute)">${esc(e.message)}</div>`; net = null; return null; }
 }
 function joined() { return new Promise(ok => { const a = net.on('room', () => { a(); b(); ok(true); }), b = net.on('err', () => { a(); b(); ok(false); }); }); }
-$('netCreate').addEventListener('click', async () => { if (!(await netConnect())) return; net.create(save.callsign); if (await joined()) openOnlineLobby(); });
+$('netCreate').addEventListener('click', async () => { if (!(await netConnect())) return; net.create(save.callsign, $('netPublic').checked); if (await joined()) { clearInterval(roomsT); openOnlineLobby(); } });
 $('netJoin').addEventListener('click', async () => {
   const code = $('netCode').value.trim().toUpperCase(); if (code.length !== 4) { $('netMsg').textContent = 'Room codes have 4 letters'; return; }
-  if (!(await netConnect())) return; net.join(code, save.callsign); if (await joined()) openOnlineLobby();
+  if (!(await netConnect())) return; net.join(code, save.callsign); if (await joined()) { clearInterval(roomsT); openOnlineLobby(); }
 });
 function openOnlineLobby() {
   testId = null; lobbyReady = false; testLoad = null;
@@ -1048,6 +1083,7 @@ function renderOnlineLobby() {
 function onlineStart(settings) {
   if (!net) return;
   netMatch = { net, roster: settings.roster, mode: settings.mode, stage: settings.stage };
+  sessionStorage.removeItem(SEAT_KEY);
   $('lobby').classList.remove('online');
   startBattle();
 }

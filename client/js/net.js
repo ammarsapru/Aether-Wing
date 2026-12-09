@@ -13,12 +13,14 @@ export class Net {
   connect(url) {
     return new Promise((ok, fail) => {
       let ws;
+      this.url = url;
       try { ws = this.ws = new WebSocket(url); } catch (e) { fail(new Error('Bad server address')); return; }
       const to = setTimeout(() => { fail(new Error('Server did not answer')); try { ws.close(); } catch { } }, 6000);
       ws.onmessage = ev => {
         let m; try { m = JSON.parse(ev.data); } catch { return; }
-        if (m.t === 'hi') { this.id = m.id; this.open = true; clearTimeout(to); ok(this); return; }
-        if (m.t === 'room') this.room = m;
+        if (m.t === 'hi') { this.id = m.id; this.token = m.token; this.open = true; clearTimeout(to); ok(this); return; }
+        if (m.t === 'room') { this.room = m; this.code = m.code; }
+        if (m.t === 'rejoined') { this.id = m.id; this.code = m.code; } // back in our old seat: our old player id
         if (m.t === 'left' && this.room) this.room.host = m.host;
         this.emit(m.t, m);
       };
@@ -27,11 +29,16 @@ export class Net {
     });
   }
   send(m) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }
-  create(name) { this.send({ t: 'create', name }); }
+  create(name, pub = false) { this.send({ t: 'create', name, public: pub }); }
+  list() { this.send({ t: 'list' }); }
+  quick(name) { this.send({ t: 'quick', name }); }
+  rejoin(code, token) { this.send({ t: 'rejoin', code, token }); }
+  // what a rejoin needs, kept for this browser tab: survives a reload, not a closed tab
+  seat() { return this.code ? { url: this.url, code: this.code, token: this.token, t: Date.now() } : null; }
   join(code, name) { this.send({ t: 'join', code, name }); }
   profile(profile, team) { this.send({ t: 'profile', profile, team }); }
   start(settings) { this.send({ t: 'start', settings }); }
   endMatch() { this.send({ t: 'end' }); }
-  leave() { this.send({ t: 'leave' }); this.room = null; }
+  leave() { this.send({ t: 'leave' }); this.room = null; this.code = null; }
   close() { try { this.ws?.close(); } catch { } this.ws = null; this.room = null; this.open = false; }
 }

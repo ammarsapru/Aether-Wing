@@ -1,6 +1,7 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=77';
+import { traitsOf } from './traits.js?v=80';
+import { COMBAT } from './combat.js?v=80';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.
@@ -552,6 +553,15 @@ for (const v of VARIANTS) {
   const i = AIRCRAFT.findIndex(a => a.id === v.variantOf), b = AIRCRAFT[i];
   let at = i + 1; while (AIRCRAFT[at]?.variantOf === v.variantOf) at++; // after the parent and its earlier variants
   AIRCRAFT.splice(at, 0, { ...b, ...v, real: { ...b.real, ...v.real }, stats: { ...b.stats, ...v.stats }, paint: { ...b.paint, ...v.paint } });
+}
+// factory paint: each type's real combat scheme (combat.js)
+// Jets: leading-edge strips and tip caps in a darker shade of the skin (not a bright accent colour);
+// the old accent colour stays as the formation-light glow.
+const shadeHex = (h, k) => ((((h >> 16) & 255) * k) << 16) | ((((h >> 8) & 255) * k) << 8) | ((h & 255) * k);
+for (const a of AIRCRAFT) {
+  const c = COMBAT[a.id] ?? COMBAT[a.variantOf]; if (!c) continue;
+  a.paint = { ...a.paint, ...c, glow: a.paint.glow ?? a.paint.accent };
+  if (a.era === 'jet') { a.paint.accent = c.accent ?? shadeHex(c.base, .78); a.paint.trim = c.trim ?? shadeHex(c.base, .7); }
 }
 export const baseOf = ac => ac?.variantOf ?? ac?.id;
 

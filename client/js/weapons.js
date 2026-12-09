@@ -3,7 +3,7 @@
 // A loadout is one weapon TYPE per station PAIR (left + right pylon), plus a pick: the real store flown for
 // each type (arsenal.js). Pair counts and the stores each aircraft may carry come from its real carriage.
 // Pair 0 is the light outer station on jets: it only takes light stores (IR missiles, rockets).
-import { ARSENAL, armsOf, armsTier, storesOf } from './arsenal.js?v=77';
+import { ARSENAL, armsOf, armsTier, storesOf } from './arsenal.js?v=80';
 
 // per: stores carried per PAIR. gen: earliest tier (index into GENS) that can carry it.
 // cls: AA missile family for battle.js (SR = IR, MR = radar, LR = long-range radar). ag: air-to-ground.

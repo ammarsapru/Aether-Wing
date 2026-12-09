@@ -2,14 +2,14 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=77';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=77';
-import { resolveLivery, liveryKey } from './livery.js?v=77';
-import { tagPaint, paintAt } from './paint.js?v=77';
-import { Stamper } from './decals.js?v=77';
-import { byId, defaultParts } from './data.js?v=77';
-import { storeParts, storeDims } from './storegeo.js?v=77';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=77';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=80';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=80';
+import { resolveLivery, liveryKey } from './livery.js?v=80';
+import { tagPaint, paintAt } from './paint.js?v=80';
+import { Stamper } from './decals.js?v=80';
+import { byId, defaultParts } from './data.js?v=80';
+import { storeParts, storeDims } from './storegeo.js?v=80';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=80';
 
 const D = Math.PI / 180;
 
@@ -2103,10 +2103,10 @@ const MARKS = {
   f4tr: { modex: '73-1023', code: 'TR', serial: '73-1023', fin: 'flag' },
   m5pa: { modex: '91-127', code: 'PA', serial: '91-127', fin: 'flag' },
   nf5: { modex: '70-3020', code: 'TS', serial: '70-3020', fin: 'band' },
-  gr4: { modex: 'ZA-461', code: 'TN', serial: 'ZA-461', fin: 'flag' },
+  gr4: { modex: 'ZA-461', code: 'TN', serial: 'ZA-461', fin: 'flag', lowvis: true },
   j11b: { modex: '20325', code: 'BY', serial: '20325', fin: 'flag', bigNose: true },
   f35b: { modex: '048', code: '617', serial: 'ZM148', fin: 'bar', lowvis: true },
-  j20s: { modex: '2051', code: 'MD', serial: '78-051', fin: 'bar', lowvis: true },
+  j20s: { modex: '2051', code: 'MD', serial: '78-051', fin: 'bar' },
   kestrel: { modex: '44', code: 'KS', fin: 'band' },
   gale: { modex: '12', code: 'GL', fin: 'band' },
   p400: { modex: '17', code: 'BX', fin: 'band', tint: 0x7a7f52 },
@@ -2114,7 +2114,7 @@ const MARKS = {
   fw190: { modex: '12', code: 'FW', fin: 'band', tint: 0xe8b923 },
   yak3: { modex: '100', code: 'YK', fin: 'band', tint: 0xd8312b },
   reisen: { modex: '21', code: 'HY', fin: 'band', tint: 0xd8d2bc },
-  lance: { modex: '401', code: 'AW', serial: '87-401', fin: 'band' },
+  lance: { modex: '401', code: 'AW', serial: '87-401', fin: 'band', lowvis: true },
   thunder: { modex: '117', code: 'TD', serial: '17-117', fin: 'stripes' },
   borei: { modex: '27', code: 'BR', serial: '0327', fin: 'bolt', bigNose: true, tint: 0x2d5f9e },
   su30: { modex: '30', code: 'SU', serial: '0330', fin: 'bolt', bigNose: true, tint: 0x5a6e3a },
@@ -2144,7 +2144,7 @@ const MARKS = {
   f4e: { modex: 'SJ', code: 'SJ', serial: '68-0303', fin: 'band', tint: 0x55604f },
   mig23: { modex: '23', code: 'FG', serial: '2323', fin: 'bolt', tint: 0x8a3b3b },
   kaan: { modex: '01', code: 'KN', serial: '28-001', fin: 'bar', lowvis: true },
-  su75: { modex: '75', code: 'CM', serial: '0175', fin: 'bolt', lowvis: true },
+  su75: { modex: '75', code: 'CM', serial: '0175', fin: 'bolt' },
   tejas: { modex: 'LA-5', code: 'LA', serial: 'LA-5025', fin: 'bolt', tint: 0x3b5fa8 },
   amca: { modex: 'AM-1', code: 'AM', serial: 'AM-001', fin: 'bar', lowvis: true },
   pfx: { modex: '01', code: 'AZ', serial: 'AZM-01', fin: 'bar', lowvis: true },
@@ -2152,21 +2152,21 @@ const MARKS = {
   j10: { modex: '101', code: 'JC', serial: '10-101', fin: 'stripes' },
   rafale: { modex: '113', code: 'RC', serial: '113-RC', fin: 'checker' },
   f35: { modex: '035', code: 'LV', serial: '19-5035', fin: 'bar', lowvis: true },
-  j35: { modex: '350', code: 'JX', serial: '35-350', fin: 'bar', lowvis: true },
+  j35: { modex: '350', code: 'JX', serial: '35-350', fin: 'bar' },
   wraith: { modex: '022', code: 'WX', serial: '09-4022', fin: 'bar', lowvis: true },
-  f15: { modex: '015', code: 'EG', serial: '84-015', fin: 'band' },
+  f15: { modex: '015', code: 'EG', serial: '84-015', fin: 'band', lowvis: true },
   mig29: { modex: '29', code: 'FL', serial: '2909', fin: 'bolt', bigNose: true, tint: 0x3b7a4a },
-  typhoon: { modex: '120', code: 'TY', serial: 'ZK-120', fin: 'stripes' },
-  f14: { modex: '201', code: 'TC', serial: '16-201', fin: 'band' },
+  typhoon: { modex: '120', code: 'TY', serial: 'ZK-120', fin: 'stripes', lowvis: true },
+  f14: { modex: '201', code: 'TC', serial: '16-201', fin: 'band', lowvis: true },
   m2k: { modex: '5-0', code: 'MR', serial: '2-38', fin: 'checker' },
-  a10: { modex: '10', code: 'WP', serial: '80-210', fin: 'band', tint: 0x6b746a },
+  a10: { modex: '10', code: 'WP', serial: '80-210', fin: 'band', tint: 0x6b746a, lowvis: true },
   su25: { modex: '25', code: 'GR', serial: '0925', fin: 'bolt', bigNose: true, tint: 0x8a7d5a },
   harrier: { modex: '07', code: 'HR', serial: 'XZ-997', fin: 'band', tint: 0x55604f },
   mirage5: { modex: '5-1', code: 'MV', serial: '5-11', fin: 'checker', tint: 0x9a7b4f },
-  f18: { modex: '300', code: 'HN', serial: '16-300', fin: 'stripes' },
+  f18: { modex: '300', code: 'HN', serial: '16-300', fin: 'stripes', lowvis: true },
   gripen: { modex: '39', code: 'GR', serial: '39-208', fin: 'bolt' },
-  su57: { modex: '57', code: 'FN', serial: '0157', fin: 'bolt', bigNose: true, lowvis: true },
-  j20: { modex: '2021', code: 'MD', serial: '78-021', fin: 'bar', lowvis: true },
+  su57: { modex: '57', code: 'FN', serial: '0157', fin: 'bolt', bigNose: true },
+  j20: { modex: '2021', code: 'MD', serial: '78-021', fin: 'bar' },
 };
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // Fuselage (+spine) skin height at station z
@@ -2182,18 +2182,33 @@ function fusAt(C, z, which) {
   const f = get(C.fus) ?? 0, sp = C.spine && which === 'top' ? get(C.spine) : null;
   return sp != null ? Math.max(f, sp) : f;
 }
-const NAT_TINT = new THREE.Color(1, 1, 1), LOWVIS_NAT = new THREE.Color(.5, .52, .55); // stealth jets: subdued national marks
+const NAT_TINT = new THREE.Color(1, 1, 1);
+// Where each air force puts its national marking and how big (metres): fuselage (0: none), wing, and the
+// fin ('flag': the fin flash, 'star': the national star, 'none'). US: upper left and lower right wing.
+// Russian and Soviet stars go on the fins and under the wings, Chinese on the fins and wings.
+const NAT_RULE = {
+  us: { fin: 'none', fus: .75, wing: .95, split: true }, usw: { fin: 'none', fus: 1.0, wing: 1.2, split: true },
+  uk: { fin: 'flag', fus: .85, wing: .95 }, ukw: { fin: 'flag', fus: 1.0, wing: 1.2 },
+  fr: { fin: 'flag', fus: .8, wing: .95 }, de: { fin: 'flag', fus: .8, wing: .95 }, dew: { fin: 'none', fus: .9, wing: 1.1 },
+  ru: { fin: 'star', fus: 0, wing: 1.2, under: true, finCell: 'nat_ru', finH: 1.05 }, su: { fin: 'star', fus: 0, wing: 1.2, under: true, finCell: 'nat_su', finH: 1.05 },
+  cn: { fin: 'star', fus: 0, wing: 1.05, finCell: 'flag_cn', finH: .95 },
+  in: { fin: 'flag', fus: .8, wing: .95 }, pk: { fin: 'flag', fus: .8, wing: .95 }, tr: { fin: 'flag', fus: .8, wing: .95 },
+  se: { fin: 'none', fus: .75, wing: .95 }, jp: { fin: 'none', fus: .85, wing: 1.1 },
+};
+const natRule = n => NAT_RULE[n] ?? NAT_RULE.us;
 const MOUTH = new THREE.Color(0x4a0c10); // shark-mouth nose art: a dark open mouth reads on any paint
 function palette(id, mats) {
   const ud = mats.decal.userData, skin = ud.skin.clone();
   const mk = { ...(MARKS[id] ?? MARKS[JET_CFG[id]?.rigId] ?? { modex: '100', code: 'AW', serial: '100', fin: 'band' }), ...(ud.mk ?? {}) }; // livery overrides (livery.js)
   mk.emblem ??= 'emblem'; mk.nat = mk.emblem.startsWith('nat_'); // national markings carry their own colours
+  const rule = natRule(mk.nation ?? 'us');
+  if (!mk.fin || mk.fin === 'auto') mk.fin = rule.fin === 'none' ? (['bar', 'band'].includes(MARKS[id]?.fin) ? MARKS[id].fin : 'none') : 'flag';
   const team = !ud.teamGiven && mk.tint != null ? new THREE.Color(mk.tint) : ud.team.clone();
-  if (mk.lowvis) { // tone-on-tone greys with a hint of team hue
+  if (mk.lowvis) { // tone-on-tone greys with a hint of team hue; national marks from their grey copies (decals.js lv_)
     const ink = skin.clone().multiplyScalar(.6);
-    return { mk, natTint: LOWVIS_NAT, ink, team: ink.clone().lerp(team, .3), red: ink.clone().multiplyScalar(.85), yel: ink.clone().multiplyScalar(1.2), white: skin.clone().multiplyScalar(1.12) };
+    return { mk, rule, nat: n => 'lv_' + n, natTint: skin.clone().multiplyScalar(.74), ink, team: ink.clone().lerp(team, .3), red: ink.clone().multiplyScalar(.85), yel: ink.clone().multiplyScalar(1.2), white: skin.clone().multiplyScalar(1.12) };
   }
-  return { mk, natTint: NAT_TINT, ink: new THREE.Color(mk.ink ?? 0x23272c), team, red: new THREE.Color(0xc8321f), yel: new THREE.Color(0xe8b923), white: new THREE.Color(0xf2f2ee) };
+  return { mk, rule, nat: n => n, natTint: NAT_TINT, ink: new THREE.Color(mk.ink ?? 0x23272c), team, red: new THREE.Color(0xc8321f), yel: new THREE.Color(0xe8b923), white: new THREE.Color(0xf2f2ee) };
 }
 
 // External stores by weapon id (weapons.js): [length, radius] and the geometry hung on a pylon.
@@ -2307,11 +2322,11 @@ function buildJet(ac, parts, mats) {
           S.stamp(fusG, 'teeth', V3(sx * 6, sh.y, sh.z), side, up, sh.h, P.white, { flip: sx < 0 });
         }
       }
-      if (mk.nat) { // national marking on the intake sides (or the fuselage sides behind the cockpit)
-        const side = intakeG.filter(it => !C.inlets?.[0]?.center);
-        if (side.length) for (const it of side) S.stamp(it.geo, mk.emblem, V3(it.x + it.sx * 6, it.y + .05, it.z - 1.6), V3(-it.sx, 0, 0), up, .8, P.natTint);
+      if (mk.nat && P.rule.fus) { // national marking on the intake sides (or the fuselage sides behind the cockpit)
+        const side = intakeG.filter(it => !C.inlets?.[0]?.center), em = P.nat(mk.emblem);
+        if (side.length) for (const it of side) S.stamp(it.geo, em, V3(it.x + it.sx * 6, it.y + .05, it.z - 1.6), V3(-it.sx, 0, 0), up, P.rule.fus, P.natTint);
         else for (const sx of [1, -1]) { const zf = cz.z1 - .9, hb = fusAt(C, zf, 'bot'), ht = fusAt(C, zf, 'top');
-          S.stamp(fusG, mk.emblem, V3(sx * 6, hb + (ht - hb) * .5, zf), V3(-sx, 0, 0), up, Math.min(.9, (ht - hb) * .55), P.natTint); }
+          S.stamp(fusG, em, V3(sx * 6, hb + (ht - hb) * .5, zf), V3(-sx, 0, 0), up, Math.min(P.rule.fus, (ht - hb) * .5), P.natTint); }
       }
       for (const it of intakeG) S.stamp(it.geo, 'chevron', V3(it.x + it.sx * 6, it.y, it.z), V3(-it.sx, 0, 0), V3(0, 0, -1), .3, P.red);
     }
@@ -2424,8 +2439,14 @@ function buildJet(ac, parts, mats) {
       const S = new Stamper(B), P = palette(ac.id, mats), down = V3(0, -1, 0), fwd = V3(0, 0, 1);
       const [wl, wr] = wgs;
       for (const [g, sx] of [[wl, 1], [wr, -1]]) {
-        const s = W.s0 + (W.s1 - W.s0) * .5, h = Math.min(ch(s) * .5, 1.5);
-        if (P.mk.emblem !== 'none') S.stamp(g, P.mk.lowvis && P.mk.emblem === 'emblem' ? 'emblemLo' : P.mk.emblem, V3(sx * s, W.y + 5, fr(s) - ch(s) * .42), down, fwd, h, P.mk.nat ? P.natTint : P.team);
+        const s = W.s0 + (W.s1 - W.s0) * .55, h = Math.min(ch(s) * .42, P.mk.nat ? P.rule.wing : .9);
+        if (P.mk.emblem !== 'none') {
+          const em = P.mk.nat ? P.nat(P.mk.emblem) : P.mk.lowvis && P.mk.emblem === 'emblem' ? 'emblemLo' : P.mk.emblem, col = P.mk.nat ? P.natTint : P.team, z = fr(s) - ch(s) * .45;
+          // under the wing (Russian, Soviet; US on the right wing), else on top
+          const under = P.mk.nat && (P.rule.under || (P.rule.split && sx < 0));
+          if (under) S.stamp(g, em, V3(sx * s, W.y - 5, z), V3(0, 1, 0), fwd, h, col, { flip: true });
+          else S.stamp(g, em, V3(sx * s, W.y + 5, z), down, fwd, h, col);
+        }
         const s2 = W.s0 + .7;
         S.stamp(g, 'NOSTEP', V3(sx * s2, W.y + 5, fr(s2) - ch(s2) * .62), down, fwd, .11, P.mk.lowvis ? P.ink : P.ink);
       }
@@ -2522,7 +2543,8 @@ function buildJet(ac, parts, mats) {
         for (const sd of [1, -1]) {
           const dir = nrm.clone().multiplyScalar(-sd), off = nrm.clone().multiplyScalar(sd * 4);
           const a = pt(.74, .52);
-          if (mk.fin === 'none') { /* no fin flash */ } else if (mk.fin === 'flag') S.stamp(f, 'flag_' + (mk.nation ?? 'us'), a.p.clone().add(off), dir, span, Math.min(a.ch * .3, .62), P.natTint); else if (mk.fin === 'band' || mk.fin === 'bar') S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, mk.fin === 'bar' ? .14 : .3, P.team, { w: a.ch * .95 });
+          if (mk.fin === 'none') { /* no fin flash */ } else if (mk.fin === 'flag' && P.rule.fin === 'star') S.stamp(f, P.nat(P.rule.finCell), pt(.66, .5).p.add(off), dir, span, Math.min(a.ch * .55, P.rule.finH), P.natTint);
+          else if (mk.fin === 'flag') S.stamp(f, P.nat('flag_' + (mk.nation ?? 'us')), a.p.clone().add(off), dir, span, Math.min(a.ch * .26, .5), P.natTint); else if (mk.fin === 'band' || mk.fin === 'bar') S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, mk.fin === 'bar' ? .14 : .3, P.team, { w: a.ch * .95 });
           else S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, Math.min(a.ch * .5, .75), P.team);
           const b = pt(.42, .5), hc = Math.min(b.ch * .2, .5);
           S.text(f, mk.code, b.p.clone().add(off), dir, span, hc, P.ink, { spacing: .7 });
@@ -2789,7 +2811,8 @@ export function liveryMaterials(ac, livery, teamColor = null) {
   const { paint, marks } = resolveLivery(ac, livery);
   const mats = makeMaterials(paint, teamColor);
   mats.decal.userData.mk = marks;
-  mats.skin.userData.uniforms.uBox.value.copy(frameBox(ac.id));
+  const su = mats.skin.userData.uniforms;
+  su.uBox.value.copy(frameBox(ac.id)); su.uSoot.value = ac.era === 'jet' ? 1 : 0;
   return mats;
 }
 

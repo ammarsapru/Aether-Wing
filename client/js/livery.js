@@ -3,7 +3,7 @@
 // carried in a player's seat so other clients can paint the jet the same way. materials.js turns the
 // colours into the skin shader's uniforms; models.js stamps the markings. No rendering code here.
 
-import { AIRSHOW } from './airshow.js?v=77';
+import { AIRSHOW } from './airshow.js?v=80';
 
 export const CAMO = [
   { id: 'none', name: 'Solid' },
@@ -19,6 +19,7 @@ export const CAMO = [
   { id: 'split', name: 'Two-tone split' },
   { id: 'chevron', name: 'Chevrons' },
   { id: 'checker', name: 'Checkered tail' },
+  { id: 'dorsal', name: 'Dark spine' },
 ];
 export const CAMO_ID = Object.fromEntries(CAMO.map((c, i) => [c.id, i]));
 
@@ -109,14 +110,15 @@ export function resolveLivery(ac, L) {
   const S = schemeFor(ac, L.scheme ?? 'factory'), p = ac.paint;
   const pick = k => L.scheme === 'custom' ? (L[k] ?? S[k]) : S[k];
   const base = pick('base') ?? p.base;
-  const camo = (L.scheme === 'custom' ? L.camo : S.camo) ?? 'none';
+  const fac = S.id === 'factory'; // factory: the type's own combat scheme (combat.js, merged into ac.paint)
+  const camo = (L.scheme === 'custom' ? L.camo : S.camo) ?? (fac ? p.pattern : null) ?? 'none';
   const paint = {
     ...p, base,
     trim: pick('trim') ?? p.trim,
     accent: pick('accent') ?? p.accent,
     camo: CAMO_ID[camo] ?? 0,
-    c2: pick('c2') ?? base,
-    belly: pick('belly') ?? null,
+    c2: pick('c2') ?? (fac ? p.c2 : null) ?? base,
+    belly: pick('belly') ?? (fac ? p.belly : null) ?? null,
   };
   // layered paint (paint.js): an air-show scheme's bands and panels; a custom livery started from an
   // air-show scheme keeps them over its own colours
@@ -125,7 +127,7 @@ export function resolveLivery(ac, L) {
   if (show?.radome != null) paint.radome = show.radome;
   const marks = {};
   const SM = S.id === 'airshow' ? S.marks ?? {} : {};
-  const fin = L.fin ?? SM.fin ?? S.fin ?? 'flag', emblem = L.emblem ?? SM.emblem ?? 'nat_' + (ac.nation ?? nationOf(ac.id)), shark = L.shark ?? SM.shark ?? S.shark;
+  const fin = L.fin ?? SM.fin ?? S.fin ?? 'auto', emblem = L.emblem ?? SM.emblem ?? 'nat_' + (ac.nation ?? nationOf(ac.id)), shark = L.shark ?? SM.shark ?? S.shark;
   // a national roundel picked by hand sets the country, so the fin flag follows it
   marks.nation = isNational(emblem) ? emblem.slice(4) : ac.nation ?? nationOf(ac.id);
   if (fin) marks.fin = fin;
