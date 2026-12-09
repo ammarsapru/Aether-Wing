@@ -2,12 +2,12 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=54';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=54';
-import { Stamper } from './decals.js?v=54';
-import { byId, defaultParts } from './data.js?v=54';
-import { storeParts, storeDims } from './storegeo.js?v=54';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=54';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=55';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=55';
+import { Stamper } from './decals.js?v=55';
+import { byId, defaultParts } from './data.js?v=55';
+import { storeParts, storeDims } from './storegeo.js?v=55';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=55';
 
 const D = Math.PI / 180;
 
@@ -1318,7 +1318,8 @@ function fusAt(C, z, which) {
   const get = (st) => {
     for (let i = 0; i < st.length - 1; i++) {
       const a = st[i], b = st[i + 1];
-      if (z <= a.z && z >= b.z) { const f = (a.z - z) / (a.z - b.z || 1), ya = a.y ?? 0, yb = b.y ?? 0; return which === 'top' ? ya + a.ht + (yb + b.ht - ya - a.ht) * f : ya - a.hb + (yb - b.hb - ya + a.hb) * f; }
+      // (free-form pts stations carry their centre as cy)
+      if (z <= a.z && z >= b.z) { const f = (a.z - z) / (a.z - b.z || 1), ya = a.y ?? a.cy ?? 0, yb = b.y ?? b.cy ?? 0; return which === 'top' ? ya + a.ht + (yb + b.ht - ya - a.ht) * f : ya - a.hb + (yb - b.hb - ya + a.hb) * f; }
     }
     return null;
   };
@@ -1586,7 +1587,10 @@ function buildJet(ac, parts, mats) {
       info.pylons.push(new THREE.Vector3(x, yy, z));
     }
     groups.missiles = B.build('missiles');
-    { const rg = R.build(); if (rg) groups.missiles.add(rg); }
+    { const rg = R.build(); if (rg) groups.missiles.add(rg);
+      // internal bays start closed with their stores stowed out of sight (the hangar, distant LOD models and
+      // remote jets never see a launch sequence, so the hidden state must be the rest pose)
+      if (rg && C.bayAt) rg.traverse(o => { const u = o.material?.userData?.rigU?.value; if (u) for (let i = 0; i < 8; i++) u[(RIG.MSL + i) >> 2].setComponent((RIG.MSL + i) & 3, 1); }); }
   }
 
   // GUN
@@ -1716,7 +1720,7 @@ function buildJet(ac, parts, mats) {
   // COUNTERMEASURES: flare/chaff dispensers and ECM pod
   {
     const B = new PartBuilder(mats);
-    const t = T.cm, st = C.fus[7], by = (st.y ?? 0) - st.hb;
+    const t = T.cm, st = C.fus[7], by = fusAt(C, st.z, 'bot');
     const boxes = 2 + t * 2;
     for (let i = 0; i < boxes; i++) {
       const sx = i % 2 ? -1 : 1, k = Math.floor(i / 2);

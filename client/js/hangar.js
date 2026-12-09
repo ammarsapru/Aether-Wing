@@ -1,12 +1,12 @@
-import { view, pt, local } from './view.js?v=54';
+import { view, pt, local } from './view.js?v=55';
 // Hangar scene: turntable, lighting, and the part assembly animations.
 import * as THREE from 'three';
-import { buildPart } from './models.js?v=54';
-import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=54';
-import { makeMaterials, holoMaterial, softTexture } from './materials.js?v=54';
-import { byId, slotsFor } from './data.js?v=54';
-import { sfx } from './audio.js?v=54';
-import { buildBay, BAYS, HALL } from './hangarbay.js?v=54';
+import { buildPart } from './models.js?v=55';
+import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=55';
+import { makeMaterials, holoMaterial, softTexture } from './materials.js?v=55';
+import { byId, slotsFor } from './data.js?v=55';
+import { sfx } from './audio.js?v=55';
+import { buildBay, BAYS, HALL } from './hangarbay.js?v=55';
 
 const ease = {
   outBack: t => { const c = 1.9; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; },
@@ -226,6 +226,7 @@ export class Hangar {
     group.userData.mats = mats; group.userData.slot = slot;
     if (slot === 'propeller') { this.props = info.props; this.info = info; }
     if (slot === 'core') this.info = info;
+    if (slot === 'missiles' && info.anim?.slots && this.info?.anim) this.info.anim.slots = info.anim.slots; // bay jets: open the bays when the missile stack is selected
     group.traverse(o => { if (o.isMesh && !o.userData.disc) { o.castShadow = true; o.receiveShadow = true; } });
     return group;
   }
