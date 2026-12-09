@@ -19,7 +19,7 @@ export const ACTIONS = [
   ['flares', 'Flares / countermeasures', ['KeyV', ''], 'tap'],
   ['target', 'Next target', ['KeyR', 'WheelDown'], 'tap'],
   ['camera', 'Cockpit / chase view', ['KeyC', ''], 'tap'],
-  ['freelook', 'Free look (hold; tap to lock the view) · classic: swap mouse role', ['KeyF', ''], 'hold'],
+  ['freelook', 'Free look (hold; double-tap to lock the view) · classic: swap mouse role', ['KeyF', ''], 'hold'],
   ['zoom', 'Zoom (hold)', ['', ''], 'hold'],
   ['recenter', 'Put camera back behind jet', ['KeyH', 'Mouse1'], 'tap'],
   ['lookL', 'Look left', ['KeyQ', ''], 'hold'],

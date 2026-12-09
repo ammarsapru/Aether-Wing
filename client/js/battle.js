@@ -1,24 +1,24 @@
-import { view, pt, local } from './view.js?v=61';
+import { view, pt, local } from './view.js?v=62';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=61';
-import { registerCustom, cleanCustom } from './custom.js?v=61';
+import { battleModel, useCustomModel } from './models.js?v=62';
+import { registerCustom, cleanCustom } from './custom.js?v=62';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=61';
-import { FX } from './fx.js?v=61';
-import { PlaneLOD } from './lod.js?v=61';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=61';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=61';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=61';
-import { makeMode, botRole, seatUsed } from './modes.js?v=61';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=61';
-import { ARSENAL } from './arsenal.js?v=61';
-import { GroundForce, GroundView, PADS } from './ground.js?v=61';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=61';
-import { Landing } from './landing.js?v=61';
-import { NetSync } from './netsync.js?v=61';
-import { cmProgram, cmLength } from './cm.js?v=61';
+import { World, SECTORS, SUN_DIR } from './world.js?v=62';
+import { FX } from './fx.js?v=62';
+import { PlaneLOD } from './lod.js?v=62';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=62';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=62';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=62';
+import { makeMode, botRole, seatUsed } from './modes.js?v=62';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=62';
+import { ARSENAL } from './arsenal.js?v=62';
+import { GroundForce, GroundView, PADS } from './ground.js?v=62';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=62';
+import { Landing } from './landing.js?v=62';
+import { NetSync } from './netsync.js?v=62';
+import { cmProgram, cmLength } from './cm.js?v=62';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -252,7 +252,7 @@ export class Battle {
     const TAPS = {
       missile: () => this.fireOrdnance(this.player), flares: () => this.dropFlares(this.player),
       target: () => this.cycleTarget(), camera: () => { this.camMode = (this.camMode + 1) % 2; },
-      recenter: () => { this._recenter = .45; this._lookLock = false; this.lookOffY = 0; this.lookOffP = 0; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(), map: () => this.toggleMap(), gear: () => this.toggleGear(),
+      recenter: () => { this._recenter = .45; if (this._lookLock) this.toast('Mouse flies the jet again', 'sub'); this._lookLock = false; this.lookOffY = 0; this.lookOffP = 0; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(), map: () => this.toggleMap(), gear: () => this.toggleGear(),
       ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, () => this.selectWeapon(this.player, n - 1)])),
     };
     const bound = new Set(Object.values(this.binds).flat().filter(Boolean));
@@ -1206,6 +1206,7 @@ export class Battle {
   }
 
   popup(title, sub) { this.popups.push({ title, sub, t: 2.2 }); }
+  keyName(id) { const c = this.binds[id]?.find(Boolean) ?? ''; return c.replace(/^Key|^Digit/, '').replace(/^Mouse(\d)$/, (_, n) => ['left click', 'middle click', 'right click'][n] ?? 'mouse ' + n); }
   toast(text, kind = '') { this.toastMsg = { text, kind, t: 2.5 }; }
 
   cycleTarget() {
@@ -1435,7 +1436,13 @@ export class Battle {
           // so the mouse keeps orbiting the camera while the jet holds its course (tap again or Recentre to unlock)
           const fl = this.held('freelook'), now = performance.now();
           if (fl && !this._flWas) this._flT = now;
-          if (!fl && this._flWas && now - this._flT < 250) { this._lookLock = !this._lookLock; }
+          if (!fl && this._flWas && now - this._flT < 250) { // a quick tap
+            // locking takes a double tap (a stray single tap used to leave the mouse stuck looking around);
+            // when locked, one tap hands the mouse back to the jet
+            if (this._lookLock) { this._lookLock = false; this.toast('Mouse flies the jet again', 'sub'); }
+            else if (now - (this._flTap ?? -1e9) < 450) { this._lookLock = true; this._flTap = -1e9; this.toast(`View locked: the mouse looks around · tap ${this.keyName('freelook')} or press ${this.keyName('recenter')} to fly with the mouse`, 'sub'); }
+            else this._flTap = now;
+          }
           this._flWas = fl;
           if (!fl && !this._lookLock) { const r = Math.exp(-8 * dt); this.lookOffY *= r; this.lookOffP *= r; }
           this.camYaw = this.aimYaw + this.lookOffY; this.camPitch = this.aimPitch + this.lookOffP;

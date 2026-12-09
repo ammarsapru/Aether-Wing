@@ -135,7 +135,7 @@ export const ARMS = {
   f35:     { pairs: [3, 3, 3], w: { aim9x: 0, aim120c: 0, aim120d: 1, gbu12: 0, gbu31: 0, gbu39: 1 } },
   j35:     { pairs: [3, 3, 3], w: { pl10: 0, pl12: 0, pl15: 1, ls6: 1 } },
   wraith:  { pairs: [4, 4, 4], w: { aim9m: 0, aim9x: 1, aim120c: 0, aim120d: 2, gbu32: 1, gbu39: 2 } },
-  f15:     { pairs: [4, 4, 4], w: { aim9m: 0, aim9x: 1, aim7m: 0, aim120c: 1, aim120d: 2 } },
+  f15:     { pairs: [4, 4, 4], w: { aim9m: 0, aim9x: 1, aim7m: 0, aim120c: 1, aim120d: 2, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, gbu39: 2, agm65: 2 } }, // bomb racks as on the Strike Eagle line
   mig29:   { pairs: [3, 3, 3], w: { r73: 0, r27r: 0, r77: 2, s8: 0, fab500: 0, ofab250: 0, kh29t: 2 } },
   typhoon: { pairs: [4, 4, 4], w: { asraam: 0, iris_t: 1, aim120c: 0, meteor: 2, paveway4: 0, brimstone: 1 } },
   f14:     { pairs: [4, 4, 4], w: { aim9m: 0, aim7m: 0, aim54c: 1, mk82: 1, mk84: 2, gbu12: 2 } },
