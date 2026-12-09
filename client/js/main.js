@@ -2,26 +2,26 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=63';
-import { setStyle, inkU } from './materials.js?v=63';
-import { Hangar } from './hangar.js?v=63';
-import { Battle, makeRoster } from './battle.js?v=63';
-import { Net, DEFAULT_SERVER } from './net.js?v=63';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=63';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=63';
-import { MODES, modeInfo } from './modes.js?v=63';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=63';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=63';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=63';
-import { STAGES } from './stages.js?v=63';
-import { view, updateView } from './view.js?v=63';
-import { TouchControls, isTouch } from './touch.js?v=63';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=63';
-import { Q, setQuality, probeQuality } from './quality.js?v=63';
-import { initMusic } from './music.js?v=63';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=63';
-import { useCustomModel } from './models.js?v=63';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=63';
+import { GradePass, gradeU } from './grade.js?v=64';
+import { setStyle, inkU } from './materials.js?v=64';
+import { Hangar } from './hangar.js?v=64';
+import { Battle, makeRoster } from './battle.js?v=64';
+import { Net, DEFAULT_SERVER } from './net.js?v=64';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=64';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=64';
+import { MODES, modeInfo } from './modes.js?v=64';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=64';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=64';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=64';
+import { STAGES } from './stages.js?v=64';
+import { view, updateView } from './view.js?v=64';
+import { TouchControls, isTouch } from './touch.js?v=64';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=64';
+import { Q, setQuality, probeQuality } from './quality.js?v=64';
+import { initMusic } from './music.js?v=64';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=64';
+import { useCustomModel } from './models.js?v=64';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=64';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -225,9 +225,9 @@ function renderLeft() {
         const own = !!save.fleet[a.id];
         return `<button class="ac ${ui.fleetSel === a.id ? 'on' : ''} ${!T.open && !own ? 'locked' : ''}" data-ac="${a.id}"><div class="row"><b>${own ? `<span class="fav ${save.fav === a.id ? 'on' : ''}" data-fav="${a.id}" title="Favourite">${save.fav === a.id ? '★' : '☆'}</span>` : ''}${esc(a.name)}</b>${own ? `<span class="own">${a.id === save.current ? 'Flying' : 'Owned'}</span>` : T.open ? `<span class="p">${a.price.toLocaleString()} cr</span>` : '<span class="p">🔒</span>'}</div><div class="era">${esc(T.name)} · ${esc(T.blurb)}</div></button>`;
       }).join('');
-      const head = `<div class="sec-h tierh"><span>${esc(T.name)}</span><span class="tc">${T.open ? `${Math.min(T.owned, T.acs.length)} / ${T.acs.length} owned` : `🔒 Own ${UNLOCK_N} ${esc(T.from)} aircraft (${UNLOCK_N - T.need}/${UNLOCK_N})`}</span></div>`;
+      const head = `<div class="sec-h tierh"><span>${esc(T.name)}</span><span class="tc">${T.open ? `${Math.min(T.owned, T.acs.length)} / ${T.acs.length} owned` : `🔒 Own ${T.req} ${esc(T.from)} aircraft (${T.req - T.need}/${T.req})`}</span></div>`;
       return head + `<div class="fleet">${list}</div>`;
-    }).join('') + `<div class="note">Each tier holds up to 10 aircraft. Owning ${UNLOCK_N} in a tier opens the next. Gen 1 to Gen 3.5 open as their aircraft arrive.</div>`;
+    }).join('') + `<div class="note">Each tier holds up to 10 aircraft. Owning ${UNLOCK_N} in a tier (or all of them, if it has fewer) opens the next.</div>`;
   }
 }
 
@@ -336,7 +336,7 @@ function fit(slotId, t) {
 }
 
 function tierOpen(ac) { return !!tierState(save.fleet).find(t => t.id === ac.gen)?.open; }
-function lockNote(ac) { const T = tierState(save.fleet).find(t => t.id === ac.gen); return T ? `Own ${UNLOCK_N} ${T.from} aircraft to open ${T.name}. You need ${T.need} more.` : ''; }
+function lockNote(ac) { const T = tierState(save.fleet).find(t => t.id === ac.gen); return T ? `Own ${T.req} ${T.from} aircraft to open ${T.name}. You need ${T.need} more.` : ''; }
 function buyAircraft(ac) {
   if (save.credits < ac.price || !tierOpen(ac)) { sfx('deny'); return; }
   const before = tierState(save.fleet).filter(t => t.open).length;

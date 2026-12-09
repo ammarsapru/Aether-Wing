@@ -336,8 +336,9 @@ export function tierState(fleet) {
     const acs = AIRCRAFT.filter(a => a.gen === g.id && !a.custom); // custom jets sit outside the ladder
     if (!acs.length) continue;
     const owned = acs.filter(a => fleet[a.id]).length;
-    const open = !prev || owned > 0 || (prevOpen && prev.owned >= UNLOCK_N);
-    const st = { ...g, acs, owned, open, need: prev ? Math.max(0, UNLOCK_N - prev.owned) : 0, from: prev?.name ?? null };
+    const req = prev ? Math.min(UNLOCK_N, prev.acs.length) : 0; // a tier with fewer aircraft than UNLOCK_N asks for all of them
+    const open = !prev || owned > 0 || (prevOpen && prev.owned >= req);
+    const st = { ...g, acs, owned, open, req, need: prev ? Math.max(0, req - prev.owned) : 0, from: prev?.name ?? null };
     out.push(st); prev = st; prevOpen = open;
   }
   return out;
