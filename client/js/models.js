@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=69';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=69';
-import { resolveLivery, liveryKey } from './livery.js?v=69';
-import { Stamper } from './decals.js?v=69';
-import { byId, defaultParts } from './data.js?v=69';
-import { storeParts, storeDims } from './storegeo.js?v=69';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=69';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=70';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=70';
+import { resolveLivery, liveryKey } from './livery.js?v=70';
+import { Stamper } from './decals.js?v=70';
+import { byId, defaultParts } from './data.js?v=70';
+import { storeParts, storeDims } from './storegeo.js?v=70';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=70';
 
 const D = Math.PI / 180;
 
@@ -2020,6 +2020,36 @@ JET_CFG.pfx = (() => {
   return { ...B, wing: { ...B.wing, ...pan(B.wing.s0, 6.1, B.wing.le0 + .3, 44, 1.3, -8) },
     lerx: { s0: .9, s1: B.wing.s0 + .2, le0: 3.8, le1: B.wing.le0 + .2, c0: 4.6, c1: 3.2 } };
 })();
+// Escort-mode strategic bomber (original design, no single real type): long cylindrical fuselage with a
+// stepped glazed nose, high swept wing carrying four podded turbofans, swept fin and stabiliser.
+// L 40, span 44.
+JET_CFG.bomber = (() => {
+  const nac = (x, y, z0) => ({ mirror: true, st: [{ z: z0, x, y, w: .5, ht: .5, hb: .5, n: 2 }, { z: z0 - .4, x, y, w: .72, ht: .72, hb: .72, n: 2 },
+    { z: z0 - 3.5, x, y, w: .78, ht: .78, hb: .78, n: 2 }, { z: z0 - 6.2, x, y, w: .6, ht: .6, hb: .6, n: 2 }, { z: z0 - 6.6, x, y, w: .5, ht: .5, hb: .5, n: 2 }] });
+  const pyl = (x, y, z0) => ({ mirror: true, st: [{ z: z0 - 1.5, x, y: y + .6, w: .06, ht: .5, hb: .2 }, { z: z0 - 3.5, x, y: y + .7, w: .08, ht: .5, hb: .2 }, { z: z0 - 5.0, x, y: y + .8, w: .04, ht: .3, hb: .1 }] });
+  return {
+    length: 40,
+    fus: [
+      { z: 20, w: .05, ht: .05, hb: .05, y: -.2 }, { z: 19, w: .9, ht: .8, hb: .9, y: -.1 }, { z: 17.5, w: 1.4, ht: 1.35, hb: 1.4, y: 0 },
+      { z: 15.5, w: 1.65, ht: 1.65, hb: 1.6, y: 0 }, { z: 12, w: 1.75, ht: 1.75, hb: 1.75, y: 0 }, { z: 4, w: 1.8, ht: 1.8, hb: 1.8, y: 0 },
+      { z: -4, w: 1.8, ht: 1.8, hb: 1.8, y: 0 }, { z: -10, w: 1.6, ht: 1.7, hb: 1.5, y: .1 }, { z: -15, w: 1.1, ht: 1.4, hb: .9, y: .35 },
+      { z: -18.5, w: .6, ht: .9, hb: .45, y: .7 }, { z: -20, w: .2, ht: .3, hb: .15, y: .9 },
+    ],
+    canopy: { z0: 17.6, z1: 14.6, y: 1.2, w: 1.0, h: .75, hb: .1, p: .4, q: .5, frames: [.3, .6] },
+    engines: [{ x: 6.5, y: -.25, z: -4.1, r: .5, len: .4 }, { x: -6.5, y: -.25, z: -4.1, r: .5, len: .4 }, { x: 12, y: -.45, z: -8.1, r: .5, len: .4 }, { x: -12, y: -.45, z: -8.1, r: .5, len: .4 }],
+    inlets: [{ rake: [0, 0], face: .8, chev: .6, st: [{ z: 2.5, x: 6.5, y: -.25, w: .5, ht: .5, hb: .5, n: 2 }, { z: 2.1, x: 6.5, y: -.25, w: .72, ht: .72, hb: .72, n: 2 }, { z: -1, x: 6.5, y: -.25, w: .7, ht: .7, hb: .7, n: 2 }] },
+      { rake: [0, 0], face: .8, chev: .6, st: [{ z: -1.5, x: 12, y: -.45, w: .5, ht: .5, hb: .5, n: 2 }, { z: -1.9, x: 12, y: -.45, w: .72, ht: .72, hb: .72, n: 2 }, { z: -5, x: 12, y: -.45, w: .7, ht: .7, hb: .7, n: 2 }] }],
+    extra: [nac(6.5, -.25, 2.5), nac(12, -.45, -1.5), pyl(6.5, -.25, 2.5), pyl(12, -.45, -1.5)],
+    wing: { y: 1.1, dih: -2 * D, t0: .07, ...pan(1.6, 22, 3.0, 35, 2.5, 25) },
+    lerx: null,
+    hstab: { y: 1.0, anh: 0, ...pan(.8, 8, -14, 38, 1.8, 20) },
+    tails: [fin(0, 1.5, 0, 7.5, -10.5, 45, 2.5, 20)],
+    ventral: false,
+    pylonsAt: [[1.2, -1.6, 0], [3, 0, -4]],
+    spine: null,
+    gunX: 0, gunY: 0, gunZ: -19, cftX: 2, cft: [.8, .3, -4], tank: { y: -2.5, z: 0 }, pod: [2, -2, 0], irst: null,
+  };
+})();
 const MARKS = {
   kestrel: { modex: '44', code: 'KS', fin: 'band' },
   gale: { modex: '12', code: 'GL', fin: 'band' },
@@ -2062,6 +2092,7 @@ const MARKS = {
   tejas: { modex: 'LA-5', code: 'LA', serial: 'LA-5025', fin: 'bolt', tint: 0x3b5fa8 },
   amca: { modex: 'AM-1', code: 'AM', serial: 'AM-001', fin: 'bar', lowvis: true },
   pfx: { modex: '01', code: 'AZ', serial: 'AZM-01', fin: 'bar', lowvis: true },
+  bomber: { modex: 'B-01', code: 'SB', serial: '60-0001', fin: 'band' },
   j10: { modex: '101', code: 'JC', serial: '10-101', fin: 'stripes' },
   rafale: { modex: '113', code: 'RC', serial: '113-RC', fin: 'checker' },
   f35: { modex: '035', code: 'LV', serial: '19-5035', fin: 'bar', lowvis: true },

@@ -444,7 +444,7 @@ html.land .sthead h2{font-size:24px}
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Anime style (ink lines, cel shading, impact frames) <input type="checkbox" id="styleOn" style="width:22px;height:22px"></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Control style <select id="ctlMode" style="font:15px 'Chakra Petch';background:#0c1622;border:1px solid var(--line);color:#fff;padding:6px 8px;width:190px"><option value="aim">War Thunder style (mouse aim)</option><option value="classic">Classic (keys fly the jet)</option></select></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Classic: mouse looks around <input type="checkbox" id="mouseLook" style="width:22px;height:22px"></label>
-      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Arcade handling (snappier turns) <input type="checkbox" id="arcade" style="width:22px;height:22px"></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:10px">Flight assistance <select id="assist" style="max-width:60%"><option value="full">Full: snappy turns, stall and energy protection</option><option value="reduced">Reduced: no extra turn rate or energy nursing</option><option value="off">Off: no AoA limiter, banks sink, you can stall</option></select></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Mouse aim: ground avoidance assist <input type="checkbox" id="gAssist" style="width:22px;height:22px"></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Mouse sensitivity <input type="range" id="sens" min="0.3" max="2.5" step="0.1" style="width:160px"></label>
       <button class="cta" id="ctlBtn">Controls (keyboard and mouse)</button>
@@ -474,6 +474,6 @@ html.land .sthead h2{font-size:24px}
 #controls{z-index:70}
 </style>
 
-<script type="module" src="./js/main.js?v=69"></script>
+<script type="module" src="./js/main.js?v=70"></script>
 </body>
 </html>

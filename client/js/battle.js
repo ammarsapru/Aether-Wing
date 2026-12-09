@@ -1,25 +1,25 @@
-import { view, pt, local } from './view.js?v=69';
+import { view, pt, local } from './view.js?v=70';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=69';
-import { registerCustom, cleanCustom } from './custom.js?v=69';
+import { battleModel, useCustomModel } from './models.js?v=70';
+import { registerCustom, cleanCustom } from './custom.js?v=70';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=69';
-import { FX } from './fx.js?v=69';
-import { PlaneLOD } from './lod.js?v=69';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=69';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=69';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=69';
-import { makeMode, botRole, seatUsed } from './modes.js?v=69';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=69';
-import { ARSENAL } from './arsenal.js?v=69';
-import { GroundForce, GroundView, PADS } from './ground.js?v=69';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=69';
-import { Landing } from './landing.js?v=69';
-import { NetSync } from './netsync.js?v=69';
-import { cmProgram, cmLength } from './cm.js?v=69';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=69';
+import { World, SECTORS, SUN_DIR } from './world.js?v=70';
+import { FX } from './fx.js?v=70';
+import { PlaneLOD } from './lod.js?v=70';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=70';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=70';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=70';
+import { makeMode, botRole, seatUsed } from './modes.js?v=70';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=70';
+import { ARSENAL } from './arsenal.js?v=70';
+import { GroundForce, GroundView, PADS } from './ground.js?v=70';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=70';
+import { Landing } from './landing.js?v=70';
+import { NetSync } from './netsync.js?v=70';
+import { cmProgram, cmLength } from './cm.js?v=70';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=70';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -131,7 +131,7 @@ export class Battle {
     this.score = [0, 0]; this.sectorOwn = SECTORS.map(() => 0); this.sectorTick = 0; this.sectorPoint = 0;
     this.keys = {}; this.mouse = { x: 0, y: 0, locked: false, cx: 0, cy: 0, over: false };
     this.binds = bindsFrom(setup.binds); this.sens = setup.sens || 1;
-    this.mouseLook = setup.mouseLook !== false; this.arcade = setup.arcade !== false;
+    this.mouseLook = setup.mouseLook !== false; this.assist = setup.assist ?? (setup.arcade === false ? 'reduced' : 'full'); this.arcade = this.assist === 'full';
     // mouse aim (War Thunder style): the mouse sets an aim direction, the jet's autopilot flies toward it
     this.aim = setup.ctlMode === 'aim' && !setup.touch; this.aimYaw = null; this.aimPitch = 0; this.lookOffY = 0; this.lookOffP = 0;
     this.camMode = 0; this.camShake = 0; this.hitFlash = 0;
@@ -152,7 +152,11 @@ export class Battle {
   // ---------- setup ----------
   spawnAll() {
     const S = this.setup, R = S.roster ?? makeRoster(S, [{ id: 'me', team: 0, name: S.callsign || 'You', ac: S.aircraft, parts: S.parts, load: S.load, pick: S.pick, livery: S.livery, custom: S.custom }]);
-    for (const seat of R) {
+    for (const seat of R) this.spawnSeat(seat);
+  }
+  // One aircraft into the match (a roster seat, or a mode's own aircraft such as the escort bomber).
+  spawnSeat(seat) {
+    {
       if (seat.custom) useDesign(seat.custom);
       const { team, sq, m } = seat, ac = byId(seat.ac), parts = seat.parts, human = seat.human ?? null;
       const isPlayer = human === this.me;
@@ -180,6 +184,7 @@ export class Battle {
       this.planes.push(p);
       this.respawn(p, true);
       if (isPlayer) this.player = p;
+      return p;
     }
   }
 
@@ -367,7 +372,7 @@ export class Battle {
     if (this.aim && this.aimYaw != null) {
       // instructor: steer toward the aim point; keys override their own axis
       const cp = Math.cos(this.aimPitch), dir = tv3.set(Math.sin(this.aimYaw) * cp, -Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cp);
-      if (this.setup.gAssist) { // optional (Settings): won't fly you into the ground
+      if (this.setup.gAssist && this.assist !== 'off') { // optional (Settings): won't fly you into the ground
         const ground = this.world.obstacle(p.pos.x, p.pos.z);
         if (p.pos.y + p.vel.y * 3 < ground + 220 && dir.y < .2) { dir.y = .3; dir.normalize(); }
       }
@@ -429,9 +434,12 @@ export class Battle {
     // --- pitch: stick → load-factor command → AoA command ---
     const cg2 = 1 - vh.y * vh.y, ly = ld.y;
     const wl = clamp((ly - .2) / .3, 0, 1);              // banked < ~65°: neutral stick roughly holds altitude
-    const n0 = clamp(ly + wl * (Math.min(cg2 / Math.max(ly, .2), Math.max(ly, 1.3)) - ly), F.gmin * .5, 1.5);
+    // neutral stick: with assistance the flight control system holds the flight path in a bank; with it off the
+    // jet is trimmed for 1 G along its lift vector, so a banked jet sinks unless you pull
+    const raw = p.isPlayer && this.assist === 'off';
+    const n0 = raw ? 1 : clamp(ly + wl * (Math.min(cg2 / Math.max(ly, .2), Math.max(ly, 1.3)) - ly), F.gmin * .5, 1.5);
     const nCmd = c.p >= 0 ? n0 + c.p * (F.gmax - n0) : n0 - c.p * (F.gmin - n0);
-    const aLim = F.alphaS * .97;
+    const aLim = F.alphaS * (raw ? 1.2 : .97); // no AoA limiter with assistance off: you can stall it
     const thr = F.T0 * F.shape(v) * Math.pow(rho, .7) * (boosting ? F.ab : 1) * (c.brake ? .3 : 1);
     const aCmd = clamp((nCmd * g - thr * Math.sin(alpha)) / Math.max(qd * F.CLa, 1e-3), -aLim * .6, aLim);
     // AoA slew authority (rad/s): mushy when slow, but past the stall the nose always falls through to the airflow
@@ -439,7 +447,7 @@ export class Battle {
     w.qa += (clamp(5 * (aCmd - alpha), -auth, auth) - w.qa) * Math.min(1, dt * 10);
     // --- yaw: rudder → small sideslip, otherwise auto-coordinated (beta → 0) ---
     const bCmd = c.y * .07 * clamp(qn * 2, .3, 1);
-    w.qb += (clamp(4 * (bCmd - beta), -auth * .5, auth * .5) - w.qb) * Math.min(1, dt * 8);
+    w.qb += (clamp((raw ? 2 : 4) * (bCmd - beta), -auth * .5, auth * .5) - w.qb) * Math.min(1, dt * 8);
     // --- roll: authority from dynamic pressure, a little lazier past top speed ---
     const qr = rho * v * v / (F.vRoll * F.vRoll);
     const rAuth = F.rollMax * clamp(.12 + .88 * qr, .12, 1) * (1 - .3 * clamp((v / s.speed - 1) / .3, 0, 1));
@@ -545,8 +553,10 @@ export class Battle {
     c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 8, -1, 1) * (off < .3 ? 1 : .4); // (12 made the nose twitch with every tremor)
     // energy discipline: below corner speed ease the pull; near the stall unload (same rules as the bots)
     const vs = Math.sqrt(F.g / (F.Lk * F.CLmax * rho)), e = v / (vs * Math.sqrt(F.gmax));
-    if (e < 1 && c.p > 0) c.p = Math.min(c.p, clamp((e - .3) / .55, .12, 1));
-    if (v < vs * 1.3) c.p = Math.min(c.p, p.vel.y > 0 ? -.15 : .1);
+    if (!p.isPlayer || this.assist === 'full') { // (the player's instructor only nurses the energy with full assistance)
+      if (e < 1 && c.p > 0) c.p = Math.min(c.p, clamp((e - .3) / .55, .12, 1));
+      if (v < vs * 1.3) c.p = Math.min(c.p, p.vel.y > 0 ? -.15 : .1);
+    }
     return off;
   }
 
@@ -580,10 +590,10 @@ export class Battle {
     for (const e of this.planes) {
       if (e.team === p.team || !e.alive) continue;
       const d = e.pos.distanceTo(p.pos);
-      if (d > 5500 || (e.cloakT > 0 && d > 250)) continue;
+      if (d > (e.vip ? 9000 : 5500) || (e.cloakT > 0 && d > 250)) continue;
       const inSec = e.pos.distanceTo(sec) < 3200 ? .6 : 1;
       const front = tv1.copy(e.pos).sub(p.pos).normalize().dot(tv2.copy(FWD).applyQuaternion(p.q));
-      const sc = d * inSec * (1.4 - front * .4) * (e.isPlayer ? .9 : 1);
+      const sc = d * inSec * (1.4 - front * .4) * (e.isPlayer ? .9 : 1) * (e.vip ? this.mode.vipWeight ?? 1 : 1);
       if (sc < bestScore) { bestScore = sc; best = e; }
     }
     if (p.target?.cloakT > 0 && p.target.pos.distanceTo(p.pos) > 250) p.target = null;
@@ -621,6 +631,7 @@ export class Battle {
   }
 
   aiControl(p, dt) {
+    if (p.vip) { this.mode.flyVip?.(p, dt); return; } // a mode's own aircraft (escort bomber) flies its own route
     const ai = p.ai;
     ai.think -= dt;
     if (ai.think <= 0) { ai.think = .25 + Math.random() * .2; this.think(p); }
@@ -796,6 +807,7 @@ export class Battle {
       if (inCone && !p.locked && p._beep <= 0) { sfx('growl', clamp(p.lockT / p.lockNeed, 0, 1)); p._beep = .11; }
       else if (p.locked && p._beep <= 0) { sfx('lockSolid'); p._beep = .2; }
       if (p.locked && !was) { sfx('locked'); p._beep = .25; }
+      if (p.isPlayer && was && !p.locked && p.target?.alive) sfx('lockLost');
       if (was && !p.locked) this.toast('Lock broken', 'bad');
     }
   }
@@ -849,6 +861,7 @@ export class Battle {
     }
     if (jet) p.sc.aamShots++; else p.sc.rktShots++;
     if (jet && target && !target.isUnit) m.tgt0 = target;
+    if (jet && target?.isPlayer) sfx('launchWarn');
     this.missiles.push(m); this.netSendFire(m, jet ? w.cls : 'RKT');
     if (p.isPlayer) sfx('missile'); else if (this.camDist(pos) < 1500) sfx('missile', .3);
   }
@@ -862,7 +875,7 @@ export class Battle {
     if (!pr) { // prop: chaff and smoke, pursuers lose you for a few seconds
       p.flareT = 3; p.cloakT = 3.5;
       p.ev.push({ type: 'cm', jet: false });
-      if (p.isPlayer) { sfx('flare'); this.toast('Chaff out', 'sub'); }
+      if (p.isPlayer) { sfx('chaff'); this.toast('Chaff out', 'sub'); }
       return;
     }
     // jets run their dispenser program: bursts of flares (and chaff bundles) at the aircraft's own interval
@@ -894,8 +907,8 @@ export class Battle {
     p.ev.push({ type: 'cmb', dir: pr.dir, sides, chaff: pr.chaff, n: Q.n });
     if (Q.n === 0) { // seekers are seduced (or not) by the first burst; the rest of the program keeps them busy
       for (const m of this.missiles) if (m.target === p && Math.random() < this.decoyChance(p, m)) { m.target = null; m.decoy = Q.first[Math.floor(Math.random() * Q.first.length)]; }
-      if (p.isPlayer) sfx('flare');
-    } else if (p.isPlayer) sfx('flare', .45);
+      if (p.isPlayer) { sfx('flareOut'); if (pr.chaff) sfx('chaff'); }
+    } else if (p.isPlayer) { sfx('flareOut', .55); if (pr.chaff) sfx('chaff', .6); }
     Q.n++;
     if (Q.n >= pr.bursts) p.cmQ = null;
   }
@@ -959,7 +972,7 @@ export class Battle {
       by = last;
     }
     const k = by && by.team !== p.team ? by : null;
-    if (k) { k.kills++; if (k.sc) { const kw = { gun: 'kGun', aam: 'kAam', rkt: 'kRkt', ag: 'kAg' }[p.lastW]; if (kw) k.sc[kw]++; } if (k.isPlayer) { this.stats.kills++; this.popup(`TARGET DOWN`, `+${XP_RULES.kill} XP`); sfx('xp'); if (this.anime) this.killMoment(p); } }
+    if (k) { k.kills++; if (k.sc) { const kw = { gun: 'kGun', aam: 'kAam', rkt: 'kRkt', ag: 'kAg' }[p.lastW]; if (kw) k.sc[kw]++; } if (k.isPlayer) { this.stats.kills++; this.popup(`TARGET DOWN`, `+${XP_RULES.kill} XP`); sfx('kill'); if (this.anime) this.killMoment(p); } }
     for (const [e, t] of p.dmgBy) {
       if (e === k || e.team === p.team || this.time - t > 15) continue;
       e.assists++;
@@ -1148,6 +1161,7 @@ export class Battle {
           m.pos.copy(p.pos).add(cpa);
           const wk = m.owner?.isUnit ? 'sam' : m.rocket ? 'rkt' : 'aam';
           if (!m.ghost) { if (m.owner?.sc) m.owner.sc[wk === 'rkt' ? 'rktHits' : 'aamHits']++; this.damage(p, m.dmg * fall, m.owner, m.pos.clone(), wk); }
+          if (this.camDist(m.pos) < 3000) sfx('airburst', clamp(1 - this.camDist(m.pos) / 3000, .2, 1)); if (m.owner?.isPlayer) sfx('hitConfirm');
           m.hit = true; m.life = 0; break;
         }
       }
@@ -1320,6 +1334,8 @@ export class Battle {
     this.fx.update(dt, this.camera);
     engineUpdate(P.alive ? (P.ctl.boost ? 1 : .7) : 0, P.speed / P.stats.speed, P.boosting);
     // threat audio: missile warning beeps faster as impact nears; RWR chirp while an enemy holds a lock on us
+    const rwr0 = this._rwrAny; this._rwrAny = P.alive && (this.planes.some(e => e.alive && e.team !== P.team && e.target === P && e.locked) || this.ground.units.some(u => u.alive && u.target === P && u.locked));
+    if (this._rwrAny && !rwr0) sfx('rwrSpike');
     this._rwr = P.alive && !this._mwarn && (this.planes.some(e => e.alive && e.team !== P.team && e.target === P && e.locked) || this.ground.units.some(u => u.alive && u.target === P && u.locked));
     this._mwT = (this._mwT || 0) - dt;
     if (this._mwarn && P.alive) { if (this._mwT <= 0) { sfx('warn'); this._mwT = clamp(this._mwTTI * .1, .09, .35); } }

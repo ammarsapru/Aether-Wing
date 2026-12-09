@@ -479,7 +479,17 @@ export const AIRCRAFT = [
   },
 ];
 
-export const byId = id => AIRCRAFT.find(a => a.id === id);
+// Aircraft that only a game mode flies (not in the hangar or the bot pools).
+export const NPC_AIRCRAFT = [
+  {
+    id: 'bomber', gen: 'npc', name: 'Bomber', era: 'jet', price: 0, npc: true,
+    inspired: 'The escort mission\'s heavy bomber: four engines, a crew of five and one special weapon.',
+    real: { speed: '1,000 km/h', ceiling: '15,000 m', guns: 'none' },
+    stats: { speed: 235, accel: 30, turn: .55, roll: 1.2, hp: 2600, gun: 0, ordnance: 'missiles', lock: 3, radar: 3000 },
+    paint: { base: 0x9ea6ad, trim: 0x5d656d, accent: 0xd8312b, metal: 0.35, rough: 0.5 },
+  },
+];
+export const byId = id => AIRCRAFT.find(a => a.id === id) ?? NPC_AIRCRAFT.find(a => a.id === id);
 
 // ---------- Generation ladder ----------
 // Owning UNLOCK_N aircraft in a tier opens the next tier that has aircraft in it (empty tiers are

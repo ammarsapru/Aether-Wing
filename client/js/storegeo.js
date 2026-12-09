@@ -2,8 +2,8 @@
 // Returns [material, geometry] pieces. Materials: store (body), fin, dome (seeker window), bandY / bandB
 // (warhead / motor bands), dark, olive (bomb body). models.js hangs them on pylons, fx.js flies them.
 import * as THREE from 'three';
-import { lathe, box, cyl } from './geo.js?v=69';
-import { ARSENAL } from './arsenal.js?v=69';
+import { lathe, box, cyl } from './geo.js?v=70';
+import { ARSENAL } from './arsenal.js?v=70';
 
 const TYPE_DIM = { ir: [2.9, .08], radar: [3.6, .11], lr: [3.9, .17], rkt: [2.0, .21], bomb: [2.3, .17], gbu: [2.9, .17], agm: [2.5, .15] };
 

@@ -56,6 +56,18 @@ export function sfx(name, vol = 1) {
     case 'warn': tone(740, .12, { type: 'sawtooth', vol: .06 }); break;
     case 'flare': noise(.4, { f: 3000, q: 1, type: 'highpass', vol: .2, decay: .35 }); break;
     case 'xp': tone(1200 + Math.random() * 400, .08, { type: 'triangle', vol: .06 }); break;
+    // ---- combat cues ----
+    case 'flareOut': noise(.12, { f: 600, q: .8, vol: .35 * vol, decay: .1 }); noise(.6, { f: 4200, q: .7, type: 'highpass', vol: .18 * vol, attack: .02, decay: .55 }); break; // dispenser pop + burning hiss
+    case 'chaff': for (let i = 0; i < 4; i++) setTimeout(() => noise(.09, { f: 6500 + Math.random() * 2500, q: 4, type: 'bandpass', vol: .16 * vol, decay: .08 }), i * 35); tone(95, .12, { type: 'square', vol: .06 * vol, slide: -30 }); break; // cartridge thump + foil crackle
+    case 'kill': tone(880, .1, { type: 'triangle', vol: .12 }); setTimeout(() => tone(1320, .12, { type: 'triangle', vol: .12 }), 90); setTimeout(() => tone(1760, .25, { type: 'triangle', vol: .1 }), 180); noise(1.2, { f: 220, q: .6, vol: .5, decay: 1.1, rate: .5 }); break;
+    case 'hitConfirm': tone(2200, .05, { type: 'square', vol: .05 }); break;
+    case 'airburst': noise(.5, { f: 1400, q: .5, vol: .55 * vol, decay: .45, rate: .8 }); tone(120, .35, { type: 'sine', vol: .3 * vol, slide: -60 }); break;
+    case 'impact': noise(2.2, { f: 160, q: .4, vol: .95 * vol, attack: .01, decay: 2.0, rate: .45 }); tone(42, 1.4, { type: 'sine', vol: .55 * vol, slide: -18 }); noise(.25, { f: 2400, q: .8, vol: .25 * vol, decay: .2 }); break; // ground shock: crack + long rumble
+    case 'bombRelease': tone(140, .12, { type: 'square', vol: .1 * vol, slide: -50 }); noise(.15, { f: 1800, q: 3, type: 'bandpass', vol: .2 * vol, decay: .12 }); break;
+    case 'rwrSpike': for (let i = 0; i < 3; i++) setTimeout(() => tone(1950, .07, { type: 'square', vol: .05 }), i * 95); break; // new radar lock on you
+    case 'launchWarn': for (let i = 0; i < 6; i++) setTimeout(() => tone(i % 2 ? 1250 : 1650, .06, { type: 'square', vol: .065 }), i * 70); break; // missile launch at you
+    case 'lockLost': tone(900, .14, { type: 'triangle', vol: .05, slide: -400 }); break;
+    case 'nukeFlash': noise(4, { f: 90, q: .3, vol: 1.2, attack: .3, decay: 3.8, rate: .35 }); tone(30, 3.5, { type: 'sine', vol: .7, slide: -10, attack: .4 }); break;
   }
 }
 
