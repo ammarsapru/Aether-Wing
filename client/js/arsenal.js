@@ -209,13 +209,32 @@ export const ARMS = {
   amca:    { pairs: [3, 3, 3], w: { r73: 0, astra: 0, meteor: 1, kab500l: 1 } },
   pfx:     { pairs: [3, 3, 3], w: { pl10: 0, sd10: 0, pl15e: 1, lt2: 1, cm400: 2 } },
   su57:    { pairs: [3, 3, 3], w: { r74m: 0, r77: 0, r77m: 1, r37m: 2, kab500s: 1, kh38mt: 1 } },
+  // variants
+  fw190d:  { pairs: [1, 2, 2], w: { wgr21: 0, sc250: 0 } },
+  zero52:  { pairs: [2, 2, 2], w: { type3: 0, type98: 0 } },
+  f86pk:   { pairs: [2, 2, 2], w: { aim9b: 0, hvar: 0, anm64: 0, mk82: 1 } },
+  mig15cn: { pairs: [1, 2, 2], w: { s5: 0, ofab250: 0 } },
+  f7pg:    { pairs: [2, 2, 2], w: { pl5e: 0, magic2: 1, s8: 0, mk82: 0, gb250: 0 } },
+  j7g:     { pairs: [2, 2, 2], w: { pl5e: 0, pl10: 2, s8: 0, gb250: 0, lt2: 2 } },
+  f4tr:    { pairs: [3, 4, 4], w: { aim9m: 0, aim7m: 0, aim120c: 1, mk82: 0, mk84: 0, gbu12: 1, gbu31: 2, agm65: 1 } },
+  m5pa:    { pairs: [3, 3, 3], w: { magic2: 0, aim9m: 1, sneb: 0, mk82: 0, gbu12: 1, aasm: 2 } },
+  nf5:     { pairs: [2, 2, 2], w: { aim9b: 0, aim9m: 1, hydra: 0, mk82: 0 } },
+  gr4:     { pairs: [3, 4, 4], w: { asraam: 0, aim9m: 0, gp500: 0, paveway4: 1, brimstone: 1, gbu12: 0 } },
+  f16tr:   { pairs: [3, 3, 3], w: { aim9m: 0, aim9x: 1, aim120c: 0, hydra: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, agm65: 1 } },
+  f16pk:   { pairs: [3, 3, 3], w: { aim9m: 0, aim120c: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, agm65: 1 } },
+  j11b:    { pairs: [4, 4, 4], w: { pl10: 0, pl12: 0, pl15: 2, r73: 0, s8: 0, gb250: 0, lt2: 1 } },
+  jf17b2:  { pairs: [3, 3, 3], w: { pl5e: 0, pl10: 1, sd10: 0, pl15e: 2, mk82: 0, gb250: 0, lt2: 0, cm400: 1 } },
+  jf17b3:  { pairs: [3, 3, 3], w: { pl10: 0, pl15e: 0, sd10: 0, mk82: 0, gb250: 0, lt2: 0, cm400: 1 } },
+  jf17b:   { pairs: [3, 3, 3], w: { pl5e: 0, pl10: 1, sd10: 0, pl15e: 2, mk82: 0, gb250: 0, lt2: 1, cm400: 2 } },
+  f35b:    { pairs: [2, 3, 3], w: { asraam: 0, aim120c: 0, aim120d: 1, paveway4: 0, gbu12: 0, gbu39: 1 } },
+  j20s:    { pairs: [3, 3, 3], w: { pl10: 0, pl12: 0, pl15: 0, ls6: 1 } },
 };
 
 export const NATIONS = { DE: 'Germany', TR: 'Turkey', IN: 'India', US: 'United States', RU: 'Russia', CN: 'China', FR: 'France', UK: 'United Kingdom', EU: 'European', SE: 'Sweden', JP: 'Japan' };
 
 // The weapons an aircraft can fit at its current tier, by type (newest unlock first).
 export function armsTier(ac, parts) { return parts?.[ac.era === 'jet' ? 'missiles' : 'ordnance'] ?? 0; }
-export function armsOf(ac) { return ARMS[ac.id] ?? { pairs: [1, 2, 3], w: {} }; }
+export function armsOf(ac) { return ARMS[ac.id] ?? ARMS[ac.variantOf] ?? { pairs: [1, 2, 3], w: {} }; }
 export function storesOf(ac, type, tier = 9) {
   return Object.entries(armsOf(ac).w).filter(([id, t]) => ARSENAL[id]?.type === type && t <= tier).sort((a, b) => b[1] - a[1]).map(([id]) => id);
 }

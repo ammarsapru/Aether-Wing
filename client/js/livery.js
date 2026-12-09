@@ -51,6 +51,7 @@ export const NATION_OF = {
   kestrel: 'usw', f86: 'us', f104: 'us', f100: 'us', p400: 'usw', a10: 'us', lance: 'us', f35: 'us', wraith: 'us', f15: 'us', f14: 'us', f18: 'us',
   me262: 'dew', bf109: 'dew', fw190: 'dew', yak3: 'su', gale: 'ukw', lightning: 'uk', hunter: 'uk', meteor: 'uk', harrier: 'uk', typhoon: 'uk', reisen: 'jp',
   mirage5: 'fr', mirage3: 'fr', mystere: 'fr', rafale: 'fr', m2k: 'fr', gripen: 'se', draken: 'se', ja37: 'se', mf1: 'fr', jaguar: 'uk', tornado: 'de', f5e: 'us', j8: 'cn', f4e: 'us', mig23: 'su', kaan: 'tr', su75: 'ru', tejas: 'in', amca: 'in', pfx: 'pk', su30: 'in', thunder: 'pk',
+  fw190d: 'dew', zero52: 'jp', f86pk: 'pk', mig15cn: 'cn', f7pg: 'pk', j7g: 'cn', f4tr: 'tr', m5pa: 'pk', nf5: 'tr', gr4: 'uk', f16tr: 'tr', f16pk: 'pk', j11b: 'cn', jf17b2: 'pk', jf17b3: 'pk', jf17b: 'pk', f35b: 'uk', j20s: 'cn',
   su25: 'ru', mig21: 'su', su7: 'su', mig15: 'su', mig17: 'su', mig25: 'su', mig21b: 'in', borei: 'ru', mig29: 'ru', su35: 'ru', su57: 'ru', j35: 'cn', j20: 'cn', j10: 'cn',
 };
 export const nationOf = id => NATION_OF[id] ?? 'us';

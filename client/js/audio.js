@@ -136,6 +136,8 @@ export const GUN_OF = {
   a10: 'gau8', su25: 'gsh302', harrier: 'aden', lance: 'vulcan', tejas: 'gsh23', thunder: 'gsh23', borei: 'gsh301',
   rafale: 'm791', f35: 'gau22', j35: 'gsh301', wraith: 'vulcan', f15: 'vulcan', mig29: 'gsh301', typhoon: 'bk27', f14: 'vulcan', j20: 'gsh301',
   m2k: 'aden', f18: 'vulcan', gripen: 'bk27', su30: 'gsh301', j10: 'gsh23', su35: 'gsh301', kaan: 'vulcan', su75: 'gsh301', amca: 'gsh23', pfx: 'gsh23', su57: 'gsh301',
+  fw190d: 'cannon20', zero52: 'type99', f86pk: 'mg50', mig15cn: 'ns37', f7pg: 'nr30', j7g: 'nr30', f4tr: 'vulcan', m5pa: 'aden', nf5: 'm39', gr4: 'bk27',
+  f16tr: 'vulcan', f16pk: 'vulcan', j11b: 'gsh301', jf17b2: 'gsh23', jf17b3: 'gsh23', jf17b: 'gsh23', f35b: 'gau22', j20s: 'gsh301',
 };
 export const gunVoiceOf = (id, era) => GUN_OF[id] ?? (era === 'jet' ? 'aden' : 'mg50');
 

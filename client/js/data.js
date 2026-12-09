@@ -479,6 +479,72 @@ export const AIRCRAFT = [
   },
 ];
 
+// Variants: an operator's or a later block of a type in the fleet, listed under its parent. Each keeps the
+// parent's airframe (models.js builds it from the parent's, with its own changes) and differs in country,
+// markings, weapons, systems and performance. Plain data: { variantOf, ...overrides } merged onto the parent.
+const VARIANTS = [
+  { id: 'fw190d', variantOf: 'fw190', name: 'Fw 190D-9 Dora', price: 3400,
+    inspired: 'Long-nose Focke-Wulf (Fw 190D-9 type): the Jumo 213 inline engine behind an annular radiator stretches the nose; faster and better high up than the radial A-8, two 20 mm cannon and two 13 mm guns.',
+    real: { speed: '685 km/h', ceiling: '12,000 m', guns: '2 × 20 mm MG 151 + 2 × 13 mm MG 131' }, paint: { base: 0x6a7273, trim: 0x4c5a3e, accent: 0xf2c200 }, stats: { speed: 196, accel: 36, turn: 1.3, hp: 105, gun: 14 } },
+  { id: 'zero52', variantOf: 'reisen', name: 'A6M5 Zero Model 52', price: 2900,
+    inspired: 'Late-war Zero (A6M5 type): shorter rounded wingtips, thicker wing skin and ejector exhausts. Faster in a dive than the early Zero, still the best turning fighter in the sky.',
+    real: { speed: '565 km/h', ceiling: '11,740 m', guns: '2 × 20 mm Type 99-2 + 2 × 7.7 mm' }, paint: { base: 0x3f4a2e, trim: 0x23281c, accent: 0xc8102e }, stats: { speed: 172, turn: 1.75, roll: 3.6, hp: 80 } },
+  { id: 'f86pk', variantOf: 'f86', name: 'F-86F Sabre (PAF)', price: 4300,
+    inspired: 'Pakistan Air Force Sabre (F-86F-40 type), the jet of the 1965 air battles: slatted 6-3 wing, six .50 guns and Sidewinders. Agile and tough in a dogfight.',
+    real: { speed: '1,106 km/h', ceiling: '15,100 m', guns: '6 × 12.7 mm M3' }, paint: { base: 0xc8ccd0, trim: 0x01411c, accent: 0xffffff }, stats: { turn: 1.62, roll: 4.4 } },
+  { id: 'mig15cn', variantOf: 'mig15', name: 'MiG-15bis (PLAAF)', price: 4100,
+    inspired: 'Chinese People\'s Volunteer Air Force MiG-15bis over Korea: the barrel-bodied swept-wing fighter with a 37 mm and two 23 mm cannon, in natural metal with red tail bands.',
+    real: { speed: '1,076 km/h', ceiling: '15,500 m', guns: '1 × 37 mm N-37 + 2 × 23 mm NR-23' }, paint: { base: 0xc3c6c9, trim: 0xc8102e, accent: 0xffd400 }, stats: { hp: 125 } },
+  { id: 'f7pg', variantOf: 'mig21', name: 'F-7PG Airguard (PAF)', price: 5600,
+    inspired: 'Chengdu F-7PG for Pakistan: the MiG-21 lineage with a double-delta wing, a Grifo-7 radar, four pylons and Magic and PL-5 heat-seekers. Light, quick and cheap.',
+    real: { speed: 'Mach 2.0', ceiling: '17,500 m', guns: '2 × 30 mm Type 30-1' }, paint: { base: 0x9aa3a9, trim: 0x6e777e, accent: 0x01411c }, stats: { turn: 1.4, radar: 3200, lock: 1.9 } },
+  { id: 'j7g', variantOf: 'mig21', name: 'Chengdu J-7G', price: 5700,
+    inspired: 'Last Chinese MiG-21 development (J-7G type): double-delta wing, KLJ-6E radar and PL-8 heat-seekers. Climbs hard and turns well for a 1950s design.',
+    real: { speed: 'Mach 2.0', ceiling: '17,500 m', guns: '1 × 30 mm Type 30-1' }, paint: { base: 0xa4adb4, trim: 0x6e777e, accent: 0xde2910 }, stats: { turn: 1.42, radar: 3400 } },
+  { id: 'f4tr', variantOf: 'f4e', name: 'F-4E 2020 Terminator (TuAF)', price: 8600,
+    inspired: 'Turkish Air Force upgraded Phantom (F-4E 2020 Terminator, by IAI): new radar, glass cockpit, Popeye standoff missiles and a strengthened airframe. Still a fast, heavy brawler.',
+    real: { speed: 'Mach 2.2', ceiling: '18,000 m', guns: '1 × 20 mm M61A1' }, paint: { base: 0x7f8a8f, trim: 0x5d666b, accent: 0xe30a17 }, stats: { radar: 4600, lock: 1.6 } },
+  { id: 'm5pa', variantOf: 'mirage5', name: 'Mirage 5PA ROSE (PAF)', price: 7400,
+    inspired: 'Pakistan\'s rebuilt Mirage (ROSE upgrade): Grifo radar, a refuelling probe, new nav-attack system and night strike kit. The PAF\'s long-serving delta.',
+    real: { speed: 'Mach 2.2', ceiling: '18,000 m', guns: '2 × 30 mm DEFA 552' }, paint: { base: 0x8d9677, trim: 0x5c6649, accent: 0x01411c }, stats: { radar: 3900, lock: 1.8 } },
+  { id: 'nf5', variantOf: 'f5e', name: 'NF-5A Freedom Fighter (TuAF)', price: 6400,
+    inspired: 'The Turkish Stars\' jet (NF-5A type): the slim twin-J85 Freedom Fighter built in Canada for the Netherlands and flown by Turkey\'s aerobatic team. Rolls like nothing else, little radar.',
+    real: { speed: 'Mach 1.4', ceiling: '15,000 m', guns: '2 × 20 mm M39' }, paint: { base: 0xf2f2f0, trim: 0xc8102e, accent: 0xc8102e }, stats: { roll: 5.0, radar: 2600, speed: 300 } },
+  { id: 'gr4', variantOf: 'tornado', name: 'Tornado GR4 (RAF)', price: 8900,
+    inspired: 'RAF strike Tornado (GR4 type): swing wing, terrain-following radar, the Litening pod and Brimstone, Paveway IV and Storm Shadow. Fast and low, not a dogfighter.',
+    real: { speed: 'Mach 1.3 (low level)', ceiling: '15,240 m', guns: '1 × 27 mm Mauser BK-27' }, paint: { base: 0x5f666c, trim: 0x474d52, accent: 0xc8102e }, stats: { radar: 4200 } },
+  { id: 'f16tr', variantOf: 'lance', name: 'F-16C Block 50+ (TuAF)', price: 9300,
+    inspired: 'Turkish Air Force Viper (F-16C Block 50+ type), built by TAI in Ankara: GE F110 engine, dorsal avionics spine, conformal fuel tanks, AIM-120 and AIM-9X, and SOM cruise missiles.',
+    real: { speed: 'Mach 2.0', ceiling: '15,240 m', guns: '1 × 20 mm M61A1' }, paint: { base: 0x8f99a3, trim: 0x6d7884, accent: 0xe30a17 }, stats: { accel: 72, hp: 145 } },
+  { id: 'f16pk', variantOf: 'lance', name: 'F-16C Block 52+ (PAF)', price: 9400,
+    inspired: 'Pakistan Air Force Viper (F-16C Block 52+ type): conformal fuel tanks along the spine, dorsal avionics hump, APG-68(V)9 radar, AIM-120C-5 and AIM-9M. Long legs, the PAF\'s premier fighter.',
+    real: { speed: 'Mach 2.0', ceiling: '15,240 m', guns: '1 × 20 mm M61A1' }, paint: { base: 0x8b9590, trim: 0x67716c, accent: 0x01411c }, stats: { accel: 66, hp: 150, radar: 4400 } },
+  { id: 'j11b', variantOf: 'borei', name: 'Shenyang J-11B', price: 10200,
+    inspired: 'China\'s own Flanker (J-11B type): Su-27 airframe with Chinese radar, glass cockpit, WS-10 engines and PL-12 missiles, lighter thanks to composites.',
+    real: { speed: 'Mach 2.35', ceiling: '19,000 m', guns: '1 × 30 mm GSh-30-1' }, paint: { base: 0xa9bfd4, trim: 0x6f8fb0, accent: 0xde2910 }, stats: { radar: 5000, accel: 74 } },
+  { id: 'jf17b2', variantOf: 'thunder', name: 'JF-17 Block II', price: 7400,
+    inspired: 'Second JF-17 batch (Block II type): air-to-air refuelling probe, better avionics and data link, heavier load. The same nimble light fighter with longer reach.',
+    real: { speed: 'Mach 1.6', ceiling: '16,900 m', guns: '1 × 23 mm GSh-23-2' }, paint: { base: 0x8f9aa0, trim: 0x67727a, accent: 0x01411c }, stats: { radar: 4200, hp: 135 } },
+  { id: 'jf17b3', variantOf: 'thunder', name: 'JF-17 Block III', price: 8200,
+    inspired: 'Latest JF-17 (Block III type): KLJ-7A AESA radar, holographic wide-angle HUD, helmet sight, IRST, and long-range PL-15 missiles. The most capable Thunder.',
+    real: { speed: 'Mach 1.6', ceiling: '16,900 m', guns: '1 × 23 mm GSh-23-2' }, paint: { base: 0x7f8a93, trim: 0x5c666e, accent: 0x01411c }, stats: { radar: 5200, lock: 1.4, hp: 135, accel: 68 } },
+  { id: 'jf17b', variantOf: 'thunder', name: 'JF-17B two-seat', price: 7800,
+    inspired: 'Two-seat JF-17B: a stretched canopy over the instructor\'s cockpit, a bigger dorsal spine and a taller fin. Trainer and strike jet with full combat capability, a little heavier.',
+    real: { speed: 'Mach 1.6', ceiling: '16,900 m', guns: '1 × 23 mm GSh-23-2' }, paint: { base: 0x949ea4, trim: 0x6e7b6a, accent: 0x01411c }, stats: { turn: 1.46, hp: 140, radar: 4300 } },
+  { id: 'f35b', variantOf: 'f35', name: 'F-35B Lightning II (UK)', price: 13200,
+    inspired: 'Short take-off and vertical landing F-35 (F-35B type) flown by the RAF and Royal Navy: lift fan behind the cockpit, swivelling rear nozzle, smaller bays and less fuel. No internal gun.',
+    real: { speed: 'Mach 1.6', ceiling: '15,240 m', guns: 'none internal (25 mm pod)' }, paint: { base: 0x5f6468, trim: 0x4a4f53, accent: 0x1d3f9a }, stats: { turn: 1.4, accel: 64, hp: 150 } },
+  { id: 'j20s', variantOf: 'j20', name: 'J-20S two-seat', price: 15200,
+    inspired: 'The world\'s first two-seat stealth fighter (J-20S type), shown at Zhuhai in 2024: a stretched canopy and raised spine for a weapons officer who directs drones and long-range PL-15 shots.',
+    real: { speed: 'Mach 2.0', ceiling: '20,000 m', guns: 'none' }, paint: { base: 0x3e444a, trim: 0x2a2f34, accent: 0xde2910 }, stats: { turn: 1.36, radar: 6200, hp: 175 } },
+];
+for (const v of VARIANTS) {
+  const i = AIRCRAFT.findIndex(a => a.id === v.variantOf), b = AIRCRAFT[i];
+  let at = i + 1; while (AIRCRAFT[at]?.variantOf === v.variantOf) at++; // after the parent and its earlier variants
+  AIRCRAFT.splice(at, 0, { ...b, ...v, real: { ...b.real, ...v.real }, stats: { ...b.stats, ...v.stats }, paint: { ...b.paint, ...v.paint } });
+}
+export const baseOf = ac => ac?.variantOf ?? ac?.id;
+
 // Aircraft that only a game mode flies (not in the hangar or the bot pools).
 export const NPC_AIRCRAFT = [
   {

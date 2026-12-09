@@ -224,11 +224,11 @@ function renderLeft() {
     body.innerHTML = cxHtml + tierState(save.fleet).map(T => {
       const list = T.acs.map(a => {
         const own = !!save.fleet[a.id];
-        return `<button class="ac ${ui.fleetSel === a.id ? 'on' : ''} ${!T.open && !own ? 'locked' : ''}" data-ac="${a.id}"><div class="row"><b>${own ? `<span class="fav ${save.fav === a.id ? 'on' : ''}" data-fav="${a.id}" title="Favourite">${save.fav === a.id ? '★' : '☆'}</span>` : ''}${esc(a.name)}</b>${own ? `<span class="own">${a.id === save.current ? 'Flying' : 'Owned'}</span>` : T.open ? `<span class="p">${a.price.toLocaleString()} cr</span>` : '<span class="p">🔒</span>'}</div><div class="era">${esc(T.name)} · ${esc(T.blurb)}</div></button>`;
+        return `<button class="ac ${a.variantOf ? 'variant' : ''} ${ui.fleetSel === a.id ? 'on' : ''} ${!T.open && !own ? 'locked' : ''}" data-ac="${a.id}"><div class="row"><b>${own ? `<span class="fav ${save.fav === a.id ? 'on' : ''}" data-fav="${a.id}" title="Favourite">${save.fav === a.id ? '★' : '☆'}</span>` : ''}${esc(a.name)}</b>${own ? `<span class="own">${a.id === save.current ? 'Flying' : 'Owned'}</span>` : T.open ? `<span class="p">${a.price.toLocaleString()} cr</span>` : '<span class="p">🔒</span>'}</div><div class="era">${a.variantOf ? `Variant of the ${esc(byId(a.variantOf).name)}` : `${esc(T.name)} · ${esc(T.blurb)}`}</div></button>`;
       }).join('');
       const head = `<div class="sec-h tierh"><span>${esc(T.name)}</span><span class="tc">${T.open ? `${Math.min(T.owned, T.acs.length)} / ${T.acs.length} owned` : `🔒 Own ${T.req} ${esc(T.from)} aircraft (${T.req - T.need}/${T.req})`}</span></div>`;
       return head + `<div class="fleet">${list}</div>`;
-    }).join('') + `<div class="note">Each tier holds up to 10 aircraft. Owning ${UNLOCK_N} in a tier (or all of them, if it has fewer) opens the next.</div>`;
+    }).join('') + `<div class="note">Variants (an operator's version or a later block) are listed under their parent. Owning ${UNLOCK_N} in a tier (or all of them, if it has fewer) opens the next.</div>`;
   }
 }
 
