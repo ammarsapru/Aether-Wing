@@ -18,6 +18,12 @@ const G = (o) => ({ cat: 'ag', ...o });
 
 export const ARSENAL = {
   // ---------- short-range IR (type ir) ----------
+  aim9b:  A({ type: 'ir', name: 'AIM-9B Sidewinder', nat: 'US', len: 2.83, r: .064, look: { tail: 'roll', can: 1 }, range: .55, cone: .6, gimbal: .6, gLim: .5, lock: 1.35, flareK: 1.5, aspect: 40,
+    note: 'The first Sidewinder: rear-aspect only, gentle turns, easily fooled.', counter: 'Turn hard toward it or pop flares: it cannot follow a tight break.' }),
+  r3s:    A({ type: 'ir', name: 'R-3S (AA-2 Atoll)', nat: 'RU', len: 2.84, r: .064, look: { tail: 'roll', can: 1 }, range: .55, cone: .6, gimbal: .6, gLim: .5, lock: 1.35, flareK: 1.5, aspect: 40,
+    note: 'Soviet copy of the early Sidewinder: rear-aspect only.', counter: 'Break hard or flare; it loses a turning target.' }),
+  r60m:   A({ type: 'ir', name: 'R-60M (AA-8 Aphid)', nat: 'RU', len: 2.09, r: .06, look: { tail: 'small', can: 2 }, range: .75, cone: 1.3, gimbal: 1.1, gLim: 1.1, lock: .8, flareK: 1.0,
+    note: 'Tiny, very agile dogfight missile with a small warhead.', counter: 'Flares plus a break turn; it runs out of energy fast.' }),
   aim9m:  A({ type: 'ir', name: 'AIM-9M Sidewinder', nat: 'US', len: 2.87, r: .064, look: { tail: 'roll', can: 1 },
     note: 'All-aspect IR. Reliable, decoyed by well-timed flares.', counter: 'Flares inside 3 s of impact plus a hard break turn.' }),
   aim9x:  A({ type: 'ir', name: 'AIM-9X Sidewinder', nat: 'US', len: 3.02, r: .064, look: { tail: 'small', can: 0 }, range: 1.15, cone: 1.8, gimbal: 1.4, gLim: 1.15, lock: 1.05, flareK: .32,
@@ -40,6 +46,8 @@ export const ARSENAL = {
     note: 'Fast imaging IR with a large motor: the longest-reaching dogfight missile.', counter: 'Turn cold early and run; flares rarely work.' }),
 
   // ---------- medium-range radar (type radar) ----------
+  r530:   A({ type: 'radar', name: 'Matra R.530', nat: 'FR', len: 3.28, r: .13, look: { mid: 'big', tail: 'big' }, range: .7, gLim: .6, cone: .7, lock: 1.3, chaffK: 1.4, sarh: true,
+    note: 'Early French radar missile: the launcher must keep the target locked.', counter: 'Beam it and drop chaff; break the launcher\'s lock.' }),
   aim7m:  A({ type: 'radar', name: 'AIM-7M Sparrow', nat: 'US', len: 3.66, r: .1, look: { mid: 'big', tail: 'big' }, sarh: true, range: 1.05, chaffK: .8, notchK: 1.2,
     note: 'Semi-active: your radar must keep the lock until impact.', counter: 'Break the shooter\'s lock, chaff, or turn 90° to its path (notch) low over the ground.' }),
   aim120c: A({ type: 'radar', name: 'AIM-120C AMRAAM', nat: 'US', len: 3.66, r: .089, look: { mid: 'clip', tail: 'clip' }, range: 1.15, chaffK: .75, notchK: .9,
@@ -72,6 +80,10 @@ export const ARSENAL = {
     note: 'Ramjet: keeps its speed the whole way, the largest no-escape zone of any missile.', counter: 'Very hard: notch late and chaff, or never let it launch.' }),
 
   // ---------- long-range radar (type lr) ----------
+  r40:    A({ type: 'lr', name: 'R-40RD (AA-6 Acrid)', nat: 'RU', len: 6.22, r: .155, look: { mid: 'big', tail: 'big' }, range: .85, gLim: .55, cone: .7, lock: 1.2, chaffK: 1.3, sarh: true,
+    note: 'Huge radar missile built to kill bombers: long reach, but the Foxbat must keep the lock and it cannot turn hard.', counter: 'Turn hard across its path and drop chaff; it bleeds speed in a turn.' }),
+  r40t:   A({ type: 'lr', name: 'R-40TD', nat: 'RU', len: 6.22, r: .155, look: { mid: 'big', tail: 'big' }, seek: 'ir', range: .75, gLim: .55, cone: .7, lock: 1.1, flareK: 1.2,
+    note: 'Heat-seeking R-40: fire and forget, but only from behind a hot engine.', counter: 'Flares and a break turn.' }),
   aim54c: A({ type: 'lr', name: 'AIM-54C Phoenix', nat: 'US', len: 3.96, r: .19, look: { mid: 'none', tail: 'big', big: 1 }, range: 1.0, chaffK: .8, notchK: 1.0, dmg: 1.15,
     note: 'Huge long-range missile; lofts high, sluggish against fighters up close.', counter: 'Turn hard when it dives in; chaff and notch.' }),
   r37m:   A({ type: 'lr', name: 'R-37M (AA-13 Axehead)', nat: 'RU', len: 4.2, r: .19, look: { mid: 'none', tail: 'grid', big: 1 }, range: 1.25, chaffK: .6, notchK: .75, dmg: 1.1,
@@ -83,6 +95,8 @@ export const ARSENAL = {
   s8:     G({ type: 'rkt', name: 'S-8 (B-8M1 pod)', nat: 'RU', len: 2.75, r: .26, per: 8, dmg: .9, note: '80 mm rockets, large pods.' }),
   sneb:   G({ type: 'rkt', name: 'SNEB 68 mm', nat: 'FR', len: 2.0, r: .2, note: '68 mm rockets.' }),
   m70:    G({ type: 'rkt', name: 'M70 135 mm', nat: 'SE', len: 2.4, r: .22, per: 4, dmg: 1.4, blast: 1.2, note: 'Bofors 135 mm rockets.' }),
+  r4m:    G({ type: 'rkt', name: 'R4M Orkan', nat: 'DE', len: .81, r: .055, rail: 1, per: 12, dmg: .7, note: 'Racks of 55 mm folding-fin rockets fired in a salvo: built to break up bomber formations.' }),
+  wgr21:  G({ type: 'rkt', name: 'WGr. 21 mortar', nat: 'DE', len: 1.3, r: .11, rail: 1, dmg: 1.3, blast: 1.3, note: 'Under-wing tube-launched 21 cm rocket mortar: slow, but a huge blast.' }),
   hvar:   G({ type: 'rkt', name: 'HVAR 5-inch', nat: 'US', len: 1.73, r: .065, rail: 1, note: 'WWII 5-inch rockets on zero-length rails.' }),
   rp3:    G({ type: 'rkt', name: 'RP-3 60 lb', nat: 'UK', len: 1.8, r: .075, rail: 1, dmg: 1.2, note: 'WWII rockets with 60 lb warheads.' }),
   type3:  G({ type: 'rkt', name: 'Type 3 No.6 rockets', nat: 'JP', len: 1.4, r: .065, rail: 1, dmg: .8, note: 'Japanese air-to-ground rockets.' }),
@@ -93,6 +107,7 @@ export const ARSENAL = {
   fab500: G({ type: 'bomb', name: 'FAB-500 M-62', nat: 'RU', len: 2.47, r: .2, look: { fab: 1 }, dmg: 1.35, blast: 1.3, note: '500 kg general-purpose bomb.' }),
   ofab250: G({ type: 'bomb', name: 'OFAB-250-270', nat: 'RU', len: 1.96, r: .16, look: { fab: 1 }, dmg: .85, per: 4, note: '250 kg fragmentation bombs, four per pair.' }),
   gb250:  G({ type: 'bomb', name: 'Type 250-3', nat: 'CN', len: 2.1, r: .15, dmg: .9, note: '250 kg low-drag bomb.' }),
+  sc250:  G({ type: 'bomb', name: 'SC 250', nat: 'DE', len: 1.64, r: .18, look: { ww2: 1 }, note: 'WWII 250 kg general-purpose bomb.' }),
   anm64:  G({ type: 'bomb', name: 'AN-M64 (500 lb)', nat: 'US', len: 1.5, r: .18, look: { ww2: 1 }, note: 'WWII 500 lb general-purpose bomb.' }),
   gp500:  G({ type: 'bomb', name: '500 lb MC bomb', nat: 'UK', len: 1.5, r: .17, look: { ww2: 1 }, note: 'WWII medium-capacity 500 lb bomb.' }),
   type98: G({ type: 'bomb', name: 'Type 98 No.25', nat: 'JP', len: 1.8, r: .15, look: { ww2: 1 }, dmg: .9, note: 'Japanese 250 kg bomb.' }),
@@ -126,8 +141,16 @@ export const ARMS = {
   kestrel: { pairs: [2, 2, 2], w: { hvar: 0, anm64: 0 } },
   gale:    { pairs: [2, 2, 2], w: { rp3: 0, gp500: 0 } },
   p400:    { pairs: [2, 2, 2], w: { hvar: 0, anm64: 0 } },
+  bf109:   { pairs: [1, 2, 2], w: { sc250: 0, wgr21: 1 } },
   reisen:  { pairs: [2, 2, 2], w: { type3: 0, type98: 0 } },
   // jets: missile-stack tier
+  mig21:   { pairs: [1, 2, 2], w: { r3s: 0, r60m: 2, s8: 0, ofab250: 0, fab500: 1 } },
+  mig21b:  { pairs: [2, 3, 3], w: { r60m: 0, r73: 1, r77: 2, s8: 0, ofab250: 0, fab500: 0, kab500l: 2 } },
+  f104:    { pairs: [2, 3, 3], w: { aim9b: 0, aim9m: 2, aim7m: 1, hydra: 0, mk82: 0, mk84: 1 } },
+  mirage3: { pairs: [2, 3, 3], w: { aim9b: 0, magic2: 1, r530: 0, super530d: 2, sneb: 0, mk82: 0 } },
+  mig25:   { pairs: [2, 2, 2], w: { r40: 0, r60m: 1, r40t: 1, fab500: 2 } },
+  me262:   { pairs: [2, 2, 2], w: { r4m: 0, sc250: 0 } },
+  f86:     { pairs: [2, 2, 2], w: { hvar: 0, anm64: 0, mk82: 1 } },
   lance:   { pairs: [3, 3, 3], w: { aim9m: 0, aim9x: 1, aim120c: 0, aim120d: 2, hydra: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, gbu39: 2, agm65: 1 } },
   thunder: { pairs: [3, 3, 3], w: { pl5e: 0, pl10: 2, sd10: 1, pl15e: 2, mk82: 0, gb250: 0, lt2: 1, cm400: 2 } },
   borei:   { pairs: [4, 4, 4], w: { r73: 0, r27r: 0, r27er: 1, r27et: 1, r77: 2, s8: 0, fab500: 0, ofab250: 0 } },
@@ -153,7 +176,7 @@ export const ARMS = {
   su57:    { pairs: [3, 3, 3], w: { r74m: 0, r77: 0, r77m: 1, r37m: 2, kab500s: 1, kh38mt: 1 } },
 };
 
-export const NATIONS = { US: 'United States', RU: 'Russia', CN: 'China', FR: 'France', UK: 'United Kingdom', EU: 'European', SE: 'Sweden', JP: 'Japan' };
+export const NATIONS = { DE: 'Germany', TR: 'Turkey', IN: 'India', US: 'United States', RU: 'Russia', CN: 'China', FR: 'France', UK: 'United Kingdom', EU: 'European', SE: 'Sweden', JP: 'Japan' };
 
 // The weapons an aircraft can fit at its current tier, by type (newest unlock first).
 export function armsTier(ac, parts) { return parts?.[ac.era === 'jet' ? 'missiles' : 'ordnance'] ?? 0; }

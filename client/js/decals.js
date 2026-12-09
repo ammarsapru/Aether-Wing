@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 
-const AW = 1024, AH = 768;
+const AW = 1024, AH = 1024;
 const GLYPHS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/.';
 const cells = {};
 let _atlas;
@@ -168,6 +168,16 @@ function drawAtlas() {
   flag('flag_pk', 8, (W, H) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W * .25, H); g.fillStyle = '#01411c'; g.fillRect(W * .25, 0, W * .75, H);
     g.fillStyle = '#fff'; g.beginPath(); g.arc(W * .62, H * .5, H * .3, 0, Math.PI * 2); g.fill(); g.fillStyle = '#01411c'; g.beginPath(); g.arc(W * .67, H * .44, H * .26, 0, Math.PI * 2); g.fill();
     star(W * .73, H * .36, 6, 2.4, '#fff', -.6); });
+  // Row 8: more national markings (y 768); row 9: their flags (y 904)
+  const nat2 = (name, i, fn) => { const x = i * 128, y = 768; g.save(); g.translate(x, y); fn(); g.restore(); cell(name, x + 2, y + 2, 124, 124); };
+  nat2('nat_de', 0, () => { // Bundeswehr cross: black cross edged in white
+    g.fillStyle = '#fff'; g.fillRect(40, 4, 48, 120); g.fillRect(4, 40, 120, 48);
+    g.fillStyle = '#111'; g.fillRect(50, 10, 28, 108); g.fillRect(10, 50, 108, 28); });
+  nat2('nat_tr', 1, () => { disc(60, '#e30a17'); disc(42, '#fff'); disc(26, '#e30a17'); });
+  const flag2 = (name, i, fn) => { const x = i * 112 + 4, y = 904, W = 104, H = 70; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, W, H); g.clip(); fn(W, H); g.restore(); cell(name, x + 1, y + 1, W - 2, H - 2); };
+  flag2('flag_de', 0, hband(['#111', '#dd0000', '#ffce00']));
+  flag2('flag_tr', 1, (W, H) => { g.fillStyle = '#e30a17'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.beginPath(); g.arc(W * .38, H * .5, H * .25, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#e30a17'; g.beginPath(); g.arc(W * .42, H * .5, H * .2, 0, Math.PI * 2); g.fill(); star(W * .6, H * .5, H * .12, H * .05, '#fff', 0); });
   g.fillStyle = '#fff';
   _atlas = new THREE.CanvasTexture(c);
   _atlas.colorSpace = THREE.SRGBColorSpace;

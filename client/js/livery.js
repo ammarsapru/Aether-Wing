@@ -29,14 +29,16 @@ export const EMBLEMS = [
   { id: 'nat_in', name: 'National: India' },
   { id: 'nat_jp', name: 'National: Japan' },
   { id: 'nat_pk', name: 'National: Pakistan' },
+  { id: 'nat_de', name: 'National: Germany' },
+  { id: 'nat_tr', name: 'National: Turkey' },
   { id: 'none', name: 'None' },
 ];
 // Each aircraft's country: its factory markings are that country's roundel and flag.
 export const NATION_OF = {
-  kestrel: 'us', p400: 'us', a10: 'us', lance: 'us', f35: 'us', wraith: 'us', f15: 'us', f14: 'us', f18: 'us',
-  gale: 'uk', harrier: 'uk', typhoon: 'uk', reisen: 'jp',
-  mirage5: 'fr', rafale: 'fr', m2k: 'fr', gripen: 'se', su30: 'in', thunder: 'pk',
-  su25: 'ru', borei: 'ru', mig29: 'ru', su35: 'ru', su57: 'ru', j35: 'cn', j20: 'cn', j10: 'cn',
+  kestrel: 'us', f86: 'us', f104: 'us', p400: 'us', a10: 'us', lance: 'us', f35: 'us', wraith: 'us', f15: 'us', f14: 'us', f18: 'us',
+  me262: 'de', bf109: 'de', gale: 'uk', harrier: 'uk', typhoon: 'uk', reisen: 'jp',
+  mirage5: 'fr', mirage3: 'fr', rafale: 'fr', m2k: 'fr', gripen: 'se', su30: 'in', thunder: 'pk',
+  su25: 'ru', mig21: 'ru', mig25: 'ru', mig21b: 'in', borei: 'ru', mig29: 'ru', su35: 'ru', su57: 'ru', j35: 'cn', j20: 'cn', j10: 'cn',
 };
 export const nationOf = id => NATION_OF[id] ?? 'us';
 export const isNational = id => /^nat_/.test(id ?? '');

@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=62';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=62';
-import { resolveLivery, liveryKey } from './livery.js?v=62';
-import { Stamper } from './decals.js?v=62';
-import { byId, defaultParts } from './data.js?v=62';
-import { storeParts, storeDims } from './storegeo.js?v=62';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=62';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=63';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=63';
+import { resolveLivery, liveryKey } from './livery.js?v=63';
+import { Stamper } from './decals.js?v=63';
+import { byId, defaultParts } from './data.js?v=63';
+import { storeParts, storeDims } from './storegeo.js?v=63';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=63';
 
 const D = Math.PI / 180;
 
@@ -109,6 +109,29 @@ const PROP_CFG = {
     bladeW: .24,
     guns: 2.2,
     length: 9.2,
+  },
+  // Bf 109G: L 9.02, span 9.92. Measured off the FlightGear Bf 109G-14: slim inline-engine fuselage with the
+  // supercharger intake on the left cowl, cramped framed canopy, high spine, narrow-track gear, straight
+  // tapered wing with leading-edge slats and radiators under each wing, strut-braced stabiliser on the fin.
+  bf109: {
+    ztip: 4.55,
+    fus: [[4.05,-0.478,0.565,0.219,0.345,0.419,0.438,0.447,0.409,0.362,0.277,0.152],[3.75,-0.494,0.589,0.243,0.354,0.421,0.44,0.448,0.411,0.362,0.278,0.155],[3.45,-0.511,0.613,0.268,0.363,0.423,0.442,0.448,0.413,0.362,0.28,0.158],[3.15,-0.527,0.637,0.292,0.372,0.424,0.444,0.449,0.415,0.362,0.281,0.161],[2.85,-0.543,0.661,0.317,0.382,0.426,0.446,0.45,0.418,0.363,0.282,0.163],[2.55,-0.56,0.685,0.341,0.391,0.428,0.448,0.45,0.42,0.363,0.284,0.166],[2.25,-0.576,0.709,0.366,0.4,0.43,0.45,0.451,0.422,0.363,0.285,0.169],[1.95,-0.587,0.725,0.355,0.4,0.43,0.449,0.451,0.424,0.365,0.283,0.158],[1.65,-0.571,0.692,0.336,0.39,0.428,0.447,0.445,0.411,0.348,0.271,0.148],[1.35,-0.556,0.658,0.318,0.38,0.426,0.444,0.438,0.399,0.332,0.259,0.138],[1.05,-0.54,0.625,0.299,0.37,0.424,0.442,0.432,0.387,0.316,0.246,0.129],[0.75,-0.524,0.6,0.281,0.36,0.422,0.439,0.426,0.374,0.299,0.234,0.119],[0.45,-0.509,0.6,0.263,0.35,0.42,0.436,0.419,0.361,0.283,0.222,0.109],[0.15,-0.493,0.905,0.244,0.34,0.418,0.434,0.413,0.349,0.266,0.21,0.099],[-0.15,-0.456,0.884,0.144,0.298,0.397,0.417,0.4,0.339,0.258,0.173,0.106],[-0.45,-0.41,0.862,0.11,0.272,0.367,0.395,0.379,0.323,0.247,0.169,0.102],[-0.75,-0.36,0.839,0.103,0.254,0.333,0.371,0.357,0.304,0.233,0.161,0.085],[-1.05,-0.31,0.816,0.097,0.237,0.306,0.347,0.334,0.286,0.219,0.153,0.067],[-1.35,-0.261,0.793,0.09,0.221,0.29,0.322,0.311,0.267,0.205,0.144,0.049],[-1.65,-0.211,0.769,0.083,0.204,0.275,0.298,0.288,0.247,0.189,0.13,0.041],[-1.95,-0.161,0.746,0.077,0.188,0.26,0.275,0.264,0.225,0.172,0.115,0.038],[-2.25,-0.105,0.721,0.07,0.171,0.234,0.251,0.24,0.204,0.156,0.101,0.035],[-2.55,-0.041,0.692,0.063,0.155,0.204,0.227,0.217,0.183,0.139,0.09,0.033],[-2.85,0.02,0.67,0.054,0.132,0.173,0.193,0.184,0.156,0.118,0.076,0.028],[-3.15,0.08,0.65,0.045,0.112,0.147,0.163,0.156,0.132,0.1,0.065,0.024],[-3.45,0.14,0.63,0.037,0.09,0.118,0.132,0.126,0.106,0.081,0.052,0.019],[-3.75,0.2,0.62,0.028,0.068,0.09,0.1,0.095,0.081,0.061,0.04,0.015],[-4.05,0.26,0.6,0.019,0.046,0.061,0.068,0.065,0.055,0.042,0.027,0.01],[-4.3,0.3,0.6,0.011,0.028,0.037,0.041,0.039,0.033,0.025,0.016,0.006]],
+    wing: [[0.0,2.79,2.35,-0.44,0.14],[0.45,2.786,2.348,-0.415,0.14],[0.95,2.761,2.25,-0.39,0.14],[1.45,2.741,2.15,-0.34,0.14],[1.95,2.721,1.925,-0.265,0.144],[2.45,2.701,1.808,-0.216,0.138],[2.95,2.683,1.695,-0.164,0.131],[3.45,2.669,1.583,-0.115,0.128],[3.95,2.654,1.471,-0.066,0.124],[4.45,2.639,1.359,-0.017,0.119],[4.7,2.6,1.15,0.01,0.12],[4.85,2.5,0.85,0.03,0.12],[4.95,2.3,0.35,0.04,0.12]],
+    hstab: [[0.0,-3.04,1.05,0.827,0.1],[0.35,-3.094,1.048,0.827,0.078],[0.65,-3.146,0.971,0.827,0.08],[0.95,-3.199,0.894,0.827,0.085],[1.25,-3.252,0.817,0.826,0.091],[1.5,-3.33,0.66,0.83,0.08],[1.62,-3.45,0.4,0.83,0.07]],
+    fin: [[0.6,-2.776,1.686],[0.8,-2.89,1.546],[1.0,-3.018,1.357],[1.2,-3.146,1.152],[1.4,-3.274,0.94],[1.6,-3.402,0.694],[1.7,-3.5,0.5],[1.78,-3.6,0.28]],
+    canopy: [[1.6,0.495,0.865,0.344],[1.45,0.491,0.933,0.337],[1.3,0.488,0.937,0.334],[1.15,0.487,0.936,0.334],[1.0,0.487,0.935,0.334],[0.85,0.487,0.934,0.334],[0.7,0.487,0.922,0.334],[0.55,0.507,0.896,0.323],[0.4,0.669,0.885,0.239],[0.25,0.842,0.91,0.135]],
+    spinner: [[0.03,4.55],[0.15,4.5],[0.23,4.43],[0.29,4.35],[0.34,4.25],[0.38,4.15],[0.4,4.05],[0.41,3.98]],
+    bladeR: 1.5,
+    bladeZ: 4.1,
+    exh: {"z0":3.6,"z1":2.75,"x":0.46,"y0":0.05,"y1":0.18},
+    rads: {"x":1.15,"st":[[1.75,0.3,0.06],[1.55,0.33,0.13],[1.25,0.34,0.16],[0.95,0.33,0.15],[0.65,0.3,0.11],[0.45,0.28,0.04]]},
+    frames: [1.45,1.15,0.55],
+    kind: "inline",
+    blades: 3,
+    bladeW: 0.24,
+    guns: 2.0,
+    cannon: true,
+    length: 9.0,
   },
   reisen: {
     ztip: 4.513,
@@ -1237,6 +1260,158 @@ JET_CFG.mirage5 = (() => {
     wing: { y: .05, ...pan(.85, 4.11, 1.2, 60, .5, 0) }, tails: [fin(0, 1.05, 0, 2.5, -2.5, 55, .8, 25)], probe: null,
     irst: null, pylonsAt: [[2.7, -.2, -2.5], [1.0, -.25, -1.5], [.5, -.4, .8]] };
 })();
+// ---------- Early jets (Gen 1 to 3.5) ----------
+// Nose (pitot) intake: an open lip ring ahead of the fuselage, the dark duct face just inside it.
+const noseInlet = (z, w, ht, hb, y, o = {}) => ({ center: true, rake: [o.rake ?? 0, 0], face: o.face ?? .86, chev: o.chev ?? 1.1, st: [
+  { z, w, ht, hb, y, n: o.n ?? 2 }, { z: z - .12, w: w + .03, ht: ht + .03, hb: hb + .03, y, n: o.n ?? 2 }, { z: z - .9, w: w + .05, ht: ht + .05, hb: hb + .05, y, n: o.n ?? 2 }] });
+// Shock cone (MiG-21, Su-7, Lightning): a metal spike standing in the intake mouth.
+const shockCone = (z, r, len, y) => ({ mat: 'metal', R: 16, st: [{ z, w: .02, ht: .02, hb: .02, y }, { z: z - len * .55, w: r * .8, ht: r * .8, hb: r * .8, y }, { z: z - len, w: r, ht: r, hb: r, y }, { z: z - len - .6, w: r, ht: r, hb: r, y }] });
+// F-86F Sabre: L 11.44, span 11.31, LE 35. Measured off the FlightGear F-86F: round nose intake, fat
+// cigar fuselage, bubble canopy well forward, low swept wing with 3 deg dihedral, swept tail with the
+// stabiliser on the fuselage below the fin.
+JET_CFG.f86 = {
+  length: 11.44,
+  fus: [
+    { z: 5.64, w: .41, ht: .37, hb: .39, y: -.12 }, { z: 5.1, w: .52, ht: .47, hb: .46, y: -.13 }, { z: 4.5, w: .64, ht: .59, hb: .58, y: -.13 },
+    { z: 3.6, w: .71, ht: .66, hb: .65, y: -.16 }, { z: 2.7, w: .76, ht: .71, hb: .72, y: -.2 }, { z: 1.5, w: .78, ht: .75, hb: .78, y: -.22 },
+    { z: -.3, w: .77, ht: .74, hb: .74, y: -.22 }, { z: -1.5, w: .7, ht: .69, hb: .7, y: -.19 }, { z: -2.7, w: .58, ht: .6, hb: .62, y: -.12 },
+    { z: -3.9, w: .45, ht: .47, hb: .5, y: -.05 }, { z: -4.8, w: .36, ht: .37, hb: .38, y: 0 }, { z: -5.3, w: .32, ht: .32, hb: .32, y: .02 },
+  ],
+  canopy: { z0: 3.67, z1: 1.27, y: .45, w: .46, h: .6, hb: .1, p: .5, q: .55, frames: [.18] },
+  engines: [{ x: 0, y: .02, z: -5.3, r: .3 }],
+  inlets: [noseInlet(5.72, .42, .36, .4, -.12)],
+  extra: [{ st: [{ z: -2.2, y: .42, w: .02, ht: .02, hb: .02 }, { z: -3.4, y: .45, w: .08, ht: .2, hb: .05 }, { z: -3.9, y: .45, w: .1, ht: .25, hb: .05 }] }], // dorsal fillet
+  wing: { y: -.82, dih: 3 * D, ...pan(.75, 5.97, 3.07, 38.7, 1.72, 28.6) },
+  lerx: null,
+  hstab: { y: .27, anh: 9 * D, ...pan(.16, 1.97, -3.9, 37.5, .55, 20) },
+  tails: [fin(0, .55, 0, 2.0, -3.5, 29, .85, 4)],
+  ventral: false,
+  pylonsAt: [[2.3, -.92, .3], [3.5, -.86, -.4]],
+  spine: null,
+  gunX: .5, gunY: 0, gunZ: 4.1, cftX: .7, cft: [.38, .1, -1.6], tank: { y: -1.2, z: .2 }, pod: [.6, -1.0, 1.0], irst: null,
+};
+// MiG-21bis: L 15.76 with the probe, span 7.15, LE 57. Measured off the FlightGear MiG-21bis: round nose
+// intake with a three-position shock cone, slim circular fuselage, big dorsal fuel spine behind the canopy,
+// clipped mid delta wing, swept low stabiliser, tall swept fin and a ventral fin under the tail.
+JET_CFG.mig21b = {
+  length: 15.76,
+  fus: [
+    { z: 5.74, w: .44, ht: .44, hb: .44, y: .17 }, { z: 5.06, w: .55, ht: .55, hb: .55, y: .2 }, { z: 4.3, w: .57, ht: .58, hb: .57, y: .2 },
+    { z: 3.0, w: .57, ht: .6, hb: .57, y: .2 }, { z: 1.5, w: .57, ht: .6, hb: .57, y: .2 }, { z: -.5, w: .57, ht: .6, hb: .57, y: .2 },
+    { z: -1.3, w: .57, ht: .6, hb: .57, y: .2 }, { z: -2.6, w: .56, ht: .58, hb: .56, y: .2 }, { z: -4.0, w: .55, ht: .56, hb: .55, y: .22 },
+    { z: -5.4, w: .53, ht: .53, hb: .53, y: .25 }, { z: -6.45, w: .5, ht: .5, hb: .5, y: .26 },
+  ],
+  canopy: { z0: 3.86, z1: 1.92, y: .74, w: .4, h: .58, hb: .1, p: .45, q: .5, frames: [.3] },
+  engines: [{ x: 0, y: .26, z: -6.45, r: .47 }],
+  inlets: [noseInlet(5.82, .44, .44, .44, .17)],
+  extra: [shockCone(6.87, .33, 1.25, .17)],
+  wing: { y: .15, dih: -2 * D, ...pan(.55, 3.56, 1.9, 57, .5, 0) },
+  lerx: null,
+  hstab: { y: .28, ...pan(.5, 1.86, -4.3, 57, 1.0, 34.7) },
+  tails: [fin(0, .8, 0, 1.85, -3.6, 58, .9, 3)],
+  ventral: { x: 0, y: -.3, s1: .55, le0: -4.6, le1: -5.2, c0: 1.4, c1: .8, splay: 0 },
+  pylonsAt: [[1.05, .03, -.5], [1.95, .03, -1.4]],
+  spine: [{ z: 3.0, w: .2, ht: .42, hb: .1, y: .78 }, { z: 2.0, w: .3, ht: .5, hb: .1, y: .78 }, { z: .3, w: .36, ht: .48, hb: .1, y: .78 }, { z: -1.6, w: .32, ht: .34, hb: .1, y: .76 },
+    { z: -3.4, w: .22, ht: .18, hb: .1, y: .76 }, { z: -4.6, w: .12, ht: .05, hb: .05, y: .76 }],
+  gunX: .3, gunY: -.38, gunZ: .6, cftX: .62, cft: [.35, .3, -2.0], tank: { y: -.75, z: -.5 }, pod: [.55, -.5, .8], irst: null,
+};
+// MiG-21F-13: the early day fighter: same layout without the bis's big fuel spine, a smaller shock cone,
+// a slimmer canopy fairing and shorter overall.
+JET_CFG.mig21 = {
+  ...JET_CFG.mig21b, length: 15.0,
+  extra: [shockCone(6.6, .28, 1.0, .17)],
+  spine: [{ z: 2.4, w: .16, ht: .36, hb: .1, y: .74 }, { z: 1.0, w: .2, ht: .3, hb: .1, y: .74 }, { z: -1.6, w: .2, ht: .2, hb: .1, y: .74 }, { z: -3.6, w: .14, ht: .1, hb: .05, y: .74 }],
+  pylonsAt: [[1.5, .03, -.9]],
+};
+// F-104G Starfighter: L 16.69, span 6.36, wing LE 26.5 with 10 deg anhedral. From published three-views:
+// needle nose on a long slim fuselage, narrow canopy merging into a spine, half-cone side intakes behind the
+// cockpit, tiny razor-thin wing set well aft, T-tail with an all-moving stabiliser and a ventral fin.
+JET_CFG.f104 = {
+  length: 16.69,
+  fus: [
+    { z: 8.1, w: .03, ht: .03, hb: .03, y: -.05 }, { z: 7.2, w: .3, ht: .28, hb: .3, y: -.05 }, { z: 6.0, w: .47, ht: .45, hb: .47, y: 0 },
+    { z: 4.8, w: .55, ht: .54, hb: .58, y: 0 }, { z: 3.4, w: .6, ht: .6, hb: .62, y: .02 }, { z: 2.0, w: .63, ht: .62, hb: .64, y: .02 },
+    { z: .4, w: .66, ht: .63, hb: .66, y: .02 }, { z: -1.6, w: .66, ht: .63, hb: .66, y: .02 }, { z: -3.6, w: .64, ht: .62, hb: .64, y: .03 },
+    { z: -5.6, w: .6, ht: .6, hb: .6, y: .04 }, { z: -7.2, w: .55, ht: .55, hb: .55, y: .05 }, { z: -7.9, w: .52, ht: .52, hb: .52, y: .05 },
+  ],
+  canopy: { z0: 4.95, z1: 2.55, y: .44, w: .34, h: .46, hb: .1, p: .45, q: .55, frames: [.22, .62] },
+  engines: [{ x: 0, y: .05, z: -7.9, r: .48 }],
+  inlets: [{ rake: [-.15, 0], face: .8, chev: .8, st: [
+    { z: 2.05, x: .78, y: -.02, w: .2, ht: .4, hb: .4, n: 2 }, { z: 1.6, x: .79, y: -.02, w: .22, ht: .42, hb: .42, n: 2 }, { z: .2, x: .72, y: -.02, w: .2, ht: .38, hb: .38, n: 2 },
+    { z: -1.4, x: .58, y: 0, w: .12, ht: .24, hb: .24 }, { z: -2.4, x: .5, y: 0, w: .04, ht: .06, hb: .06 }] }],
+  extra: [{ mirror: true, mat: 'metal', st: [{ z: 2.6, x: .7, y: -.02, w: .02, ht: .02, hb: .02 }, { z: 2.25, x: .7, y: -.02, w: .1, ht: .14, hb: .14 }, { z: 1.9, x: .7, y: -.02, w: .14, ht: .2, hb: .2 }] }], // half-cone shock bodies
+  wing: { y: -.15, dih: -10 * D, t0: .035, ...pan(.62, 3.18, -.4, 26.5, 1.5, -17.7) },
+  lerx: null,
+  hstab: { y: 2.72, anh: -5 * D, ...pan(.12, 1.8, -5.95, 28, .75, 0) },
+  tails: [fin(0, .62, 0, 2.1, -4.4, 40, 1.7, 12.4)],
+  ventral: { x: 0, y: -.55, s1: .5, le0: -5.0, le1: -5.6, c0: 1.6, c1: .9, splay: 0 },
+  pylonsAt: [[3.18, -.6, -1.65, 'tip'], [1.6, -.4, -1.1], [.45, -.72, .4]],
+  spine: [{ z: 2.6, w: .2, ht: .34, hb: .1, y: .52 }, { z: 1.0, w: .24, ht: .26, hb: .1, y: .52 }, { z: -2.0, w: .22, ht: .2, hb: .1, y: .52 }, { z: -4.4, w: .16, ht: .14, hb: .1, y: .52 }],
+  gunX: -.45, gunY: -.25, gunZ: 3.4, cftX: .7, cft: [.38, .2, -3.0], tank: { y: -1.1, z: -.5 }, pod: [.6, -.9, 1.0], irst: null,
+};
+// Mirage IIIC: the radar-nosed first Mirage: same delta layout as the Mirage 5 with a shorter fatter
+// radome (Cyrano radar) and the half-cone 'mice' in the side intakes. L 14.75, span 8.22.
+JET_CFG.mirage3 = (() => {
+  const M = JET_CFG.m2k, st = z => 2.5 + (z - 2.5) * 1.12, slim = z => z > 4 ? .92 : 1;
+  const fus = M.fus.map(q => q.z <= 2.5 ? q : { ...q, z: st(q.z), w: q.w * slim(q.z), ht: q.ht * slim(q.z), hb: q.hb * slim(q.z),
+    ...(q.pts ? { pts: q.pts.map(([x, y]) => [x * slim(q.z), (y - (q.cy ?? 0)) * slim(q.z) + (q.cy ?? 0)]) } : {}) });
+  return { ...M, length: 14.75, fus, canopy: { ...M.canopy, z0: st(M.canopy.z0) - .05, z1: 1.2, h: .58 },
+    wing: { y: .05, ...pan(.85, 4.11, 1.2, 60, .5, 0) }, tails: [fin(0, 1.05, 0, 2.5, -2.5, 55, .8, 25)], probe: null,
+    extra: [{ mirror: true, mat: 'metal', st: [{ z: 2.35, x: .66, y: .22, w: .02, ht: .02, hb: .02 }, { z: 2.1, x: .66, y: .22, w: .08, ht: .1, hb: .1 }, { z: 1.9, x: .66, y: .22, w: .1, ht: .13, hb: .13 }] }],
+    irst: null, pylonsAt: [[2.7, -.2, -2.5], [1.0, -.25, -1.5], [.5, -.4, .8]] };
+})();
+// MiG-25PD Foxbat: L 19.75, span 14.01, LE 41. From published three-views: slim nose and low canopy ahead
+// of two enormous raked box intakes that run straight back to the twin R-15 nozzles, a thin high wing
+// with anhedral on top of them, twin fins canted out, stabilisers on booms and two ventral fins.
+JET_CFG.mig25 = {
+  length: 19.75,
+  fus: [
+    { z: 9.9, w: .03, ht: .03, hb: .03, y: 0 }, { z: 9.0, w: .36, ht: .34, hb: .36, y: 0 }, { z: 7.8, w: .56, ht: .52, hb: .55, y: .02 },
+    { z: 6.4, w: .66, ht: .62, hb: .62, y: .06 }, { z: 4.6, w: .72, ht: .7, hb: .64, y: .1 }, { z: 3.0, w: .72, ht: .66, hb: .58, y: .16 },
+    { z: .5, w: .74, ht: .6, hb: .52, y: .2 }, { z: -2.0, w: .75, ht: .56, hb: .5, y: .2 }, { z: -6.0, w: .7, ht: .46, hb: .44, y: .2 },
+    { z: -8.5, w: .45, ht: .32, hb: .3, y: .2 }, { z: -9.3, w: .2, ht: .14, hb: .14, y: .2 },
+  ],
+  canopy: { z0: 6.8, z1: 4.5, y: .6, w: .38, h: .42, hb: .1, p: .45, q: .5, frames: [.3] },
+  engines: [{ x: .76, y: -.05, z: -9.45, r: .62 }, { x: -.76, y: -.05, z: -9.45, r: .62 }],
+  inlets: [{ rake: [.55, 0], face: .84, chev: 1.2, st: [
+    { z: 4.1, x: 1.25, y: -.05, w: .6, ht: .74, hb: .74, n: 5 }, { z: 3.7, x: 1.26, y: -.05, w: .62, ht: .76, hb: .76, n: 5 }, { z: -2.0, x: 1.16, y: -.05, w: .62, ht: .76, hb: .72, n: 4 },
+    { z: -6.0, x: .96, y: -.05, w: .62, ht: .72, hb: .68, n: 3 }, { z: -8.6, x: .78, y: -.05, w: .66, ht: .68, hb: .66, n: 2.4 }, { z: -9.45, x: .76, y: -.05, w: .64, ht: .64, hb: .64, n: 2 }] }],
+  extra: [],
+  wing: { y: .62, dih: -5 * D, ...pan(1.85, 7.0, .3, 41, 1.6, 4) },
+  lerx: null,
+  hstab: { y: .08, anh: -2 * D, ...pan(1.5, 3.9, -6.4, 45, .9, 10) },
+  tails: [fin(1.15, .68, -8 * D, 2.7, -4.8, 52, 1.0, 10), fin(-1.15, .68, 8 * D, 2.7, -4.8, 52, 1.0, 10)],
+  ventral: { x: 1.3, y: -.75, s1: .8, le0: -6.5, le1: -7.4, c0: 1.8, c1: 1.0, splay: .2 },
+  pylonsAt: [[3.5, .3, -2.3], [5.3, .15, -3.5]],
+  spine: null,
+  gunX: 1.0, gunY: -.5, gunZ: 2.0, cftX: 1.3, cft: [.5, .5, -5.0], tank: { y: -1.5, z: -1.0 }, pod: [1.4, -1.0, 0], irst: null,
+};
+// Me 262A-1a: L 10.6, span 12.5. Measured off the FlightGear Me 262: shark-like fuselage with a wide flat
+// belly, canopy at mid-length, a gently swept low wing carrying the two Jumo 004 nacelles, a small swept
+// fin and the stabiliser set high on the rear fuselage. Four 30 mm cannon in the nose.
+JET_CFG.me262 = {
+  length: 10.6,
+  fus: [
+    { z: 5.3, w: .04, ht: .04, hb: .04, y: .06 }, { z: 4.6, w: .28, ht: .27, hb: .28, y: .1 }, { z: 3.9, w: .41, ht: .38, hb: .4, y: .12 },
+    { z: 3.2, w: .5, ht: .47, hb: .5, y: .13, nyb: 3 }, { z: 2.5, w: .55, ht: .52, hb: .55, y: .13, nyb: 3 }, { z: 1.8, w: .57, ht: .55, hb: .57, y: .14, nyb: 3 },
+    { z: .4, w: .55, ht: .55, hb: .56, y: .14, nyb: 3 }, { z: -1.0, w: .5, ht: .48, hb: .5, y: .12, nyb: 2.6 }, { z: -2.4, w: .38, ht: .38, hb: .38, y: .1 },
+    { z: -3.6, w: .25, ht: .3, hb: .28, y: .14 }, { z: -4.6, w: .12, ht: .17, hb: .14, y: .2 }, { z: -5.3, w: .03, ht: .04, hb: .04, y: .24 },
+  ],
+  canopy: { z0: 1.77, z1: -.25, y: .6, w: .26, h: .38, hb: .1, p: .5, q: .5, frames: [.2, .55] },
+  engines: [{ x: 1.45, y: -.52, z: -.5, r: .23, len: .4 }, { x: -1.45, y: -.52, z: -.5, r: .23, len: .4 }],
+  inlets: [{ rake: [0, 0], face: .8, chev: .6, st: [
+    { z: 3.25, x: 1.45, y: -.52, w: .3, ht: .3, hb: .3, n: 2 }, { z: 3.05, x: 1.45, y: -.52, w: .37, ht: .37, hb: .37, n: 2 }, { z: 2.0, x: 1.45, y: -.52, w: .43, ht: .42, hb: .42, n: 2 },
+    { z: .8, x: 1.45, y: -.52, w: .42, ht: .4, hb: .4, n: 2 }, { z: -.2, x: 1.45, y: -.52, w: .33, ht: .31, hb: .31, n: 2 }, { z: -.5, x: 1.45, y: -.52, w: .27, ht: .26, hb: .26, n: 2 }] }],
+  extra: [{ mirror: true, mat: 'metal', st: [{ z: 3.15, x: 1.45, y: -.52, w: .02, ht: .02, hb: .02 }, { z: 2.95, x: 1.45, y: -.52, w: .12, ht: .12, hb: .12 }, { z: 2.7, x: 1.45, y: -.52, w: .14, ht: .14, hb: .14 }] }], // Riedel starter bullet in the intake
+  wing: { y: -.24, dih: 4.6 * D, ...pan(.5, 4.48, 2.23, 22, .9, -.7) },
+  lerx: null,
+  hstab: { y: .72, ...pan(.15, 1.32, -3.5, 30, .55, 0) },
+  tails: [fin(0, .58, 0, 1.2, -3.2, 33, .55, -19)],
+  ventral: false,
+  pylonsAt: [[2.6, -.2, .5], [.3, -.48, 2.6]],
+  spine: null,
+  gunX: .18, gunY: .3, gunZ: 4.3, cftX: .6, cft: [.36, .2, -1.6], tank: { y: -.9, z: 1.0 }, pod: [.5, -.6, .5], irst: null,
+};
 // A-10C Thunderbolt II: L 16.26, span 17.53. Measured off the FlightGear A-10 (sections, pods, tail): slab-sided
 // fuselage built around the gun, bubble canopy far forward, straight low wing with 6 deg dihedral and the main
 // gear in pods ahead of it, two TF34 fans in nacelles on the aft fuselage, H-tail with twin fins.
@@ -1337,12 +1512,20 @@ const MARKS = {
   kestrel: { modex: '44', code: 'KS', fin: 'band' },
   gale: { modex: '12', code: 'GL', fin: 'band' },
   p400: { modex: '17', code: 'BX', fin: 'band', tint: 0x7a7f52 },
+  bf109: { modex: '1', code: 'BF', fin: 'band', tint: 0xe8b923 },
   reisen: { modex: '21', code: 'HY', fin: 'band', tint: 0xd8d2bc },
   lance: { modex: '401', code: 'AW', serial: '87-401', fin: 'band' },
   thunder: { modex: '117', code: 'TD', serial: '17-117', fin: 'stripes' },
   borei: { modex: '27', code: 'BR', serial: '0327', fin: 'bolt', bigNose: true, tint: 0x2d5f9e },
   su30: { modex: '30', code: 'SU', serial: '0330', fin: 'bolt', bigNose: true, tint: 0x5a6e3a },
   su35: { modex: '35', code: 'SX', serial: '0535', fin: 'bolt', bigNose: true, tint: 0x4f7aa8 },
+  f86: { modex: 'FU-178', code: 'FU', serial: '51-2878', fin: 'band' },
+  mig21: { modex: '14', code: 'FS', serial: '0414', fin: 'bolt', tint: 0x8a3b3b },
+  mig21b: { modex: 'C2251', code: 'BI', serial: 'C2251', fin: 'bolt', tint: 0x4f7a4a },
+  f104: { modex: 'FG-751', code: 'FG', serial: '56-0751', fin: 'stripes' },
+  mirage3: { modex: '10-LA', code: 'LA', serial: '3-10', fin: 'checker', tint: 0x3b5fa8 },
+  mig25: { modex: '45', code: 'FX', serial: '2545', fin: 'bolt', bigNose: true, tint: 0x8a3b3b },
+  me262: { modex: '7', code: 'WN', serial: '111711', fin: 'band', tint: 0x6b7a5a },
   j10: { modex: '101', code: 'JC', serial: '10-101', fin: 'stripes' },
   rafale: { modex: '113', code: 'RC', serial: '113-RC', fin: 'checker' },
   f35: { modex: '035', code: 'LV', serial: '19-5035', fin: 'bar', lowvis: true },
