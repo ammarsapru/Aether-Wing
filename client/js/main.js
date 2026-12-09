@@ -1,29 +1,29 @@
-import { boardHTML } from './scoreboard.js?v=79';
+import { boardHTML } from './scoreboard.js?v=80';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=79';
-import { setStyle, inkU } from './materials.js?v=79';
-import { Hangar } from './hangar.js?v=79';
-import { Battle, makeRoster } from './battle.js?v=79';
-import { Net, DEFAULT_SERVER } from './net.js?v=79';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=79';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=79';
-import { MODES, modeInfo } from './modes.js?v=79';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=79';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=79';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=79';
-import { STAGES } from './stages.js?v=79';
-import { view, updateView } from './view.js?v=79';
-import { TouchControls, isTouch } from './touch.js?v=79';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=79';
-import { Q, setQuality, probeQuality } from './quality.js?v=79';
-import { initMusic } from './music.js?v=79';
-import { Score } from './score.js?v=79';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=79';
-import { useCustomModel } from './models.js?v=79';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=79';
+import { GradePass, gradeU } from './grade.js?v=80';
+import { setStyle, inkU } from './materials.js?v=80';
+import { Hangar } from './hangar.js?v=80';
+import { Battle, makeRoster } from './battle.js?v=80';
+import { Net, DEFAULT_SERVER } from './net.js?v=80';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=80';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=80';
+import { MODES, modeInfo } from './modes.js?v=80';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=80';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=80';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=80';
+import { STAGES } from './stages.js?v=80';
+import { view, updateView } from './view.js?v=80';
+import { TouchControls, isTouch } from './touch.js?v=80';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=80';
+import { Q, setQuality, probeQuality } from './quality.js?v=80';
+import { initMusic } from './music.js?v=80';
+import { Score } from './score.js?v=80';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=80';
+import { useCustomModel } from './models.js?v=80';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=80';
 const score = new Score(), music = initMusic(score);
 
 const $ = id => document.getElementById(id);
@@ -497,7 +497,7 @@ function renderPaint(R) {
       <label>Camouflage pattern<select data-k="camo">${opt(CAMO, camo)}</select></label>
       <div class="sec-h">Insignia</div>
       <label>Wing and fuselage emblem<select data-k="emblem">${opt(EMBLEMS, marks.emblem ?? 'emblem')}</select></label>
-      <label>Fin flash<select data-k="fin">${opt(FINS, marks.fin ?? 'factory')}${marks.fin ? '' : '<option value="factory" selected>Type default</option>'}</select></label>
+      <label>Fin flash<select data-k="fin">${opt(FINS, (marks.fin === 'auto' ? null : marks.fin) ?? 'factory')}${marks.fin && marks.fin !== 'auto' ? '' : '<option value="factory" selected>Type default</option>'}</select></label>
       <label>Shark mouth nose art<input type="checkbox" data-k="shark" ${marks.shark ? 'checked' : ''}></label>
       <label>Nose number<input type="text" data-k="modex" maxlength="4" placeholder="auto" value="${esc(L.modex ?? '')}"></label>
       <button class="cta alt" id="paintReset">Back to factory paint</button>

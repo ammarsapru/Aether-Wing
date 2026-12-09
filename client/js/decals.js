@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 
-const AW = 1024, AH = 1024;
+const AW = 1024, AH = 1536; // rows below 1024: grey low-visibility copies of the national marks
 const GLYPHS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/.';
 const cells = {};
 let _atlas;
@@ -160,6 +160,8 @@ function drawAtlas() {
     g.fillStyle = '#ffd400'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('\u516b\u4e00', W / 2, H / 2 + 5); });
   flag('flag_fr', 3, vband(['#ef4135', '#fff', '#0055a4'])); // cell x=0 is the fin's trailing edge: blue leads
   flag('flag_uk', 4, vband(['#1d3f9a', '#fff', '#c8102e'])); // RAF fin flash, red leading
+  { const x = 4 * 112 + 4, y = 644; g.clearRect(x, y, 104, 70); // the RAF flash is a narrow upright block, not a flag
+    ['#1d3f9a', '#fff', '#c8102e'].forEach((c2, k) => { g.fillStyle = c2; g.fillRect(x + k * 14, y, 14.5, 70); }); cell('flag_uk', x + 1, y + 1, 40, 68); }
   flag('flag_se', 5, (W, H) => { g.fillStyle = '#006aa7'; g.fillRect(0, 0, W, H); g.fillStyle = '#fecc02'; g.fillRect(W * .31, 0, W * .12, H); g.fillRect(0, H * .41, W, H * .18); });
   flag('flag_in', 6, vband(['#ff9933', '#fff', '#138808'])); // IAF fin flash, green leading
   flag('flag_jp', 7, (W, H) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#bc002d'; g.beginPath(); g.arc(W / 2, H / 2, H * .3, 0, Math.PI * 2); g.fill(); });
@@ -192,6 +194,20 @@ function drawAtlas() {
   flag2('flag_dew', 3, () => {}); // WWII German fins stay plain here
   flag2('flag_usw', 4, () => {});
   flag2('flag_ukw', 5, (W, H) => { g.fillStyle = '#1d3f9a'; g.fillRect(0, 0, W * 11 / 24, H); g.fillStyle = '#fff'; g.fillRect(W * 11 / 24, 0, W * 2 / 24, H); g.fillStyle = '#c8102e'; g.fillRect(W * 13 / 24, 0, W, H); });
+  // Rows from y 1024: low-visibility copies of every national mark and flag, one grey that is light where
+  // the original is light. Stamped tinted with a darker shade of the skin they read tone-on-tone, like
+  // the grey insignia real air forces use on combat jets.
+  { let x = 0, y = 1024, rowH = 0;
+    for (const n of Object.keys(cells).filter(k => /^(nat_|flag_)/.test(k))) {
+      const C = cells[n], sx = Math.round(C.u0 * AW) - 2, sy = Math.round((1 - C.v1) * AH) - 2, w = Math.round((C.u1 - C.u0) * AW) + 4, h = Math.round((C.v1 - C.v0) * AH) + 4;
+      if (x + w > AW) { x = 0; y += rowH; rowH = 0; }
+      if (y + h > AH) break;
+      const img = g.getImageData(sx, sy, w, h), d = img.data;
+      for (let i = 0; i < d.length; i += 4) { const l = (.3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]) / 255, v = Math.round(255 * (.42 + .58 * l)); d[i] = d[i + 1] = d[i + 2] = v; }
+      g.putImageData(img, x, y); cell('lv_' + n, x + 2, y + 2, w - 4, h - 4);
+      x += w; rowH = Math.max(rowH, h);
+    }
+  }
   g.fillStyle = '#fff';
   _atlas = new THREE.CanvasTexture(c);
   _atlas.colorSpace = THREE.SRGBColorSpace;

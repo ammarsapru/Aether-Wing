@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=79';
+import { decalMaterial } from './decals.js?v=80';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -48,7 +48,7 @@ export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim =
   const m = new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
   m.userData.rim = new THREE.Color(rim);
   m.userData.uniforms = { uRim: { value: m.userData.rim }, uRimStr: { value: rimStr }, uPanel: { value: panel }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color(0x4fd2ff) },
-    uCamo: { value: 0 }, uC2: { value: new THREE.Color(color) }, uBelly: { value: new THREE.Color(color) }, uBellyOn: { value: 0 }, uBox: { value: new THREE.Vector4(-8, 8, 3, 6) }, ...toonUniforms() };
+    uSoot: { value: 0 }, uCamo: { value: 0 }, uC2: { value: new THREE.Color(color) }, uBelly: { value: new THREE.Color(color) }, uBellyOn: { value: 0 }, uBox: { value: new THREE.Vector4(-8, 8, 3, 6) }, ...toonUniforms() };
   m.onBeforeCompile = sh => {
     toonPatch(sh, m.userData.uniforms);
     sh.vertexShader = sh.vertexShader
@@ -57,7 +57,7 @@ export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim =
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vObj; varying vec3 vObjN; uniform vec3 uRim; uniform float uRimStr; uniform float uPanel; uniform float uGlow; uniform vec3 uGlowCol;
-uniform float uCamo; uniform vec3 uC2; uniform vec3 uBelly; uniform float uBellyOn; uniform vec4 uBox; // box: tail z, nose z, top y, half-span
+uniform float uSoot; uniform float uCamo; uniform vec3 uC2; uniform vec3 uBelly; uniform float uBellyOn; uniform vec4 uBox; // box: tail z, nose z, top y, half-span
 float hsh(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
 float vnoise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(mix(hsh(i),hsh(i+vec3(1,0,0)),f.x),mix(hsh(i+vec3(0,1,0)),hsh(i+vec3(1,1,0)),f.x),f.y),
@@ -71,7 +71,8 @@ if (uCamo > .5 || uBellyOn > .5) {
 #endif
   vec3 q = vObj; float cm = 0.0;
   float L = max(1.0, uBox.y - uBox.x), t = (q.z - uBox.x) / L, ax = abs(q.x), hi = step(uBox.z * .62, q.y);
-  if (uCamo > 11.5) cm = mod(floor(q.x * 1.4) + floor(q.y * 1.4) + floor(q.z * 1.4), 2.0) * max(step(t, .17), hi);      // checkered tail
+  if (uCamo > 12.5) cm = step(.3, normalize(vObjN).y) * step(ax, uBox.w * .15);                                        // dark spine (fuselage top)
+  else if (uCamo > 11.5) cm = mod(floor(q.x * 1.4) + floor(q.y * 1.4) + floor(q.z * 1.4), 2.0) * max(step(t, .17), hi);      // checkered tail
   else if (uCamo > 10.5) { float v = (t - .5) * L + ax * 1.1; cm = max(step(abs(v), L * .045), step(abs(v + L * .13), L * .025)); } // chevrons
   else if (uCamo > 9.5) cm = step(normalize(vObjN).y, -.12);                                                          // two-tone split
   else if (uCamo > 8.5) cm = step(uBox.w * .3, ax) * step(.55, fract(ax / max(.5, uBox.w * .22)));                    // wing stripes
@@ -92,7 +93,9 @@ if (uCamo > .5 || uBellyOn > .5) {
 }
 {
   vec3 q = vObj;
-  float lz = abs(fract(q.z * 0.62 + 0.13) - 0.5);
+  // panels: rows of skin panels staggered from one lengthwise band to the next, like a real airframe
+  float bandX = floor(q.x * 0.55 + 0.31), zoff = hsh(vec3(bandX, 3.1, 0.0)) * 0.5;
+  float lz = abs(fract(q.z * 0.62 + 0.13 + zoff) - 0.5);
   float lx = abs(fract(q.x * 0.55 + 0.31) - 0.5);
   float ly = abs(fract(q.y * 0.9 + 0.2) - 0.5);
   float w = 0.012;
@@ -104,6 +107,18 @@ if (uCamo > .5 || uBellyOn > .5) {
   // anime: crisper, darker ink-like panel seams and a much cleaner surface
   float seamT = mix(clamp(seam, 0.0, 1.0), step(0.5, seam), uToon);
   float shade = 1.0 - uPanel * ((0.32 + 0.12 * uToon) * seamT + 0.06 * riv * (1.0 - 0.5 * uToon) + 0.12 * grime * (1.0 - 0.7 * uToon));
+  // each panel a slightly different shade (touch-up paint, sun-faded panels), a few clearly fresher
+  vec3 cellId = vec3(bandX, floor(q.y * 0.9 + 0.2), floor(q.z * 0.62 + 0.13 + zoff));
+  float tone = (hsh(cellId) - 0.5) * 0.1 + (step(0.9, hsh(cellId + 7.3)) - step(hsh(cellId + 2.1), 0.06)) * 0.045;
+  // fastener rows: dotted lines running beside the panel seams
+  float fz = step(0.5 - w * 5.5, lz) * (1.0 - step(0.5 - w * 3.0, lz)) * step(0.55, fract(q.x * 11.0 + q.y * 11.0));
+  float fx = step(0.5 - w * 5.5, lx) * (1.0 - step(0.5 - w * 3.0, lx)) * step(0.55, fract(q.z * 11.0)) * step(0.6, abs(q.x));
+  // exhaust soot toward the tail, streaked lengthwise
+  float tz = (q.z - uBox.x) / max(1.0, uBox.y - uBox.x);
+  float soot = uSoot * smoothstep(0.2, 0.0, tz) * (0.55 + 0.45 * vnoise(vec3(q.x * 6.0, q.y * 6.0, q.z * 0.6)));
+  shade *= 1.0 + uPanel * tone * (1.0 - 0.6 * uToon);
+  shade -= uPanel * 0.07 * max(fz, fx) * (1.0 - 0.6 * uToon);
+  shade *= 1.0 - 0.3 * soot * (1.0 - 0.5 * uToon);
   diffuseColor.rgb *= shade;
 }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -149,14 +164,14 @@ export function makeMaterials(paint, teamColor) {
     navR: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.3, 0.3) }),
     navG: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 4, 0.6) }),
     navW: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 4) }),
-    team: new THREE.MeshBasicMaterial({ color: new THREE.Color(teamColor ?? paint.accent).multiplyScalar(2.2) }),
+    team: new THREE.MeshBasicMaterial({ color: new THREE.Color(teamColor ?? paint.glow ?? paint.accent).multiplyScalar(2.2) }),
     decal: toonDecal(decalMaterial()),
     propDisc: new THREE.MeshBasicMaterial({ map: propDiscTexture(), transparent: true, depthWrite: false, opacity: 0.0, side: THREE.DoubleSide }),
   };
   for (const k in mats) mats[k].name = k;
   applyCamo(mats, paint);
   // marking palette (baked into decal vertex colours at build time)
-  mats.decal.userData.team = new THREE.Color(teamColor ?? paint.accent);
+  mats.decal.userData.team = new THREE.Color(teamColor ?? paint.glow ?? paint.accent);
   mats.decal.userData.skin = new THREE.Color(paint.base);
   mats.decal.userData.teamGiven = teamColor != null;
   return mats;
