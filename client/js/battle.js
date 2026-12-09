@@ -1,21 +1,24 @@
-import { view, pt, local } from './view.js?v=58';
+import { view, pt, local } from './view.js?v=59';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=58';
-import { World, SECTORS, SUN_DIR } from './world.js?v=58';
-import { FX } from './fx.js?v=58';
-import { PlaneLOD } from './lod.js?v=58';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=58';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=58';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=58';
-import { makeMode, botRole, seatUsed } from './modes.js?v=58';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=58';
-import { ARSENAL } from './arsenal.js?v=58';
-import { GroundForce, GroundView, PADS } from './ground.js?v=58';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=58';
-import { Landing } from './landing.js?v=58';
-import { NetSync } from './netsync.js?v=58';
-import { cmProgram, cmLength } from './cm.js?v=58';
+import { battleModel, useCustomModel } from './models.js?v=59';
+import { registerCustom, cleanCustom } from './custom.js?v=59';
+// a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
+const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
+import { World, SECTORS, SUN_DIR } from './world.js?v=59';
+import { FX } from './fx.js?v=59';
+import { PlaneLOD } from './lod.js?v=59';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=59';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=59';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=59';
+import { makeMode, botRole, seatUsed } from './modes.js?v=59';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=59';
+import { ARSENAL } from './arsenal.js?v=59';
+import { GroundForce, GroundView, PADS } from './ground.js?v=59';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=59';
+import { Landing } from './landing.js?v=59';
+import { NetSync } from './netsync.js?v=59';
+import { cmProgram, cmLength } from './cm.js?v=59';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -84,7 +87,8 @@ const mv1 = V(), mv2 = V(), mv3 = V(), mv4 = V(), mv5 = V();
 // squadron first); bots fill the rest with aircraft near the first human's tier.
 const SEAT_ORDER = [2, 1, 3, 0, 4];
 export function makeRoster(S, humans) {
-  const me = byId(humans[0].ac), mine = AIRCRAFT.filter(a => a.gen === me.gen), near = matchPool(me);
+  for (const h of humans) if (h.custom) useDesign(h.custom);
+  const me = byId(humans[0].ac), mine = AIRCRAFT.filter(a => a.gen === me.gen && !a.custom), near = matchPool(me);
   const pick = arr => arr[Math.floor(Math.random() * arr.length)], pool = () => pick(Math.random() < .6 ? mine : near);
   const names = [...CALLSIGNS].sort(() => Math.random() - .5);
   const pv = slotsFor(me).map(sl => humans[0].parts?.[sl.id] ?? 0);
@@ -94,7 +98,7 @@ export function makeRoster(S, humans) {
   const out = []; let ni = 0;
   for (let team = 0; team < 2; team++) for (let sq = 0; sq < 5; sq++) for (let m = 0; m < 4; m++) {
     const h = seatOf[`${team},${sq},${m}`];
-    if (h) { out.push({ team, sq, m, human: h.id, name: h.name, ac: h.ac, parts: h.parts, load: h.load, pick: h.pick ?? null, livery: h.livery ?? null, role: 'player' }); continue; }
+    if (h) { out.push({ team, sq, m, human: h.id, name: h.name, ac: h.ac, parts: h.parts, load: h.load, pick: h.pick ?? null, livery: h.livery ?? null, custom: h.custom ?? null, role: 'player' }); continue; }
     if (!seatUsed(S, team, sq, m)) continue;
     const ac = (S.pool ? byId(pick(S.pool)) : null) || pool();
     const t = () => clamp(avgTier + Math.floor(Math.random() * 3) - 1, 0, 2);
@@ -146,8 +150,9 @@ export class Battle {
 
   // ---------- setup ----------
   spawnAll() {
-    const S = this.setup, R = S.roster ?? makeRoster(S, [{ id: 'me', team: 0, name: S.callsign || 'You', ac: S.aircraft, parts: S.parts, load: S.load, pick: S.pick, livery: S.livery }]);
+    const S = this.setup, R = S.roster ?? makeRoster(S, [{ id: 'me', team: 0, name: S.callsign || 'You', ac: S.aircraft, parts: S.parts, load: S.load, pick: S.pick, livery: S.livery, custom: S.custom }]);
     for (const seat of R) {
+      if (seat.custom) useDesign(seat.custom);
       const { team, sq, m } = seat, ac = byId(seat.ac), parts = seat.parts, human = seat.human ?? null;
       const isPlayer = human === this.me;
       const load = fixLoad(ac, parts, seat.load);
@@ -187,9 +192,10 @@ export class Battle {
   }
   groupLabelList(p) { return p.groups.map(g => `${p.ammoMax[g]} ${this.groupLabel(g)}`).join(' · '); }
   reequip(p, seat, remote = false) {
+    if (seat.custom) useDesign(seat.custom);
     const ac = byId(seat.ac); if (!ac) return;
     const parts = seat.parts ?? defaultPartsFor(ac), load = fixLoad(ac, parts, seat.load), pick = pickFor(ac, parts, seat.pick);
-    if (this.net && !remote && this.owned(p)) this.netEvent({ t: 'swap', p: p.idx, s: { ac: ac.id, parts, load, pick, livery: seat.livery ?? null } });
+    if (this.net && !remote && this.owned(p)) this.netEvent({ t: 'swap', p: p.idx, s: { ac: ac.id, parts, load, pick, livery: seat.livery ?? null, custom: seat.custom ?? null } });
     const vis = p.mesh.visible;
     this.scene.remove(p.mesh);
     const mesh = battleModel(ac.id, { ...parts, load, pick }, p.isPlayer ? null : TEAM_COL[p.team], seat.livery ?? null);

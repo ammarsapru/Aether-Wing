@@ -277,7 +277,7 @@ export const genOf = ac => GENS[genIdx(ac.gen)];
 export function tierState(fleet) {
   const out = []; let prev = null, prevOpen = true;
   for (const g of GENS) {
-    const acs = AIRCRAFT.filter(a => a.gen === g.id);
+    const acs = AIRCRAFT.filter(a => a.gen === g.id && !a.custom); // custom jets sit outside the ladder
     if (!acs.length) continue;
     const owned = acs.filter(a => fleet[a.id]).length;
     const open = !prev || owned > 0 || (prevOpen && prev.owned >= UNLOCK_N);
@@ -289,7 +289,7 @@ export function tierState(fleet) {
 // Opponent pool for matchmaking: your tier and the populated tiers next to it on the ladder.
 export function matchPool(ac) {
   const gi = genIdx(ac.gen);
-  return AIRCRAFT.filter(a => a.era === ac.era && Math.abs(genIdx(a.gen) - gi) <= 1);
+  return AIRCRAFT.filter(a => a.era === ac.era && !a.custom && Math.abs(genIdx(a.gen) - gi) <= 1);
 }
 
 // ---------- Missile parts ----------
@@ -398,7 +398,7 @@ export const BAY_T = {
 const SLOT_WEIGHT = { engine: 1.3, nozzle: 1, propeller: .8, wings: 1.1, airframe: .9, armor: .8, fuel: .6, guns: 1, gun: .9, ordnance: .8, missiles: 1.3, sight: .6, radar: 1.1, sensors: .9, cm: .8 };
 export function partPrice(ac, tier, slot = 'engine') {
   const scale = ac.era === 'jet' ? 2.5 : 1;
-  const mult = 1 + AIRCRAFT.indexOf(ac) * 0.15;
+  const mult = 1 + AIRCRAFT.indexOf(ac.custom ? byId(ac.body) : ac) * 0.15;
   return Math.round((tier === 1 ? 600 : 1600) * scale * mult * (SLOT_WEIGHT[slot] ?? 1) / 50) * 50;
 }
 

@@ -87,8 +87,8 @@ export function resolveLivery(ac, L) {
     belly: pick('belly') ?? null,
   };
   const marks = {};
-  const fin = L.fin ?? S.fin ?? 'flag', emblem = L.emblem ?? 'nat_' + nationOf(ac.id), shark = L.shark ?? S.shark;
-  marks.nation = nationOf(ac.id);
+  const fin = L.fin ?? S.fin ?? 'flag', emblem = L.emblem ?? 'nat_' + (ac.nation ?? nationOf(ac.id)), shark = L.shark ?? S.shark;
+  marks.nation = ac.nation ?? nationOf(ac.id);
   if (fin) marks.fin = fin;
   if (emblem) marks.emblem = emblem;
   if (shark) marks.shark = true;

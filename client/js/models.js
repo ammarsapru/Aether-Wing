@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=58';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=58';
-import { resolveLivery, liveryKey } from './livery.js?v=58';
-import { Stamper } from './decals.js?v=58';
-import { byId, defaultParts } from './data.js?v=58';
-import { storeParts, storeDims } from './storegeo.js?v=58';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=58';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=59';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=59';
+import { resolveLivery, liveryKey } from './livery.js?v=59';
+import { Stamper } from './decals.js?v=59';
+import { byId, defaultParts } from './data.js?v=59';
+import { storeParts, storeDims } from './storegeo.js?v=59';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=59';
 
 const D = Math.PI / 180;
 
@@ -1380,7 +1380,7 @@ const NAT_TINT = new THREE.Color(1, 1, 1), LOWVIS_NAT = new THREE.Color(.5, .52,
 const MOUTH = new THREE.Color(0x4a0c10); // shark-mouth nose art: a dark open mouth reads on any paint
 function palette(id, mats) {
   const ud = mats.decal.userData, skin = ud.skin.clone();
-  const mk = { ...(MARKS[id] ?? { modex: '100', code: 'AW', serial: '100', fin: 'band' }), ...(ud.mk ?? {}) }; // livery overrides (livery.js)
+  const mk = { ...(MARKS[id] ?? MARKS[JET_CFG[id]?.rigId] ?? { modex: '100', code: 'AW', serial: '100', fin: 'band' }), ...(ud.mk ?? {}) }; // livery overrides (livery.js)
   mk.emblem ??= 'emblem'; mk.nat = mk.emblem.startsWith('nat_'); // national markings carry their own colours
   const team = !ud.teamGiven && mk.tint != null ? new THREE.Color(mk.tint) : ud.team.clone();
   if (mk.lowvis) { // tone-on-tone greys with a hint of team hue
@@ -1420,7 +1420,7 @@ function jetGear(C, id) {
 }
 
 function buildJet(ac, parts, mats) {
-  const C = JET_CFG[ac.id];
+  const C = JET_CFG[ac.id], rid = C.rigId ?? ac.id; // custom jets borrow their body donor's rig tables (anim.js)
   const T = parts;
   const groups = {};
   const info = { gunPorts: [], pylons: [], wingtips: [], nozzles: [], props: [], length: C.length, era: 'jet' };
@@ -1511,11 +1511,11 @@ function buildJet(ac, parts, mats) {
     }
     // moving parts owned by the core: speedbrake panels and weapon-bay doors (see anim.js)
     const R = new RigBuilder(mats);
-    info.anim = { ...rigConsts(ac.id), open: 0, pivot: null, delta: !C.hstab };
-    info.anim.brake = rigBrakes(R, ac.id, C, z => fusAt(C, z, 'top'), z => fusAt(C, z, 'bot'));
+    info.anim = { ...rigConsts(rid), open: 0, pivot: null, delta: !C.hstab };
+    info.anim.brake = rigBrakes(R, rid, C, z => fusAt(C, z, 'top'), z => fusAt(C, z, 'bot'));
     const bd = rigBayDoors(R, C, z => fusAt(C, z, 'bot'));
     info.anim.bay = bd.main; info.anim.side = bd.side;
-    const gs = jetGear(C, ac.id); rigGear(R, gs); info.anim.gear = true; info.gearH = -gs.gy;
+    const gs = jetGear(C, rid); rigGear(R, gs); info.anim.gear = true; info.gearH = -gs.gy;
     groups.core = B.build('core');
     { const rg = R.build(); if (rg) groups.core.add(rg); }
     info.cockpit = new THREE.Vector3(0, cz.y + .35, pz);
@@ -1817,6 +1817,57 @@ export function buildAircraft(id, parts = {}, teamColor = null, livery = null) {
   for (const k in groups) root.add(groups[k]);
   root.userData = { id, groups, info, mats };
   return root;
+}
+
+// ---------- custom jets (custom.js) ----------
+// One airframe mixed from donor jets: the body (fuselage, cockpit, intakes, engines, gear, bays) from one,
+// the wing planform from another (scaled and slid along the body), the tail group from a third and
+// optional canards. Each borrowed piece is re-seated on the body: wing root on the body's wing root,
+// fins on the body's tail, twin fins spread to the body's width there.
+const fusW = (C, z) => { const f = C.fus; if (z >= f[0].z) return f[0].w; for (let i = 0; i < f.length - 1; i++) { const a = f[i], b = f[i + 1]; if (z <= a.z && z >= b.z) return a.w + (b.w - a.w) * (a.z - z) / (a.z - b.z || 1); } return f[f.length - 1].w; };
+export function customJetCfg(def) {
+  const B = JET_CFG[def.body], Wd = JET_CFG[def.wings] ?? B, Td = JET_CFG[def.tail] ?? B;
+  const Kd = def.canard === 'none' ? null : def.canard ? JET_CFG[def.canard] : B;
+  const ws = def.wingScale ?? 1, wz = def.wingShift ?? 0, ts = def.tailScale ?? 1;
+  // wing: donor planform scaled by ws, root chord centred where the body's root chord is centred
+  const dw = Wd.wing, bw = B.wing, mid = bw.le0 - bw.c0 / 2 + wz;
+  const le0 = mid + dw.c0 * ws / 2, dzW = le0 - dw.le0;
+  const wing = { ...dw, y: bw.y, s0: bw.s0, s1: bw.s0 + (dw.s1 - dw.s0) * ws, le0, le1: le0 - (dw.le0 - dw.le1) * ws, c0: dw.c0 * ws, c1: dw.c1 * ws };
+  // pylons spread along the new wing (a tip rail if the wing donor had one), as many pairs as the donor
+  const tip = Wd.pylonsAt.some(p => p[3] === 'tip'), nP = Math.max(3, Wd.pylonsAt.length) - (tip ? 1 : 0);
+  const at = f => { const sp = wing.s0 + (wing.s1 - wing.s0) * f, le = wing.le0 + (wing.le1 - wing.le0) * f, ch = wing.c0 + (wing.c1 - wing.c0) * f; return [sp, wing.y - .2, le - ch * .45]; };
+  const wingPylons = [...(tip ? [[wing.s1, wing.y, wing.le1 - wing.c1 * .5, 'tip']] : []), ...Array.from({ length: nP }, (_, i) => at(.72 - i * (.47 / Math.max(1, nP - 1))))];
+  const internal = !!B.bayAt;
+  // tail group: stabs centred where the body's own stabs sit (fins where its fins sit on a tailless body),
+  // stab roots on the body's sides, fins on the body's fin line (twin fins spread to its width)
+  const midH = H => H.le0 - H.c0 / 2;
+  const dz = B.hstab && Td.hstab ? midH(B.hstab) - midH(Td.hstab) : B.tails[0].le0 - Td.tails[0].le0;
+  const zb = Td.tails[0].le0 + dz, zd = Td.tails[0].le0;
+  const twinB = B.tails.length > 1, twinD = Td.tails.length > 1;
+  const ky = fusAt(B, zb, 'top') - fusAt(Td, zd, 'top'), kx = fusW(B, zb) / Math.max(.2, fusW(Td, zd));
+  const tails = Td.tails.map(t => {
+    const x = !twinD ? 0 : twinB ? Math.sign(t.x) * Math.abs(B.tails[0].x) : Math.sign(t.x) * Math.max(.5, fusW(B, zb) * .8);
+    const y = twinD === twinB ? B.tails[0].y : t.y + ky;
+    return { ...t, x, y, cant: t.cant,
+      s1: t.s1 * ts, le0: t.le0 + dz, le1: t.le0 + dz - (t.le0 - t.le1) * ts, c0: t.c0 * ts, c1: t.c1 * ts };
+  });
+  const hstab = Td.hstab ? (() => { const H = Td.hstab, z = midH(H) + dz, w0 = B.hstab ? B.hstab.s0 : fusW(B, z) * .9;
+    return { ...H, y: B.hstab ? B.hstab.y : H.y + ky, s0: w0, s1: w0 + (H.s1 - H.s0) * ts, le0: H.le0 + dz, le1: H.le0 + dz - (H.le0 - H.le1) * ts, c0: H.c0 * ts, c1: H.c1 * ts }; })() : null;
+  const ventral = Td.ventral ? { ...Td.ventral, x: Td.ventral.x * kx, y: Td.ventral.y + (fusAt(B, zb, 'bot') - fusAt(Td, zd, 'bot')), le0: (Td.ventral.le0 ?? -4.4) + dz, le1: (Td.ventral.le1 ?? -5.4) + dz } : false;
+  // canards ride just behind the cockpit, or where the body already carries its own
+  let canard = null;
+  if (Kd?.canard) { const K = Kd.canard, za = B.canard ? B.canard.le0 : Math.min(B.canopy.z1 + .3, wing.le0 + K.c0 + 1.2), w = fusW(B, za - K.c0 / 2);
+    canard = { ...K, y: B.canard ? B.canard.y : fusAt(B, za, 'top') - .25, s0: w, s1: w + (K.s1 - K.s0), le0: za, le1: za - (K.le0 - K.le1) }; }
+  return { ...B, wing, lerx: def.wings === def.body ? B.lerx : null, hstab, tails, ventral, canard,
+    sweep: def.wings === def.body ? B.sweep : null,
+    pylonsAt: internal ? B.pylonsAt : wingPylons, bayAt: internal ? B.bayAt : undefined, rigId: def.body };
+}
+// Register (or re-register after an edit) a custom jet's geometry; drops any cached models of it.
+export function useCustomModel(def) {
+  if (!JET_CFG[def.body]) return false;
+  JET_CFG[def.id] = customJetCfg(def);
+  for (const m of [_cache, _lod]) for (const k of [...m.keys()]) if (k.startsWith(def.id)) m.delete(k);
+  return true;
 }
 
 // Materials for an aircraft type in a livery (livery.js); the livery's marks ride on the decal material.
