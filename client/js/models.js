@@ -2429,6 +2429,14 @@ function buildJet(ac, parts, mats) {
     const count = T.load ? 2 * T.load.length : 2 + 2 * t;
     const slots = [];
     for (const p of C.bayAt ?? C.pylonsAt) for (const sx of [1, -1]) slots.push([sx * p[0], p[1], p[2], p[3], p, sx]);
+    // more stores than the model has pylons for (the type's real count, arsenal.js pairs): extra stations in
+    // tandem under the fuselage (semi-recessed or on belly pylons, as on the F-4, Su-27 or Typhoon); in a bay,
+    // further rows of the main bay
+    for (let k = 0; slots.length < count; k++) {
+      const zf = (C.wing.le0 - C.wing.c0 * .2) - k * 2.3, q = C.bayAt?.[C.bayAt.length - 1];
+      const p = C.bayAt ? [q[0] * .7, q[1], q[2] - 1.6 * (k + 1), q[3] ?? 'main', ...q.slice(4)] : [Math.max(.25, fusW(C, zf) * .55), fusAt(C, zf, 'bot') - .02, zf, 'belly'];
+      for (const sx of [1, -1]) slots.push([sx * p[0], p[1], p[2], p[3], p, sx]);
+    }
     const load = T.load; // weapon id per station pair (weapons.js); default: IR outer pair, radar missiles inboard
     for (let i = 0; i < count && i < slots.length; i++) {
       const [x, y, z, kind, q, sx] = slots[i];

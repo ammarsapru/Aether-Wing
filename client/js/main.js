@@ -351,8 +351,7 @@ function gsShow(focusK = null) { // fit the current loadout on the hangar model 
   const { ac, f, load, P } = gsState();
   if (hangar.id !== ac.id) return;
   if (ac.era === 'jet') hangar.swap('missiles', { ...f.eq, load, pick: P }); else hangar.swap('ordnance', { ...f.eq, load, pick: P });
-  hangar.highlight(ac.era === 'jet' ? 'missiles' : 'ordnance');
-  const o = hangar.orbit; o.tPitch = .06; o.idle = 0;
+  const o = hangar.orbit; o.tTarget.set(0, -.4, -.2); o.tDist = (hangar.baseDist || 25) * .8; o.tPitch = .06; o.idle = 0;
   if (focusK != null) o.tYaw = focusK % 2 ? -2.3 : 2.3; // look along the wing at the chosen pair
 }
 function gsSet(k, w, id) {
