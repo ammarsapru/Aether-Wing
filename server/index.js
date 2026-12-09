@@ -21,7 +21,14 @@ const wss = new WebSocketServer({ server, maxPayload: MAX_MSG });
 const code = () => { let c; do c = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join(''); while (rooms.has(c)); return c; };
 const send = (ws, m) => { if (ws.readyState === 1) ws.send(typeof m === 'string' ? m : JSON.stringify(m)); };
 const pub = p => ({ id: p.id, name: p.name, profile: p.profile, team: p.team });
-function roster(room) { return { t: 'room', code: room.code, host: room.host, started: room.started, settings: room.settings, players: [...room.players.values()].map(pub) }; }
+// the public room list: open (not started, not full) rooms whose host made them public
+function listing() {
+  return [...rooms.values()].filter(r => r.public && !r.started && r.players.size < MAX_PLAYERS).map(r => {
+    const h = r.players.get(r.host);
+    return { code: r.code, host: h?.name ?? 'Pilot', players: r.players.size, max: MAX_PLAYERS, mode: h?.profile?.mode ?? null, stage: h?.profile?.stage ?? null };
+  }).sort((a, b) => b.players - a.players).slice(0, 50);
+}
+function roster(room) { return { t: 'room', code: room.code, host: room.host, started: room.started, public: !!room.public, settings: room.settings, players: [...room.players.values()].map(pub) }; }
 function broadcast(room, m, except) { const s = JSON.stringify(m); for (const p of room.players.values()) if (p.id !== except) send(p.ws, s); }
 // keep the teams even: a new player joins the smaller side
 function pickTeam(room) { const n = [0, 0]; for (const p of room.players.values()) n[p.team]++; return n[0] <= n[1] ? 0 : 1; }
@@ -41,13 +48,24 @@ wss.on('connection', ws => {
         if (room) return;
         me.name = String(m.name || 'Pilot').slice(0, 14);
         let r;
-        if (m.t === 'create') { r = { code: code(), host: me.id, players: new Map(), started: false, settings: null }; rooms.set(r.code, r); }
+        if (m.t === 'create') { r = { code: code(), host: me.id, players: new Map(), started: false, settings: null, public: !!m.public }; rooms.set(r.code, r); }
         else {
           r = rooms.get(String(m.code || '').toUpperCase());
           if (!r) return send(ws, { t: 'err', msg: 'No room with that code' });
           if (r.players.size >= MAX_PLAYERS) return send(ws, { t: 'err', msg: 'Room is full' });
           if (r.started) return send(ws, { t: 'err', msg: 'That match has already started' });
         }
+        me.team = pickTeam(r); r.players.set(me.id, me); me.room = r;
+        broadcast(r, roster(r));
+        return;
+      }
+      case 'list': return send(ws, { t: 'rooms', rooms: listing() });
+      case 'quick': { // quick play: the fullest open public room, else a new public room
+        if (room) return;
+        me.name = String(m.name || 'Pilot').slice(0, 14);
+        const pick = listing()[0];
+        let r = pick && rooms.get(pick.code);
+        if (!r) { r = { code: code(), host: me.id, players: new Map(), started: false, settings: null, public: true }; rooms.set(r.code, r); }
         me.team = pickTeam(r); r.players.set(me.id, me); me.room = r;
         broadcast(r, roster(r));
         return;

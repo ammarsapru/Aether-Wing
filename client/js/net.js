@@ -27,7 +27,9 @@ export class Net {
     });
   }
   send(m) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }
-  create(name) { this.send({ t: 'create', name }); }
+  create(name, pub = false) { this.send({ t: 'create', name, public: pub }); }
+  list() { this.send({ t: 'list' }); }
+  quick(name) { this.send({ t: 'quick', name }); }
   join(code, name) { this.send({ t: 'join', code, name }); }
   profile(profile, team) { this.send({ t: 'profile', profile, team }); }
   start(settings) { this.send({ t: 'start', settings }); }

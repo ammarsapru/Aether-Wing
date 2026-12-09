@@ -427,10 +427,13 @@ html.land .sthead h2{font-size:24px}
   <div style="position:absolute;inset:0;display:grid;place-items:center;background:rgba(3,6,12,.8)">
     <div class="card panel">
       <h2 class="title" style="margin:0;font-size:30px">Online</h2>
-      <div style="font-size:13px;color:var(--mute)">Play with friends: one of you creates a room and shares the 4-letter code. Open seats are filled with AI pilots. Pick the mode and stage on the home screen before creating the room.</div>
+      <div style="font-size:13px;color:var(--mute)">Quick Play drops you into an open match. Or create a room and share its 4-letter code, or pick a match from the list. Open seats are filled with AI pilots. Pick the mode and stage on the home screen before creating the room.</div>
       <label>Match server<input id="netServer" placeholder="wss://your-server.example.com" autocomplete="off"></label>
-      <div class="r"><button class="b go" id="netCreate">CREATE ROOM</button></div>
+      <div class="r"><button class="b go" id="netQuick">QUICK PLAY</button><button class="b" id="netCreate">CREATE ROOM</button></div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)"><input type="checkbox" id="netPublic" checked style="width:18px;height:18px"> List my room publicly so anyone can join</label>
       <div class="r"><input id="netCode" maxlength="4" placeholder="CODE" style="text-transform:uppercase;letter-spacing:.3em;text-align:center"><button class="b" id="netJoin">JOIN</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--mute)"><span>Open matches</span><button class="b" id="netRefresh" style="min-height:32px;padding:0 10px;font-size:12px">Refresh</button></div>
+      <div id="netRooms" style="max-height:190px;overflow:auto;display:grid;gap:6px;font-size:13px"></div>
       <div class="msg" id="netMsg"></div>
       <button class="b" id="netClose" style="background:none;border-color:var(--line)">Back</button>
     </div>
@@ -487,6 +490,6 @@ html.land .sthead h2{font-size:24px}
 #controls{z-index:70}
 </style>
 
-<script type="module" src="./js/main.js?v=77"></script>
+<script type="module" src="./js/main.js?v=78"></script>
 </body>
 </html>

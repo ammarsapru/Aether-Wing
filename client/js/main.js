@@ -1,29 +1,29 @@
-import { boardHTML } from './scoreboard.js?v=77';
+import { boardHTML } from './scoreboard.js?v=78';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=77';
-import { setStyle, inkU } from './materials.js?v=77';
-import { Hangar } from './hangar.js?v=77';
-import { Battle, makeRoster } from './battle.js?v=77';
-import { Net, DEFAULT_SERVER } from './net.js?v=77';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=77';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=77';
-import { MODES, modeInfo } from './modes.js?v=77';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=77';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=77';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=77';
-import { STAGES } from './stages.js?v=77';
-import { view, updateView } from './view.js?v=77';
-import { TouchControls, isTouch } from './touch.js?v=77';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=77';
-import { Q, setQuality, probeQuality } from './quality.js?v=77';
-import { initMusic } from './music.js?v=77';
-import { Score } from './score.js?v=77';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=77';
-import { useCustomModel } from './models.js?v=77';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=77';
+import { GradePass, gradeU } from './grade.js?v=78';
+import { setStyle, inkU } from './materials.js?v=78';
+import { Hangar } from './hangar.js?v=78';
+import { Battle, makeRoster } from './battle.js?v=78';
+import { Net, DEFAULT_SERVER } from './net.js?v=78';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=78';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=78';
+import { MODES, modeInfo } from './modes.js?v=78';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=78';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=78';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=78';
+import { STAGES } from './stages.js?v=78';
+import { view, updateView } from './view.js?v=78';
+import { TouchControls, isTouch } from './touch.js?v=78';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=78';
+import { Q, setQuality, probeQuality } from './quality.js?v=78';
+import { initMusic } from './music.js?v=78';
+import { Score } from './score.js?v=78';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=78';
+import { useCustomModel } from './models.js?v=78';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=78';
 const score = new Score(), music = initMusic(score);
 
 const $ = id => document.getElementById(id);
@@ -983,30 +983,53 @@ $('onlineBtn').addEventListener('click', () => {
   const shown = hangar.id || save.current;
   if (!save.fleet[shown]) { toast(`Buy the ${byId(shown).name} first: online matches use aircraft you own`); return; }
   save.current = shown; persist();
-  $('netServer').value = save.server || DEFAULT_SERVER; $('netMsg').textContent = '';
-  mode = 'online'; show('online');
+  $('netServer').value = save.server || DEFAULT_SERVER; $('netMsg').textContent = ''; $('netPublic').checked = save.netPublic ?? true;
+  mode = 'online'; show('online'); refreshRooms(true);
 });
-$('netClose').addEventListener('click', () => { mode = 'home'; show('home'); sfx('click'); });
-async function netConnect() {
+$('netClose').addEventListener('click', () => { clearInterval(roomsT); mode = 'home'; show('home'); sfx('click'); });
+// the public room list: polled every 5 s while the Online screen is open
+let roomsT = 0;
+const STAGE_NAME = id => STAGES.find(x => x.id === id)?.name ?? '';
+async function refreshRooms(start) {
+  if (start) { clearInterval(roomsT); roomsT = setInterval(() => { if (mode === 'online') refreshRooms(); else clearInterval(roomsT); }, 5000); }
+  if (!/^wss?:\/\//.test($('netServer').value.trim())) { $('netRooms').innerHTML = '<div style="color:var(--mute)">Enter the match server address to see open matches.</div>'; return; }
+  if (!net?.open && !(await netConnect(true))) return;
+  net.list();
+}
+function renderRooms(list) {
+  const el = $('netRooms');
+  if (!list.length) { el.innerHTML = '<div style="color:var(--mute)">No open matches right now. Quick Play starts one.</div>'; return; }
+  el.innerHTML = list.map(r => `<button class="b" data-room="${r.code}" style="display:flex;justify-content:space-between;gap:8px;text-align:left;min-height:40px"><span><b>${esc(r.host)}</b> · ${esc(MODES.find(x => x.id === r.mode)?.name ?? 'Match')} · ${esc(STAGE_NAME(r.stage))}</span><span>${r.players}/${r.max}</span></button>`).join('');
+}
+$('netRefresh').addEventListener('click', () => { sfx('click'); refreshRooms(); });
+$('netPublic').addEventListener('change', () => { save.netPublic = $('netPublic').checked; persist(); });
+$('netRooms').addEventListener('click', async e => {
+  const b = e.target.closest('[data-room]'); if (!b) return;
+  if (!(await netConnect())) return; net.join(b.dataset.room, save.callsign); if (await joined()) { clearInterval(roomsT); openOnlineLobby(); }
+});
+$('netQuick').addEventListener('click', async () => { if (!(await netConnect())) return; net.quick(save.callsign); if (await joined()) { clearInterval(roomsT); openOnlineLobby(); } });
+async function netConnect(quiet) {
   const url = $('netServer').value.trim();
   if (!/^wss?:\/\//.test(url)) { $('netMsg').textContent = 'Enter the match server address (wss://…)'; return null; }
   save.server = url; persist();
   if (net?.open) return net;
-  $('netMsg').textContent = 'Connecting…';
+  if (!quiet) $('netMsg').textContent = 'Connecting…';
   try {
     net = await new Net().connect(url);
     net.on('room', () => { if (mode === 'lobby' && $('lobby').classList.contains('online')) renderOnlineLobby(); });
     net.on('err', m => { $('netMsg').textContent = m.msg; });
+    net.on('rooms', m => renderRooms(m.rooms ?? []));
+    $('netMsg').textContent = '';
     net.on('start', m => onlineStart(m.settings));
     net.on('closed', () => { if (mode === 'lobby') { toast('Lost the connection to the match server'); leaveOnline(); } });
     return net;
-  } catch (e) { $('netMsg').textContent = e.message; net = null; return null; }
+  } catch (e) { if (!quiet) $('netMsg').textContent = e.message; else $('netRooms').innerHTML = `<div style="color:var(--mute)">${esc(e.message)}</div>`; net = null; return null; }
 }
 function joined() { return new Promise(ok => { const a = net.on('room', () => { a(); b(); ok(true); }), b = net.on('err', () => { a(); b(); ok(false); }); }); }
-$('netCreate').addEventListener('click', async () => { if (!(await netConnect())) return; net.create(save.callsign); if (await joined()) openOnlineLobby(); });
+$('netCreate').addEventListener('click', async () => { if (!(await netConnect())) return; net.create(save.callsign, $('netPublic').checked); if (await joined()) { clearInterval(roomsT); openOnlineLobby(); } });
 $('netJoin').addEventListener('click', async () => {
   const code = $('netCode').value.trim().toUpperCase(); if (code.length !== 4) { $('netMsg').textContent = 'Room codes have 4 letters'; return; }
-  if (!(await netConnect())) return; net.join(code, save.callsign); if (await joined()) openOnlineLobby();
+  if (!(await netConnect())) return; net.join(code, save.callsign); if (await joined()) { clearInterval(roomsT); openOnlineLobby(); }
 });
 function openOnlineLobby() {
   testId = null; lobbyReady = false; testLoad = null;
