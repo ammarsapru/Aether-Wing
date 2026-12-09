@@ -3,7 +3,7 @@
 // carried in a player's seat so other clients can paint the jet the same way. materials.js turns the
 // colours into the skin shader's uniforms; models.js stamps the markings. No rendering code here.
 
-import { AIRSHOW } from './airshow.js?v=83';
+import { AIRSHOW } from './airshow.js?v=84';
 
 export const CAMO = [
   { id: 'none', name: 'Solid' },

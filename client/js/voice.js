@@ -1,7 +1,7 @@
 // Cockpit voice warning system ("Betty"): short spoken callouts through the browser's speech engine.
 // Presentation only, so nothing here touches game state. Higher-priority calls cut off lower ones and
 // each phrase has its own cooldown so the cockpit never chatters.
-import { muted } from './audio.js?v=83';
+import { muted } from './audio.js?v=84';
 
 const SAY = {
   //            English                    Russian (eastern jets, when a Russian voice exists)   priority  cooldown s

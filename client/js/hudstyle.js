@@ -7,7 +7,7 @@
 //              km/h and metres, Cyrillic labels
 //   hmd:       helmet-mounted display (F-35): no combiner, sparse thin symbology floating in the view
 // Unique attributes per type: a waterline symbol, Mach, a G-max memory, energy caret, combiner frame shape.
-import { nationOf } from './livery.js?v=83';
+import { nationOf } from './livery.js?v=84';
 
 const EAST = new Set(['ru', 'su', 'cn']), METRIC = new Set(['ru', 'su', 'cn', 'se', 'dew']);
 const BASE = {

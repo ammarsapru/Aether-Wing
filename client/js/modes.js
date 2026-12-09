@@ -2,11 +2,11 @@
 // few hooks, so a match server can own the same state later. Rendering bits (the boundary wall, beacons)
 // are read from that state in render(); nothing in the rules depends on them.
 import * as THREE from 'three';
-import { SECTORS } from './world.js?v=83';
-import { UNIT } from './ground.js?v=83';
-import { missionById } from './campaign.js?v=83';
-import { AGK } from './arms.js?v=83';
-import { sfx } from './audio.js?v=83';
+import { SECTORS } from './world.js?v=84';
+import { UNIT } from './ground.js?v=84';
+import { missionById } from './campaign.js?v=84';
+import { AGK } from './arms.js?v=84';
+import { sfx } from './audio.js?v=84';
 
 const clamp = THREE.MathUtils.clamp;
 const TEAM = ['#5fb4ff', '#ff4d5e'], NEUTRAL = '#ffd34d';
@@ -397,6 +397,7 @@ class ConvoyMode extends Mode {
     const dir = this.route[0].clone().sub(p0).setY(0).normalize();
     v.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); v.vel.copy(dir).multiplyScalar(ES.speed); v.speed = ES.speed;
     this.vip = v; this.nuke = null; this.det = null; this.flash = 0;
+    for (const p of b.planes) if (p !== v) this.spawnAt(p, true); // the escorts start in formation ahead of the bomber
     // the target is defended: flak and SAMs round the drop zone, more on the run in
     const put = (t, x, z) => { const q = G.spot(x, z); if (q) G.add(t, 1, q); };
     put('sam', B1.x - 700, B1.z + 400); put('sam', B1.x + 600, B1.z - 500); put('aaa', B1.x + 300, B1.z + 600); put('aaa', B1.x - 400, B1.z - 600);
@@ -405,6 +406,21 @@ class ConvoyMode extends Mode {
     put0('sam', B0.x - 420, B0.z - 300); put0('aaa', B0.x + 260, B0.z + 500);
   }
   respawns(p) { return !p.vip; }
+  // escorts (re)join ahead of the bomber, on its heading and a little above it; the enemy uses its normal spawns
+  spawnAt(p, initial = false) {
+    const v = this.vip;
+    if (!v?.alive || p.vip || p.team !== v.team) return false;
+    const f = new THREE.Vector3(v.vel.x, 0, v.vel.z); if (f.lengthSq() < 1) f.set(0, 0, 1); f.normalize();
+    const s = new THREE.Vector3(-f.z, 0, f.x), k = p.sq * 4 + p.m;
+    const ahead = (initial ? 700 : 1100) + (k % 5) * 160 + Math.random() * (initial ? 0 : 300), lat = ((k % 7) - 3) * 260;
+    p.pos.copy(v.pos).addScaledVector(f, ahead).addScaledVector(s, lat);
+    p.pos.y = Math.max(v.pos.y + 120 + (k % 4) * 45, this.b.world.obstacle(p.pos.x, p.pos.z) + 450);
+    p.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), f);
+    p.speed = Math.max(ES.speed * 1.15, p.stats.speed * .55); p.vel.copy(f).multiplyScalar(p.speed);
+    return true;
+  }
+  // always-on HUD marker for the bomber (battle.js drawObjective)
+  objective() { const v = this.vip; return v?.alive && !this.det ? { pos: v.pos, label: v.name.toUpperCase(), sub: `${Math.round(100 * v.hp / v.stats.hp)}%`, hp: v.hp / v.stats.hp, ally: true } : null; }
   vipWeight = .25; // enemy fighters pick the bomber over anything else nearby
   home(p) { // everyone fights round the bomber: escorts on station beside it, interceptors coming at it
     const V = this.vip.alive ? this.vip.pos : this.drop, o = (p.sq - 2) * 700;

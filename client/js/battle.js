@@ -1,28 +1,28 @@
-import { view, pt, local } from './view.js?v=83';
+import { view, pt, local } from './view.js?v=84';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=83';
-import { registerCustom, cleanCustom } from './custom.js?v=83';
+import { battleModel, useCustomModel } from './models.js?v=84';
+import { registerCustom, cleanCustom } from './custom.js?v=84';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=83';
-import { FX } from './fx.js?v=83';
-import { PlaneLOD } from './lod.js?v=83';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=83';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=83';
-import { callout, hush } from './voice.js?v=83';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=83';
-import { makeMode, botRole, seatUsed } from './modes.js?v=83';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=83';
-import { ARSENAL } from './arsenal.js?v=83';
-import { GroundForce, GroundView, PADS } from './ground.js?v=83';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=83';
-import { Landing } from './landing.js?v=83';
-import { NetSync } from './netsync.js?v=83';
-import { cmProgram, cmLength } from './cm.js?v=83';
-import { hudStyle } from './hudstyle.js?v=83';
-import { engineOf } from './traits.js?v=83';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=83';
+import { World, SECTORS, SUN_DIR } from './world.js?v=84';
+import { FX } from './fx.js?v=84';
+import { PlaneLOD } from './lod.js?v=84';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=84';
+import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=84';
+import { callout, hush } from './voice.js?v=84';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=84';
+import { makeMode, botRole, seatUsed } from './modes.js?v=84';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=84';
+import { ARSENAL } from './arsenal.js?v=84';
+import { GroundForce, GroundView, PADS } from './ground.js?v=84';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=84';
+import { Landing } from './landing.js?v=84';
+import { NetSync } from './netsync.js?v=84';
+import { cmProgram, cmLength } from './cm.js?v=84';
+import { hudStyle } from './hudstyle.js?v=84';
+import { engineOf } from './traits.js?v=84';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=84';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -239,6 +239,7 @@ export class Battle {
     p.invuln = initial ? 0 : 3; p.target = null; p.lockT = 0; p.locked = false; p.launchQ = [];
     p.mesh.visible = true;
     p.ai.mode = 'patrol';
+    this.mode?.spawnAt?.(p, initial); // modes may place spawns (the escort starts ahead of its bomber)
   }
 
   // New round (Kill and shoot): everyone back at their start positions, weapons cleared.
@@ -1574,6 +1575,34 @@ export class Battle {
     if (P.stalled) this.say('stall');
     if (P.outside) this.say('area');
   }
+  // A mode objective (the escort's bomber) is always marked: a diamond with name, health and range on screen,
+  // or an arrow on the screen edge pointing the way when it is off screen or behind you.
+  drawObjective(c, W, H, ob, P) {
+    const s = this.project(ob.pos), d = ob.pos.distanceTo(P.pos), G = '#7dffb0', km = d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`;
+    const m = 46, on = !s.behind && s.x > m && s.x < W - m && s.y > m && s.y < H - m;
+    c.save(); c.textAlign = 'center'; c.font = '700 12px "Chakra Petch",system-ui'; c.lineWidth = 2;
+    c.strokeStyle = G; c.fillStyle = G; c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 4;
+    if (on) {
+      const r = clamp(2400 / Math.max(d, 1) * 6, 10, 26);
+      c.beginPath(); c.moveTo(s.x, s.y - r); c.lineTo(s.x + r, s.y); c.lineTo(s.x, s.y + r); c.lineTo(s.x - r, s.y); c.closePath(); c.stroke();
+      c.fillText(`${ob.label} · ${ob.sub}`, s.x, s.y - r - 8);
+      c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(s.x - 22, s.y + r + 6, 44, 4); c.fillStyle = ob.hp > .5 ? G : ob.hp > .25 ? '#ffd34d' : '#ff4d5e'; c.fillRect(s.x - 22, s.y + r + 6, 44 * clamp(ob.hp, 0, 1), 4);
+      c.fillStyle = G; c.fillText(km, s.x, s.y + r + 24);
+    } else {
+      // direction on screen: from the centre toward the projected point (mirrored when it is behind the camera)
+      let dx = s.x - W / 2, dy = s.y - H / 2; if (s.behind) { dx = -dx; dy = -dy; if (Math.abs(dy) < 1 && Math.abs(dx) < 1) dy = 1; }
+      // ride a box inside the screen that stays clear of the top panel and the radar / status corners
+      const x0 = 150, x1 = W - 150, y0 = 140, y1 = H - 260, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const a = Math.atan2(dy, dx), k = Math.min((x1 - cx) / Math.abs(Math.cos(a) || 1e-6), (y1 - cy) / Math.abs(Math.sin(a) || 1e-6));
+      const x = cx + Math.cos(a) * k, y = cy + Math.sin(a) * k;
+      c.translate(x, y); c.rotate(a);
+      c.beginPath(); c.moveTo(16, 0); c.lineTo(-8, -11); c.lineTo(-3, 0); c.lineTo(-8, 11); c.closePath(); c.fill();
+      c.rotate(-a);
+      const ty = y < cy ? 28 : -40;
+      c.fillText(ob.label, 0, ty); c.font = '600 11px "Chakra Petch",system-ui'; c.fillText(`${ob.sub} · ${km}`, 0, ty + 14);
+    }
+    c.restore();
+  }
   finish() {
     if (this.state === 'over') return;
     this.state = 'over'; this.overT = 4.5;
@@ -1650,7 +1679,7 @@ export class Battle {
     c.textAlign = 'center';
     const radar = P.stats.radar * 1.6;
     for (const e of this.planes) {
-      if (e === P || !e.alive) continue;
+      if (e === P || !e.alive || (e.vip && this.mode.objective)) continue; // the VIP gets its own marker
       const d = e.pos.distanceTo(P.pos);
       const ally = e.team === P.team;
       if (d > (ally ? 3000 : radar)) continue;
@@ -1682,6 +1711,7 @@ export class Battle {
       }
     }
     c.lineWidth = 1.6;
+    const ob = P.alive && this.mode.objective?.(); if (ob) this.drawObjective(c, W, H, ob, P);
     // seeker cone, off-screen target cue, incoming-missile and RWR warnings
     if (P.alive) this.drawWeaponsHUD(c, W, H);
 
