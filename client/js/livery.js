@@ -46,7 +46,7 @@ export const FINS = [
   { id: 'bolt', name: 'Lightning bolt' },
   { id: 'checker', name: 'Checkers' },
   { id: 'bar', name: 'Thin bar' },
-  { id: 'flag', name: 'National flag' },
+  { id: 'flag', name: 'National flag (the emblem'\''s country)' },
   { id: 'none', name: 'None' },
 ];
 
@@ -88,7 +88,8 @@ export function resolveLivery(ac, L) {
   };
   const marks = {};
   const fin = L.fin ?? S.fin ?? 'flag', emblem = L.emblem ?? 'nat_' + (ac.nation ?? nationOf(ac.id)), shark = L.shark ?? S.shark;
-  marks.nation = ac.nation ?? nationOf(ac.id);
+  // a national roundel picked by hand sets the country, so the fin flag follows it
+  marks.nation = isNational(emblem) ? emblem.slice(4) : ac.nation ?? nationOf(ac.id);
   if (fin) marks.fin = fin;
   if (emblem) marks.emblem = emblem;
   if (shark) marks.shark = true;

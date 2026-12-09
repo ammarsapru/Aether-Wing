@@ -2,26 +2,26 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=60';
-import { setStyle, inkU } from './materials.js?v=60';
-import { Hangar } from './hangar.js?v=60';
-import { Battle, makeRoster } from './battle.js?v=60';
-import { Net, DEFAULT_SERVER } from './net.js?v=60';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=60';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=60';
-import { MODES, modeInfo } from './modes.js?v=60';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=60';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=60';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=60';
-import { STAGES } from './stages.js?v=60';
-import { view, updateView } from './view.js?v=60';
-import { TouchControls, isTouch } from './touch.js?v=60';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=60';
-import { Q, setQuality, probeQuality } from './quality.js?v=60';
-import { initMusic } from './music.js?v=60';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=60';
-import { useCustomModel } from './models.js?v=60';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=60';
+import { GradePass, gradeU } from './grade.js?v=61';
+import { setStyle, inkU } from './materials.js?v=61';
+import { Hangar } from './hangar.js?v=61';
+import { Battle, makeRoster } from './battle.js?v=61';
+import { Net, DEFAULT_SERVER } from './net.js?v=61';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=61';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=61';
+import { MODES, modeInfo } from './modes.js?v=61';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=61';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=61';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=61';
+import { STAGES } from './stages.js?v=61';
+import { view, updateView } from './view.js?v=61';
+import { TouchControls, isTouch } from './touch.js?v=61';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=61';
+import { Q, setQuality, probeQuality } from './quality.js?v=61';
+import { initMusic } from './music.js?v=61';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=61';
+import { useCustomModel } from './models.js?v=61';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=61';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -589,8 +589,29 @@ function renderLoadout(hint = '', el = $('loadout')) {
   const types = WEAPON_IDS.filter(w => storesOf(ac, w).length);
   el.innerHTML = `<div class="lh"><b>LOADOUT · ${esc(ac.name.toUpperCase())}</b><span class="bl">${esc(sum)}</span>${swap ? `<button id="swapApply" class="on" ${battle?.canSwap() || !battle?.player.alive ? '' : ''}>APPLY</button>` : `<button id="readyBtn" class="${lobbyReady ? 'on' : ''}">${net?.room ? (net.isHost ? 'START MATCH' : lobbyReady ? 'READY ✓' : 'READY') : lobbyReady ? 'READY ✓' : 'READY'}</button>`}</div>`
     + load.map((cur, k) => `<div class="pr"><div class="lab">${label(k)}</div><div class="ws">${types.map(w => { const c = canCarry(ac, w, k, parts); const many = storesOf(ac, w, armsTier(ac, parts)).length > 1; return `<button class="w ${w === cur ? 'sel' : ''}" data-k="${k}" data-w="${w}" ${c.ok ? '' : 'disabled'} title="${esc(c.ok ? `${ARSENAL[P[w]]?.name}: ${ARSENAL[P[w]]?.note}${many ? ' (click again to switch model)' : ''}` : c.why)}">${esc(nm(w))}${many && w === cur ? ' ⇄' : ''}</button>`; }).join('')}</div></div>`).join('')
+    + modelRow(ac, types, parts, P)
     + `<div class="bl" ${swap ? '' : 'id="loadHint"'}>${esc(hint || (n < armsOf(ac).pairs[2] ? `More pylons unlock with the ${ac.era === 'jet' ? 'missile stack' : 'ordnance'} upgrade (up to ${armsOf(ac).pairs[2] * 2} stations).` : ''))}</div>`;
 }
+// Which model of each weapon type to carry, grouped by country (custom jets can take every nation's stores).
+function modelRow(ac, types, parts, P) {
+  const tier = armsTier(ac, parts), sel = types.map(w => {
+    const list = storesOf(ac, w, tier); if (list.length < 2) return '';
+    const by = {}; for (const id of list) (by[ARSENAL[id].nat ?? ''] ??= []).push(id);
+    const groups = Object.entries(by).map(([n, ids]) => `<optgroup label="${esc(NATIONS[n] ?? 'Other')}">${ids.map(id => `<option value="${id}" ${P[w] === id ? 'selected' : ''}>${esc(ARSENAL[id].name)}</option>`).join('')}</optgroup>`).join('');
+    return `<label class="wm"><span>${esc(WEAPONS[w].name)}</span><select data-pickw="${w}">${groups}</select></label>`;
+  }).join('');
+  return sel ? `<div class="pr"><div class="lab"><b>Weapon models</b>which missile or bomb each type uses</div><div class="ws">${sel}</div></div>` : '';
+}
+function loadoutChange(e) {
+  const s = e.target.closest('[data-pickw]'); if (!s) return;
+  const el = e.currentTarget, w = s.dataset.pickw;
+  const f = testId ? (save.fleet[testId] ??= { eq: loadoutParts(), own: {} }) : myAc();
+  f.pick = { ...curPick(), [w]: s.value }; persist();
+  if (net?.room) sendProfile();
+  const W = ARSENAL[s.value]; sfx('click'); renderLoadout(W ? `${W.name}: ${W.note}` : '', el);
+}
+$('loadout').addEventListener('change', loadoutChange);
+$('swapLoad').addEventListener('change', loadoutChange);
 function loadoutClick(e) {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
   const el = e.currentTarget, swap = el.id === 'swapLoad';

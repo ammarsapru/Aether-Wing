@@ -2,10 +2,10 @@
 // ({ id, name, body, wings, tail, canard, wingScale, wingShift, tailScale }), saved in the profile and
 // carried in a player's seat so other clients can build the same jet. This module turns a design into an
 // aircraft entry (stats, price, tier, weapons, countermeasures); models.js useCustomModel builds its shape.
-import { AIRCRAFT, byId, genIdx, GENS } from './data.js?v=60';
-import { ARMS } from './arsenal.js?v=60';
-import { CM_PROGRAMS } from './cm.js?v=60';
-import { nationOf } from './livery.js?v=60';
+import { AIRCRAFT, byId, genIdx, GENS } from './data.js?v=61';
+import { ARMS } from './arsenal.js?v=61';
+import { CM_PROGRAMS } from './cm.js?v=61';
+import { nationOf } from './livery.js?v=61';
 
 export const CUSTOM_MAX = 3;
 export const isCustomId = id => /^cx_/.test(id ?? '');
