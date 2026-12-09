@@ -125,6 +125,7 @@ export const ARMS = {
   // props: ordnance-part tier
   kestrel: { pairs: [2, 2, 2], w: { hvar: 0, anm64: 0 } },
   gale:    { pairs: [2, 2, 2], w: { rp3: 0, gp500: 0 } },
+  p400:    { pairs: [2, 2, 2], w: { hvar: 0, anm64: 0 } },
   reisen:  { pairs: [2, 2, 2], w: { type3: 0, type98: 0 } },
   // jets: missile-stack tier
   lance:   { pairs: [3, 3, 3], w: { aim9m: 0, aim9x: 1, aim120c: 0, aim120d: 2, hydra: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, gbu39: 2, agm65: 1 } },
@@ -139,9 +140,14 @@ export const ARMS = {
   typhoon: { pairs: [4, 4, 4], w: { asraam: 0, iris_t: 1, aim120c: 0, meteor: 2, paveway4: 0, brimstone: 1 } },
   f14:     { pairs: [4, 4, 4], w: { aim9m: 0, aim7m: 0, aim54c: 1, mk82: 1, mk84: 2, gbu12: 2 } },
   j20:     { pairs: [3, 3, 3], w: { pl10: 0, pl12: 0, pl15: 1, ls6: 2 } },
+  a10:     { pairs: [5, 5, 5], w: { aim9m: 0, hydra: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 2, agm65: 1 } },
+  su25:    { pairs: [5, 5, 5], w: { r73: 0, s8: 0, ofab250: 0, fab500: 0, kab500l: 1, kh29t: 1, kh38mt: 2 } },
+  harrier: { pairs: [3, 3, 3], w: { aim9m: 0, sneb: 0, mk82: 0, gbu12: 1, agm65: 2 } },
+  mirage5: { pairs: [3, 3, 3], w: { magic2: 0, aim9m: 1, sneb: 0, mk82: 0, gbu12: 2 } },
   m2k:     { pairs: [3, 3, 3], w: { magic2: 0, mica_ir: 2, super530d: 0, mica_em: 1, sneb: 0, mk82: 0, gbu12: 1 } },
   f18:     { pairs: [4, 4, 4], w: { aim9m: 0, aim9x: 2, aim7m: 0, aim120c: 1, zuni: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, agm65: 1 } },
   gripen:  { pairs: [3, 3, 3], w: { iris_t: 0, aim120c: 0, meteor: 2, m70: 0, mk82: 0, gbu12: 0, rb75: 1 } },
+  su30:    { pairs: [4, 4, 4], w: { r73: 0, r27r: 0, r27er: 0, r77: 1, r77m: 2, s8: 0, fab500: 0, kab500l: 1, kh29t: 1, kh38mt: 2 } },
   su57:    { pairs: [3, 3, 3], w: { r74m: 0, r77: 0, r77m: 1, r37m: 2, kab500s: 1, kh38mt: 1 } },
 };
 

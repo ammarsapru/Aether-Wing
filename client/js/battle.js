@@ -1,21 +1,21 @@
-import { view, pt, local } from './view.js?v=52';
+import { view, pt, local } from './view.js?v=53';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel } from './models.js?v=52';
-import { World, SECTORS, SUN_DIR } from './world.js?v=52';
-import { FX } from './fx.js?v=52';
-import { PlaneLOD } from './lod.js?v=52';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=52';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=52';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=52';
-import { makeMode, botRole, seatUsed } from './modes.js?v=52';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=52';
-import { ARSENAL } from './arsenal.js?v=52';
-import { GroundForce, GroundView, PADS } from './ground.js?v=52';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=52';
-import { Landing } from './landing.js?v=52';
-import { NetSync } from './netsync.js?v=52';
-import { cmProgram, cmLength } from './cm.js?v=52';
+import { battleModel } from './models.js?v=53';
+import { World, SECTORS, SUN_DIR } from './world.js?v=53';
+import { FX } from './fx.js?v=53';
+import { PlaneLOD } from './lod.js?v=53';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=53';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=53';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=53';
+import { makeMode, botRole, seatUsed } from './modes.js?v=53';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=53';
+import { ARSENAL } from './arsenal.js?v=53';
+import { GroundForce, GroundView, PADS } from './ground.js?v=53';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=53';
+import { Landing } from './landing.js?v=53';
+import { NetSync } from './netsync.js?v=53';
+import { cmProgram, cmLength } from './cm.js?v=53';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -246,7 +246,7 @@ export class Battle {
     const TAPS = {
       missile: () => this.fireOrdnance(this.player), flares: () => this.dropFlares(this.player),
       target: () => this.cycleTarget(), camera: () => { this.camMode = (this.camMode + 1) % 2; },
-      recenter: () => { this._recenter = .45; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(), map: () => this.toggleMap(), gear: () => this.toggleGear(),
+      recenter: () => { this._recenter = .45; this._lookLock = false; this.lookOffY = 0; this.lookOffP = 0; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(), map: () => this.toggleMap(), gear: () => this.toggleGear(),
       ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, () => this.selectWeapon(this.player, n - 1)])),
     };
     const bound = new Set(Object.values(this.binds).flat().filter(Boolean));
@@ -267,7 +267,7 @@ export class Battle {
       if (this.aim) {
         const k = .0023 * this.sens, lim = this.mouse.locked ? 400 : 60;
         const dx = clamp(e.movementX, -lim, lim) * k, dy = clamp(e.movementY, -lim, lim) * k * (this.setup.invert ? -1 : 1);
-        if (this.held('freelook')) { this.lookOffY -= dx; this.lookOffP = clamp(this.lookOffP + dy, -1.4, 1.4); }
+        if (this.held('freelook') || this._lookLock) { this.lookOffY -= dx; this.lookOffP = clamp(this.lookOffP + dy, -1.4, 1.4); }
         else if (this.aimYaw != null) { this.aimYaw -= dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimPitch = wrapPI(this.aimPitch + dy); } // (no pitch stop: the view follows you over the top of a loop)
         return;
       }
@@ -1425,7 +1425,13 @@ export class Battle {
         }
         if (this.aim && !spec) {
           if (this.aimYaw == null || this._aimInit !== this._camInitId) { this.aimYaw = nYaw; this.aimPitch = nPitch; this._aimInit = this._camInitId; }
-          if (!this.held('freelook')) { const r = Math.exp(-8 * dt); this.lookOffY *= r; this.lookOffP *= r; }
+          // free look: hold to glance (eases back on release); a quick tap locks the view where you leave it,
+          // so the mouse keeps orbiting the camera while the jet holds its course (tap again or Recentre to unlock)
+          const fl = this.held('freelook'), now = performance.now();
+          if (fl && !this._flWas) this._flT = now;
+          if (!fl && this._flWas && now - this._flT < 250) { this._lookLock = !this._lookLock; }
+          this._flWas = fl;
+          if (!fl && !this._lookLock) { const r = Math.exp(-8 * dt); this.lookOffY *= r; this.lookOffP *= r; }
           this.camYaw = this.aimYaw + this.lookOffY; this.camPitch = this.aimPitch + this.lookOffP;
         }
         if (this._recenter > 0) {

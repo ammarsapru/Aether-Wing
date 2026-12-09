@@ -72,11 +72,18 @@ export const AIRCRAFT = [
     paint: { base: 0xb9c2c9, trim: 0x1f6fd6, accent: 0xf2c230, metal: 0.75, rough: 0.35 },
   },
   {
-    id: 'gale', gen: 'props', name: 'Gale Mk IX', era: 'prop', price: 3200,
+    id: 'gale', gen: 'props', name: 'Spitfire Mk IX', era: 'prop', price: 3200,
     inspired: 'Elliptical-wing interceptor (Spitfire class): thin elliptical wing, inline V12, tight turning circle.',
     real: { speed: '650 km/h', ceiling: '13,100 m', guns: '2 × 20 mm, 2 × 12.7 mm' },
     stats: { speed: 168, accel: 32, turn: 1.4, roll: 3.0, hp: 90, gun: 11, ordnance: 'rockets', lock: 0, radar: 2200 },
     paint: { base: 0x5d6b4a, trim: 0x8c7a5b, accent: 0xd8423a, metal: 0.2, rough: 0.6 },
+  },
+  {
+    id: 'p400', gen: 'props', name: 'P-400 Airacobra', era: 'prop', price: 2400,
+    inspired: 'Mid-engined fighter (P-39 type): engine behind the pilot, car-door cockpit, cannon firing through the prop hub, tricycle gear.',
+    real: { speed: '579 km/h', ceiling: '9,800 m', guns: '1 × 20 mm, 2 × 12.7 mm, 4 × 7.62 mm' },
+    stats: { speed: 165, accel: 34, turn: 1.45, roll: 3.6, hp: 85, gun: 13, ordnance: 'rockets', lock: 0, radar: 2200 },
+    paint: { base: 0x7d8159, trim: 0x9aa3a8, accent: 0xffffff, metal: 0.15, rough: 0.6 },
   },
   {
     id: 'reisen', gen: 'props', name: 'Hayate R-0', era: 'prop', price: 2600,
@@ -84,6 +91,34 @@ export const AIRCRAFT = [
     real: { speed: '533 km/h', ceiling: '10,000 m', guns: '2 × 20 mm, 2 × 7.7 mm' },
     stats: { speed: 158, accel: 34, turn: 1.6, roll: 3.4, hp: 75, gun: 10, ordnance: 'rockets', lock: 0, radar: 2200 },
     paint: { base: 0xd9d4c0, trim: 0x2b2b2b, accent: 0xc0392b, metal: 0.15, rough: 0.55 },
+  },
+  {
+    id: 'mirage5', gen: 'g3', name: 'Mirage 5', era: 'jet', price: 6000,
+    inspired: 'Tailless delta fighter-bomber (Mirage 5 type): the Mirage III with a long slim radar-less nose, simple and fast, guns and heat-seekers.',
+    real: { speed: 'Mach 2.2', ceiling: '17,000 m', guns: '2 × 30 mm' },
+    stats: { speed: 320, accel: 60, turn: 1.3, roll: 4.2, hp: 110, gun: 17, ordnance: 'missiles', lock: 2.0, radar: 3000 },
+    paint: { base: 0xa89a7a, trim: 0x6b7a4e, accent: 0xf1c40f, metal: 0.3, rough: 0.55 },
+  },
+  {
+    id: 'a10', gen: 'g3', name: 'A-10C Warthog', era: 'jet', price: 7000,
+    inspired: 'Armoured close-support jet (A-10 type): straight wing, twin fans high on the tail, twin fins, built around a huge 30 mm rotary cannon.',
+    real: { speed: '706 km/h', ceiling: '13,700 m', guns: '1 × 30 mm GAU-8 rotary' },
+    stats: { speed: 230, accel: 44, turn: 1.62, roll: 3.4, hp: 240, gun: 28, ordnance: 'missiles', lock: 2.2, radar: 2600 },
+    paint: { base: 0x6f7770, trim: 0x515a54, accent: 0xf9a825, metal: 0.25, rough: 0.6 },
+  },
+  {
+    id: 'su25', gen: 'g3', name: 'Su-25 Frogfoot', era: 'jet', price: 7500,
+    inspired: 'Armoured ground-attack jet (Su-25 type): titanium-tub cockpit, twin engines in long side nacelles, shoulder wing with airbrake pods on the tips.',
+    real: { speed: '975 km/h', ceiling: '7,000 m', guns: '1 × 30 mm twin-barrel' },
+    stats: { speed: 255, accel: 48, turn: 1.58, roll: 3.8, hp: 215, gun: 22, ordnance: 'missiles', lock: 2.0, radar: 2600 },
+    paint: { base: 0x9a8f6c, trim: 0x5f6b45, accent: 0xe53935, metal: 0.25, rough: 0.6 },
+  },
+  {
+    id: 'harrier', gen: 'g3', name: 'Harrier GR.3', era: 'jet', price: 8000,
+    inspired: 'Jump jet (Harrier type): one vectored-thrust engine with four swivelling nozzles, anhedral shoulder wing, outrigger wheels, a dogfighter that can stop in mid-air.',
+    real: { speed: '1,176 km/h', ceiling: '15,600 m', guns: '2 × 30 mm ADEN pods' },
+    stats: { speed: 270, accel: 58, turn: 1.72, roll: 4.0, hp: 150, gun: 16, ordnance: 'missiles', lock: 1.9, radar: 2800 },
+    paint: { base: 0x6d7563, trim: 0x4c5446, accent: 0x29b6f6, metal: 0.25, rough: 0.55 },
   },
   {
     id: 'lance', gen: 'g4', name: 'F-16C Viper', era: 'jet', price: 9000,
@@ -100,7 +135,7 @@ export const AIRCRAFT = [
     paint: { base: 0x9aa6a8, trim: 0x6e7b6a, accent: 0x2ecc71, metal: 0.3, rough: 0.5 },
   },
   {
-    id: 'borei', gen: 'g4', name: 'Borei S-27', era: 'jet', price: 15000,
+    id: 'borei', gen: 'g4', name: 'Su-27 Flanker', era: 'jet', price: 15000,
     inspired: 'Heavy air-superiority jet (Su-27 class): twin engines in widely spaced nacelles, twin tails, large LERX.',
     real: { speed: 'Mach 2.35', ceiling: '19,000 m', guns: '1 × 30 mm' },
     stats: { speed: 350, accel: 72, turn: 1.6, roll: 4.0, hp: 180, gun: 18, ordnance: 'missiles', lock: 1.4, radar: 4800 },
@@ -189,6 +224,13 @@ export const AIRCRAFT = [
     real: { speed: 'Mach 2.0', ceiling: '15,240 m', guns: '1 × 27 mm' },
     stats: { speed: 345, accel: 80, turn: 1.78, roll: 5.0, hp: 135, gun: 17, ordnance: 'missiles', lock: 1.15, radar: 5000 },
     paint: { base: 0x8d969d, trim: 0x6c757c, accent: 0xfdd835, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'su30', gen: 'g45', name: 'Su-30MKI', era: 'jet', price: 20000,
+    inspired: 'Two-seat heavy multirole Flanker (Su-30MKI type): canards on the LERX, 3-D thrust-vectoring nozzles, long range and a heavy load.',
+    real: { speed: 'Mach 2.0', ceiling: '17,300 m', guns: '1 × 30 mm' },
+    stats: { speed: 350, accel: 74, turn: 1.7, roll: 4.2, hp: 190, gun: 18, ordnance: 'missiles', lock: 1.3, radar: 5200 },
+    paint: { base: 0x8d9a86, trim: 0x55644a, accent: 0xff9f43, metal: 0.3, rough: 0.5 },
   },
   {
     id: 'su57', gen: 'g5', name: 'Su-57 Felon', era: 'jet', price: 23000,

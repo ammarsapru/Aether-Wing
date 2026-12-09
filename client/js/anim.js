@@ -9,9 +9,9 @@
 // p.ev event queue the game logic fills), so a remote (networked) plane animates the same way.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { taper, both, box, cyl, missileGeo } from './geo.js?v=52';
-import { inkMaterial } from './materials.js?v=52';
-import { BAY_T } from './data.js?v=52';
+import { taper, both, box, cyl, missileGeo } from './geo.js?v=53';
+import { inkMaterial } from './materials.js?v=53';
+import { BAY_T } from './data.js?v=53';
 
 export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29, GEAR: 30, GEARC: 31 };
 // MSL..MSL+7: per-slot missile collapse (hidden = 1); EJ..EJ+7: per-slot bay ejector / trapeze travel;
@@ -126,7 +126,7 @@ export function rigInstance(proto, skin, inkColor) {
 
 // ---------- model-side helpers (called from buildJet) ----------
 // Per-jet animation constants: thrust-vectoring limit (deg) and speedbrake kind.
-const VEC = { wraith: 15, borei: 5, f35: 5, j35: 5, su57: 12 };
+const VEC = { wraith: 15, borei: 5, f35: 5, j35: 5, su57: 12, su30: 15 };
 const TOE = new Set(['wraith', 'f35', 'j35', 'j20', 'su57']); // no dorsal brake: rudders toe in as the speedbrake
 
 // Round convergent/divergent nozzle: a ring of overlapping petals hinged at the shroud lip. Built closed
@@ -167,9 +167,9 @@ export function rigCanards(R, K, trim) {
 // Trailing-edge flaperon strip (spanwise hinge along its leading edge).
 export function rigFlaperons(R, spec, sweep = null) {
   const g = both(taper(spec));
-  const a = V3(spec.s0, spec.y, spec.le0), b = V3(spec.s1, spec.y, spec.le1), ax = b.clone().sub(a).normalize();
+  const a = V3(spec.s0, spec.y, spec.le0), b = V3(spec.s1, spec.y + (spec.s1 - spec.s0) * Math.tan(spec.dihedral || 0), spec.le1), ax = b.clone().sub(a).normalize();
   R.add('metal', g[0], [RIG.AIL_L, a, ax], sweep?.[0]);
-  R.add('metal', g[1], [RIG.AIL_R, V3(-a.x, a.y, a.z), V3(ax.x, ax.y, -ax.z)], sweep?.[1]);
+  R.add('metal', g[1], [RIG.AIL_R, V3(-a.x, a.y, a.z), V3(ax.x, -ax.y, -ax.z)], sweep?.[1]);
 }
 // Variable-sweep outer wing panels: each side pivots about a vertical axis at the glove (the hinge pair
 // returned here is also given to the flaperons as their second rotation, so they sweep with the wing).
@@ -195,7 +195,7 @@ export function rigBrakes(R, id, C, top, bot) {
     }
     return 55 * D;
   }
-  const DORSAL = { borei: [3.55, 2.05, .6], f15: [.7, -1.7, .9], typhoon: [1.5, -.2, .8], mig29: [-4.6, -5.6, .55], f14: [-7.0, -8.2, .75], f18: [-3.9, -5.2, .7] };
+  const DORSAL = { borei: [3.55, 2.05, .6], su30: [1.9, .4, .6], f15: [.7, -1.7, .9], typhoon: [1.5, -.2, .8], mig29: [-4.6, -5.6, .55], f14: [-7.0, -8.2, .75], f18: [-3.9, -5.2, .7] };
   if (DORSAL[id]) { // Su-27, F-15, Typhoon, MiG-29: dorsal panel behind the canopy (MiG: between the fins)
     const [z0, z1, bw] = DORSAL[id], y0 = top(z0) - .05, y1 = top(z1) - .05, L = z0 - z1;
     const p = box(bw, .03, L); p.translate(0, 0, -L / 2); p.rotateX(Math.atan2(y1 - y0, L)); p.translate(0, y0, z0);
