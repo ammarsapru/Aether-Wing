@@ -2,7 +2,7 @@
 // scenery (balloons, airships, boats, lanterns, searchlights). Landmarks are generic, original
 // low-poly interpretations of public-domain history; no real brands or logos.
 import * as THREE from 'three';
-import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=74';
+import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=75';
 
 export const STAGES = [
   { id: 'valley', name: 'Castle Valley', place: 'Highland river gorge, storm front', blurb: 'A misty river gorge under a storm sky: thread the arches of three stone viaducts, skim the waterfalls and circle the island keep below a spired citadel.',
@@ -17,6 +17,12 @@ export const STAGES = [
     sectors: ['Sector 1 West Shore', 'Sector 2 North Bridge', 'Sector 3 Midtown', 'Sector 4 East River', 'Sector 5 Docks'], swatch: ['#22408a', '#ffb27a', '#8d8f93'] },
   { id: 'petra', name: 'Rose City Canyons', place: 'Desert canyons, Jordan', blurb: 'A winding sandstone canyon links every sector. Carved temple facades, natural rock arches and stone pillars make a true canyon run.',
     sectors: ['Sector 1 Siq', 'Sector 2 Treasury', 'Sector 3 High Place', 'Sector 4 Monastery', 'Sector 5 Wadi'], swatch: ['#1c50ad', '#c4dcf0', '#c8694a'] },
+  { id: 'fjord', name: 'Northern Fjords', place: 'Fjord coast, midnight sun', blurb: 'Sheer fjord walls under a sun that never sets: waterfalls, red fishing cabins, a stave church on the bluff and two cable-stayed bridges to fly under.',
+    sectors: ['Sector 1 Skerries', 'Sector 2 Church Bluff', 'Sector 3 Narrows', 'Sector 4 Falls Basin', 'Sector 5 Fjord Mouth'], swatch: ['#2a4a7a', '#e8d2bc', '#5f7a4a'] },
+  { id: 'volcano', name: 'Fire Islands', place: 'Tropical volcanic archipelago', blurb: 'Two smoking volcanoes pour lava toward turquoise lagoons; weave round sea stacks, jungle peaks and a ruined stepped temple.',
+    sectors: ['Sector 1 West Lagoon', 'Sector 2 Ash Reef', 'Sector 3 Atoll', 'Sector 4 Stacks', 'Sector 5 East Lagoon'], swatch: ['#1858b8', '#2ac0c4', '#ff5a14'] },
+  { id: 'neon', name: 'Neon Skyline', place: 'River megacity at night', blurb: 'A night fight through glowing canyons of towers: neon blades, ringed megatowers, lit bridges over the river and searchlights sweeping the sky.',
+    sectors: ['Sector 1 Docklands', 'Sector 2 Old Town', 'Sector 3 River Bend', 'Sector 4 Downtown', 'Sector 5 Arcology'], swatch: ['#10163a', '#ff3fa4', '#2ff3ff'] },
 ];
 
 const SECT = [-8000, -4000, 0, 4000, 8000].map((x, i) => [x, i % 2 ? 900 : -900]);
@@ -1144,4 +1150,262 @@ function vGodRays(W, list) {
   W.animate((dt, t) => { mat.uniforms.uT.value = t; });
 }
 
-export const STAGE_DEFS = { valley, giza, rome, wall, harbor, petra };
+
+// ====================================================================================
+// STAGE 7: NORTHERN FJORDS (midnight sun: sheer fjord walls, waterfalls, a stave church, a bridge to fly under)
+// ====================================================================================
+const NF = { snow: H(0xeef3f8), rock: H(0x6f7479), rock2: H(0x8c9196), moss: H(0x5f7a4a), grass: H(0x76924f), heath: H(0x8a7a52), shingle: H(0x5b5a56), forest: H(0x2f4a32) };
+const fjZ = x => -900 * Math.cos(Math.PI * x / 4000) + 260 * Math.sin(x * .0007 + 1.3);
+const fjBasin = (x, z) => { let b = 0; for (const [sx, sz] of SECT) b = Math.max(b, 1 - smooth(900, 2600, Math.hypot(x - sx, z - sz))); return b; };
+const fjHalf = x => 620 + 720 * fjBasin(x, fjZ(x)) + fbm(x * .0008, 5.5) * 260;
+const fjBRIDGES = [-6000, 2000];
+const fjord = {
+  pal: {
+    sun: [.62, .16, -.77], sunCol: 0xffd2a0, sunInt: 2.5, hemiSky: 0xa8c0e0, hemiGround: 0x3c4a50, hemiInt: 1.0,
+    zen: 0x23407c, mid: 0x6b8fc8, hor: 0xe8d2bc, horSun: 0xffc488, fog: 0xbcc6d6, fogD: .00002,
+    water: { deep: 0x0a2836, shallow: 0x1d5866, sky: 0xaac2de }, cloud: { n: 22, alt: 2300, lit: 0xffe0c0, shade: 0x6c7890 }, night: .15, exposure: 1.0,
+  },
+  height(x, z) {
+    const d = Math.abs(z - fjZ(x)), half = fjHalf(x);
+    let k = smooth(half, half + 420, d);
+    // side fjords out along the spawn lanes, and narrow sounds between the sectors
+    for (const [sx] of SECT) { const dl = Math.abs(x - sx - 240 * Math.sin(z * .0009 + sx)); if (Math.abs(z) > 1400) k = Math.min(k, smooth(330, 640, dl)); }
+    for (const sx of [-10000, -6000, -2000, 2000, 6000, 10000]) { const dl = Math.abs(x - sx - 160 * Math.sin(z * .0014)); if (Math.abs(z - fjZ(x)) < 4200) k = Math.min(k, smooth(120, 260, dl) * .8 + .2); }
+    let P = 560 + fbm(x * .0005, z * .0005) * 420 + ridged(x * .0011 + 2, z * .0011, 4) * 280 + massif(x, z, 2300, 4) * rimK(x, z, 6500, 11500);
+    { const t = P / 140, f = t - Math.floor(t); P = lerp(P, (Math.floor(t) + smooth(.55, .95, f)) * 140, .55); } // glacial benches
+    P *= lerp(.45, 1, laneK(x, z));
+    let h = lerp(-45, P, k);
+    // skerries: low rocky islets in the open water
+    const sk = fbm(x * .004 + 9, z * .004 - 3); if (k < .3 && sk > .7) h = Math.max(h, (sk - .7) * 520 - 30);
+    return h;
+  },
+  color(x, z, h, s, c) {
+    if (h < 6) return c.copy(NF.shingle);
+    if (s > .55) return mix(c, NF.rock, NF.rock2, fbm(x * .004, h * .01));
+    if (h > 1050 || (h > 760 && s < .25)) return mix(c, NF.rock2, NF.snow, smooth(760, 1150, h) * (1 - smooth(.35, .55, s)) + .25);
+    mix(c, NF.grass, NF.moss, fbm(x * .002, z * .002) * 1.5 - .2);
+    if (h > 450) mix(c, c, NF.heath, smooth(450, 700, h));
+    if (s > .3) mix(c, c, NF.rock, smooth(.3, .55, s));
+  },
+  tree(x, z, h, s, r) { return h > 8 && h < 520 && s < .32 && r() < .55 ? { type: 'cone', s: 9 + r() * 6, c: [0x2b4630, 0x34533a, 0x263f2b][Math.floor(r() * 3)] } : null; },
+  treeCount: 4500,
+  build(W) {
+    const r = rng(131);
+    // waterfalls down the fjord walls: a white ribbon and a spray cloud at the foot
+    for (let k = 0; k < 18; k++) {
+      const x = -10500 + k * 1230 + (r() - .5) * 300, side = k % 2 ? 1 : -1, half = fjHalf(x);
+      if (nearSector(x, fjZ(x), 1200)) continue;
+      const zt = fjZ(x) + side * (half + 430), zb = fjZ(x) + side * (half + 20), top = W.height(x, zt);
+      if (top < 300 || W.height(x, zb) > 40 || [.25, .5, .75].some(q => W.height(x, zt + (zb - zt) * q) > top * (1.02 - q * .55))) continue; // only straight down a steep wall
+      // a ribbon that hugs the wall from the rim to the water (a strip of quads 3 m proud of the rock)
+      const N = 14, ww = 22 + r() * 22, pos = [];
+      for (let t = 0; t < N; t++) for (const q of [t, t + 1]) { const zq = zt + (zb - zt) * q / N, yq = Math.max(0, W.height(x, zq)) + 3 - side * 0; pos.push(x - ww / 2, yq, zq - side * 3, x + ww / 2, yq, zq - side * 3); }
+      const ix = []; for (let t = 0; t < N; t++) { const a = t * 4; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2, a, a + 2, a + 1, a + 1, a + 2, a + 3); } // both faces
+      const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setIndex(ix); rg.computeVertexNormals();
+      W.geo(rg, 'emis', 0xe8f4ff);
+      W.add('blob', 'cloth', x, 18, zb - side * 30, 120, 50, 90, 0, 0xf2f6fa, false);
+    }
+    // red fishing cabins on stilts along the shore
+    for (let k = 0, n = 0; k < 2600 && n < 160; k++) {
+      const x = (r() - .5) * 26000, side = r() < .5 ? -1 : 1, z = fjZ(x) + side * (fjHalf(x) + 30 + r() * 120), h = W.height(x, z);
+      if (h < 3 || h > 22 || nearSector(x, z, 500)) continue;
+      n++; const rot = r() * .4, col = [0x9b2a22, 0xa8341f, 0xe2c36a, 0xf2efe6][Math.floor(r() * 4)];
+      W.add('box', 'building', x, h + 9, z, 26, 18, 16, rot, col);
+      W.add('pyr', 'stone', x, h + 23, z, 22, 10, 13, rot, 0x2b2b2e, false);
+    }
+    // stave churches on bluffs above two basins: stacked dark-tarred roofs and dragon-head spires
+    for (const [sx, sz, side] of [[-4000, 900, 1], [4000, 900, -1]]) {
+      const x = sx + 260, z = sz + side * 1500, b = W.height(x, z) - 2;
+      for (let t = 0; t < 4; t++) {
+        const w = 70 - t * 15, y = b + 20 + t * 30;
+        W.add('box', 'stone', x, y, z, w, 26, w, .3, 0x4a2c1a);
+        W.add('pyr', 'stone', x, y + 24, z, w * 1.25, 24, w * 1.25, .3, 0x2a1a10, false);
+      }
+      W.add('cone', 'stone', x, b + 170, z, 18, 60, 18, 0, 0x2a1a10);
+      W.add('cylLo', 'gold', x, b + 206, z, 3, 14, 3, 0, 0xffffff, false);
+    }
+    // lighthouses at the fjord mouths
+    for (const x of [-12600, 12600]) {
+      const z = fjZ(x) + 900, b = Math.max(4, W.height(x, z));
+      W.add('cyl', 'stone', x, b + 45, z, 22, 90, 22, 0, 0xf4f4f0);
+      W.add('cyl', 'stone', x, b + 60, z, 23, 14, 23, 0, 0xc0392b, false);
+      W.add('cyl', 'glass', x, b + 98, z, 16, 16, 16, 0, 0xfff2c0, false);
+      W.add('sphere', 'blink', x, b + 112, z, 9, 9, 9, 0, 0xffffff, false);
+    }
+    // two cable-stayed bridges across the fjord: fly under the decks or between the stays
+    for (const bx of fjBRIDGES) {
+      const zc = fjZ(bx), half = fjHalf(bx) + 260, deck = 120, th = 420;
+      W.add('box', 'metal', bx, deck, zc, 34, 10, half * 2 + 300, 0, 0x5e636b);
+      W.collider({ type: 'box', x: bx, y: deck, z: zc, hx: 17, hy: 8, hz: half + 150, rot: 0 });
+      for (const s of [-1, 1]) {
+        const tz = zc + s * half * .55;
+        const g = gateGeo(110, th, 30, [{ cx: 0, w: 56, h: deck + 90, y: 0 }], 4); g.translate(bx, -40, tz); W.geo(g, 'stone', 0xb9bec4); // portal: the deck runs through it
+        for (const lx of [-41, 41]) W.collider({ type: 'box', x: bx + lx, y: th / 2 - 40, z: tz, hx: 14, hy: th / 2, hz: 15, rot: 0 });
+        W.collider({ type: 'box', x: bx, y: deck + 90 + (th - deck - 130) / 2, z: tz, hx: 55, hy: (th - deck - 130) / 2, hz: 15, rot: 0 });
+        W.add('sphere', 'blink', bx, th - 36, tz, 8, 8, 8, 0, 0xffffff, false);
+        // fan of stays from the tower top to the deck on both sides
+        const stays = [];
+        for (const dir of [-1, 1]) for (let q = 1; q <= 5; q++) {
+          const dz = dir * q * half * .085, a = new THREE.Vector3(bx, th - 60, tz), e = new THREE.Vector3(bx, deck + 5, tz + dz * 1.6);
+          stays.push(new THREE.TubeGeometry(new THREE.LineCurve3(a, e), 1, 1.6, 4));
+        }
+        for (const sg of stays) W.geo(sg, 'metal', 0xdfe4ea);
+      }
+    }
+    // cruise ships and ferries along the fjord, sailboats near the shore
+    const fjPath = (u, off) => { const x = -13500 + u * 27000; return [x, fjZ(x) + off]; };
+    boats(W, 4, fjPath, 133, false);
+    boats(W, 10, (u, off) => fjPath(u, off * 4 + 260), 134, true);
+  },
+};
+
+// ====================================================================================
+// STAGE 8: FIRE ISLANDS (tropical volcanic archipelago: two smoking cones, lava, lagoons and sea stacks)
+// ====================================================================================
+const FI = { sand: H(0xe8d6a8), wet: H(0xc8b088), jungle: H(0x2f6b2a), jungle2: H(0x3f8a34), basalt: H(0x2b2628), ash: H(0x6a6460), scorch: H(0x4a2a20), reef: H(0x6fd1c4) };
+const FI_VOLC = [[-11600, 3400, 2100], [11600, -3800, 1700]]; // off to the flanks, clear of the fights and the spawn lanes
+const FI_ISLES = (() => { const r = rng(211), out = []; for (let k = 0; k < 46; k++) { const x = (r() - .5) * 26000, z = (r() - .5) * 26000; if (Math.min(...SECT.map(([sx, sz]) => Math.hypot(x - sx, z - sz))) < 1500 || FI_VOLC.some(([vx, vz]) => Math.hypot(x - vx, z - vz) < 4000) || Math.hypot(x, Math.abs(z) - 11200) < 2400) continue; out.push([x, z, 500 + r() * 1300, 120 + r() * 520]); } return out; })();
+const volcano = {
+  pal: {
+    sun: [-.55, .3, .78], sunCol: 0xffd9a8, sunInt: 2.7, hemiSky: 0x9fd0f0, hemiGround: 0x4a5a3c, hemiInt: 1.05,
+    zen: 0x1858b8, mid: 0x48a0e0, hor: 0xd2ecf4, horSun: 0xffd0a0, fog: 0xc8e0ea, fogD: .000017,
+    water: { deep: 0x0b4f7a, shallow: 0x2ac0c4, sky: 0xa8d8f0 }, cloud: { n: 26, alt: 2600, lit: 0xffffff, shade: 0xa8b8cc }, night: 0, exposure: 1.0,
+  },
+  height(x, z) {
+    let h = -45;
+    // a lagoon atoll round every sector: a broken reef ring with a low wooded islet
+    for (const [sx, sz] of SECT) {
+      const d = Math.hypot(x - sx, z - sz), a = Math.atan2(z - sz, x - sx);
+      const ring = 1 - smooth(60, 200, Math.abs(d - 1300 - 120 * Math.sin(a * 3 + sx)));
+      if (ring > 0 && Math.sin(a * 5 + sx * .001) > -.35) h = Math.max(h, lerp(-45, 8 + fbm(x * .01, z * .01) * 14, ring));
+      const isl = 1 - smooth(0, 360, Math.hypot(x - sx - 520, z - sz + 300));
+      if (isl > 0) h = Math.max(h, lerp(-45, 70, isl ** .6));
+    }
+    // jungle islands
+    for (const [ix, iz, R, pk] of FI_ISLES) {
+      const d = Math.hypot(x - ix, z - iz) / (R * (.8 + .35 * fbm(x * .0012, z * .0012)));
+      if (d < 1.15) h = Math.max(h, lerp(-45, pk * Math.pow(Math.max(0, 1 - d), 1.3) + 10, smooth(1.15, .85, d)) + ridged(x * .003, z * .003, 3) * pk * .25 * Math.max(0, 1 - d));
+    }
+    // the volcanoes: a concave cone with a crater, gullied by ridged noise
+    for (const [vx, vz, pk] of FI_VOLC) {
+      const d = Math.hypot(x - vx, z - vz), R = pk * 1.7;
+      if (d < R * 1.1) {
+        let v = pk * Math.pow(Math.max(0, 1 - d / R), 1.6) + ridged(x * .002, z * .002, 4) * 160 * Math.max(0, 1 - d / R);
+        const cr = pk * .16; if (d < cr) v -= (cr - d) * 1.1;
+        h = Math.max(h, lerp(-45, v, smooth(R * 1.1, R * .9, d)));
+      }
+    }
+    return h;
+  },
+  color(x, z, h, s, c) {
+    if (h < -8) return c.copy(FI.reef);
+    if (h < 7) return c.copy(h < 2 ? FI.wet : FI.sand);
+    let vd = 1e9, vp = 1; for (const [vx, vz, pk] of FI_VOLC) { const d = Math.hypot(x - vx, z - vz) / (pk * 1.7); if (d < vd) { vd = d; vp = pk; } }
+    if (vd < .62) return mix(c, FI.basalt, vd < .2 ? FI.scorch : FI.ash, vd < .2 ? .7 : fbm(x * .003, z * .003));
+    mix(c, FI.jungle, FI.jungle2, fbm(x * .003, z * .003) * 1.5 - .2);
+    if (vd < .9) mix(c, c, FI.basalt, smooth(.9, .62, vd));
+    if (s > .45) mix(c, c, FI.basalt, smooth(.45, .7, s));
+  },
+  tree(x, z, h, s, r) { return h > 6 && h < 700 && s < .4 && r() < .7 ? { type: 'blob', s: 12 + r() * 9, c: [0x2c7a2a, 0x3c8f30, 0x24662a][Math.floor(r() * 3)] } : null; },
+  treeCount: 5000,
+  build(W) {
+    const r = rng(219);
+    for (const [vx, vz, pk] of FI_VOLC) {
+      const top = W.height(vx + pk * .16, vz);
+      // lava lake in the crater and glowing flows down the flanks
+      W.add('cyl', 'emis', vx, W.height(vx, vz) + 12, vz, pk * .26, 6, pk * .26, 0, 0xff5a14, false);
+      for (let f = 0; f < 5; f++) {
+        const a = f * 1.3 + .4; let px = vx + Math.cos(a) * pk * .2, pz = vz + Math.sin(a) * pk * .2;
+        for (let st = 0; st < 26; st++) {
+          const y = W.height(px, pz); if (y < 4) break;
+          W.add('blob', 'emis', px, y + 3, pz, 38 - st * .8, 8, 38 - st * .8, 0, st < 8 ? 0xff6a1a : 0xd8400c, false);
+          // walk downhill
+          let bx = 0, bz = 0, best = y; for (let q = 0; q < 8; q++) { const qa = q * Math.PI / 4, tx = px + Math.cos(qa) * 70, tz = pz + Math.sin(qa) * 70, ty = W.height(tx, tz); if (ty < best) { best = ty; bx = tx - px; bz = tz - pz; } }
+          if (!bx && !bz) break; px += bx; pz += bz;
+        }
+      }
+      // ash plume drifting downwind
+      for (let k = 0; k < 30; k++) { const y = top + 120 + k * 75 + r() * 60, s = 180 + k * 38 + r() * 120, lean = k * k * 2.2; W.add('blob', 'cloth', vx + lean + (r() - .5) * s * .5, y, vz + lean * .4 + (r() - .5) * s * .5, s, s * (.55 + r() * .3), s * (.8 + r() * .4), r() * 6, [0x7a7470, 0x8c8680, 0x6c6662, 0x969088][Math.floor(r() * 4)], false); }
+      W.collider({ type: 'cone', x: vx, y: pk / 2, z: vz, hx: pk * 1.3, hy: pk / 2, hz: pk * 1.3, rot: 0 });
+    }
+    // sea stacks round the sector lagoons
+    SECT.forEach(([sx, sz], i) => {
+      for (let k = 0; k < 9; k++) { const a = k * .7 + i, d = 700 + r() * 500; pillar(W, sx + Math.cos(a) * d, sz + Math.sin(a) * d, 30 + r() * 40, 120 + r() * 220, (y, c) => mix(c, FI.basalt, FI.ash, y / 400), 0x2f7a2c, i * 9 + k); }
+      // overwater bungalows on a curving pier in each lagoon
+      for (let k = 0; k < 12; k++) { const a = -1.2 + k * .2, x = sx + Math.cos(a) * 900, z = sz + Math.sin(a) * 900; W.add('box', 'building', x, 9, z, 18, 10, 18, a, 0xe8dcc0); W.add('pyr', 'stone', x, 18, z, 22, 10, 22, a + .78, 0x8a6a3a, false); }
+    });
+    // a ruined stepped temple on the biggest jungle island
+    { const [ix, iz, R] = FI_ISLES.reduce((a, b) => (b[3] > a[3] ? b : a)); const b = W.height(ix, iz) - 4;
+      for (let t = 0; t < 6; t++) W.add('box', 'stone', ix, b + 12 + t * 22, iz, 180 - t * 26, 22, 180 - t * 26, 0, 0x8f8a74);
+      W.add('box', 'stone', ix, b + 160, iz, 34, 30, 34, 0, 0x7a7562); }
+    boats(W, 12, (u, off) => { const a = u * Math.PI * 2; return [Math.cos(a) * 9000 + off, Math.sin(a) * 4600 + off]; }, 223, true);
+    balloons(W, 6, 0, 0, 7000, 400, 900, 227);
+  },
+};
+
+// ====================================================================================
+// STAGE 9: NEON SKYLINE (night megacity on a river: glowing canyons of towers, signs and searchlights)
+// ====================================================================================
+const NC = { street: H(0x2a2c36), street2: H(0x343744), park: H(0x1f3a2a), bank: H(0x3a3c44), hill: H(0x232a24), rock: H(0x3c3e44), snow: H(0xb8c0d4) };
+const ncRiver = x => -900 * Math.cos(Math.PI * x / 4000) + 180 * Math.sin(x * .0009);
+const NEON = [0xff3fa4, 0x2ff3ff, 0x9a5cff, 0xffb02e, 0x3dff8a, 0xff4040];
+const neon = {
+  pal: {
+    sun: [-.35, .5, .6], sunCol: 0x8ea4ff, sunInt: .6, hemiSky: 0x2c3866, hemiGround: 0x1c1428, hemiInt: .8,
+    zen: 0x04061a, mid: 0x10163a, hor: 0x3a2a5e, horSun: 0x6c4a90, fog: 0x1e1a3c, fogD: .000028,
+    water: { deep: 0x050a1c, shallow: 0x142458, sky: 0x2c3264 }, cloud: { n: 12, alt: 2800, lit: 0x5a5890, shade: 0x181830 }, night: 1, exposure: 1.1,
+  },
+  height(x, z) {
+    const d = Math.abs(z - ncRiver(x)), w = 170 + fbm(x * .001, 2) * 60;
+    let h = 14 + fbm(x * .0008, z * .0008) * 30;
+    h = lerp(-30, h, smooth(w, w + 60, d));
+    h += massif(x, z, 1500, 21) * rimK(x, z, 9000, 12500);
+    return h;
+  },
+  color(x, z, h, s, c) {
+    if (h < 3) return c.copy(NC.bank);
+    if (h > 200) return mix(c, NC.hill, h > 1100 ? NC.snow : NC.rock, smooth(200, 600, h) * .6 + smooth(1100, 1300, h) * .4);
+    const gx = Math.abs(((x % 190) + 190) % 190 - 95), gz = Math.abs(((z % 190) + 190) % 190 - 95);
+    return c.copy(gx > 80 || gz > 80 ? NC.street2 : NC.street);
+  },
+  tree(x, z, h, s, r) { return h > 200 && h < 900 && s < .45 && r() < .35 ? { type: 'cone', s: 12, c: 0x1c3324 } : null; },
+  treeCount: 1500,
+  build(W) {
+    const r = rng(301);
+    // the city: a grid of towers, tallest in two downtown clusters, kept lower round the sector fights
+    for (let x = -11000; x <= 11000; x += 190) for (let z = -9800; z <= 9800; z += 190) {
+      if (r() < .3) continue;
+      const jx = x + (r() - .5) * 40, jz = z + (r() - .5) * 40;
+      if (W.height(jx, jz) < 6 || W.height(jx, jz) > 120) continue;
+      const near = Math.min(...SECT.map(([sx, sz]) => Math.hypot(jx - sx, jz - sz)));
+      if (near < 420 || Math.abs(jz - ncRiver(jx)) < 280) continue;
+      const peak = 900 * Math.exp(-((jx + 2000) ** 2 + (jz - 3600) ** 2) / (1800 * 1800)) + 780 * Math.exp(-((jx - 6000) ** 2 + (jz + 3400) ** 2) / (1600 * 1600));
+      const h = (40 + Math.pow(r(), 2.2) * 260 + peak * (.6 + r() * .6)) * smooth(420, 1400, near) + 30;
+      const glass = r() < .45, w = 70 + r() * 60, dd = 70 + r() * 60;
+      const top = tower(W, jx, jz, w, dd, h, { glass, color: glass ? [0x2a3a5a, 0x3a2a5a, 0x1c3c4c][Math.floor(r() * 3)] : [0x4a4652, 0x5a5662, 0x3e3a46][Math.floor(r() * 3)], spire: h > 380 && r() < .4 });
+      // neon: vertical sign blades and glowing crowns
+      if (h > 70 && r() < .6) { const c = NEON[Math.floor(r() * NEON.length)], side = r() < .5 ? 1 : -1, bh = Math.min(200, h * .45); W.add('box', 'emis', jx + side * (w / 2 + 3), W.height(jx, jz) + 20 + bh / 2 + r() * h * .2, jz, 4, bh, 30, 0, c, false); }
+      if (h > 50 && r() < .25) W.add('box', 'emis', jx, W.height(jx, jz) + 14, jz + (dd / 2 + 2) * (r() < .5 ? 1 : -1), w * .9, 6, 2, 0, NEON[Math.floor(r() * NEON.length)], false); // street-level awning strip
+      if (h > 220 && r() < .5) W.add('box', 'emis', jx, top - 2, jz, w * .55, 4, dd * .55, 0, NEON[Math.floor(r() * NEON.length)], false);
+    }
+    // two megatowers with ring decks to fly round
+    for (const [x, z, h] of [[-2000, 3600, 1150], [6000, -3400, 980]]) {
+      const top = tower(W, x, z, 150, 150, h, { glass: true, color: 0x24304c, spire: true, spireH: 160 });
+      for (let k = 1; k <= 3; k++) { const y = W.height(x, z) + h * k / 4; W.add('cyl', 'emis', x, y, z, 210, 5, 210, 0, NEON[k], false); }
+      W.add('sphere', 'blink', x, top + 6, z, 12, 12, 12, 0, 0xffffff, false);
+    }
+    // glowing river bridges
+    for (const bx of [-10000, -6000, -2000, 2000, 6000, 10000]) {
+      const z = ncRiver(bx), dz = ncRiver(bx + 10) - z, rot = Math.atan2(10, dz) - Math.PI / 2;
+      W.add('box', 'metal', bx, 40, z, 40, 8, 640, rot, 0x3a3e4a);
+      W.add('box', 'emis', bx, 46, z, 42, 2, 640, rot, NEON[(bx / 4000 + 10) % NEON.length | 0], false);
+      W.collider({ type: 'box', x: bx, y: 40, z, hx: 20, hy: 6, hz: 320, rot });
+    }
+    searchlights(W, SECT.map(([sx, sz], i) => [sx + 600, 30, sz + (i % 2 ? -600 : 600)]));
+    airship(W, 2000, 0, 900, 4200, 60, 0x2a2a3a);
+    airship(W, -5000, -2000, 700, 3000, -45, 0x3a2a4a);
+    boats(W, 8, (u, off) => { const x = -13000 + u * 26000; return [x, ncRiver(x) + off * .8]; }, 307, false);
+  },
+};
+
+export const STAGE_DEFS = { valley, giza, rome, wall, harbor, petra, fjord, volcano, neon };
