@@ -34,7 +34,7 @@ const L = (c, on, o = {}) => ({ c, on, ...o });
 export const AIRSHOW = {
   // ---------------- piston fighters ----------------
   kestrel: { name: 'P-51D \'Quick Silver\' (airshow warbird)', base: 0xc9ccd0, belly: null, trim: C.usRed, accent: 0x1a1a1a,
-    marks: { modex: '', ink: 0x1a1a1a },
+    marks: { modex: '', code: '', ink: 0x1a1a1a },
     layers: [
       L(C.usRed, 'spinner'),
       L(C.usRed, 'fus', { t: [.885, 1] }),                                            // red nose bowl
@@ -46,7 +46,7 @@ export const AIRSHOW = {
       L(0xf2c200, 'tip'),
     ] },
   gale: { name: 'Spitfire IX MH434 (222 Sqn ZD-B, OFMC airshow scheme)', base: C.darkGreen, belly: null, trim: C.sky, accent: C.sky,
-    marks: { modex: 'ZD-B', code: 'ZD', serial: 'MH434', ink: C.sky },
+    marks: { modex: '', code: 'ZD-B', serial: 'MH434', ink: C.sky },
     layers: [
       L(C.oceanGrey, 'fus wing stab fin', { side: 'top', k: 'blotch', p: [.32, .5] }),  // Dark Green / Ocean Grey disruptive scheme
       L(C.oceanGrey, 'fus fin', { k: 'blotch', p: [.32, .5] }),
@@ -57,7 +57,7 @@ export const AIRSHOW = {
       L(0xf2c200, 'tip'),
     ] },
   p400: { name: 'P-39 Airacobra \'Brooklyn Bum\' (N139RL, Lewis Air Legends)', base: C.od, belly: null, trim: C.usRed, accent: 0xffffff,
-    marks: { modex: '', ink: 0xf3f3f0 },
+    marks: { modex: '', code: '', ink: 0xf3f3f0 },
     layers: [
       L(C.neutralGrey, 'wing stab', { side: 'bottom' }), L(C.neutralGrey, 'fus', { w: [['u-.15t', -.2, .27]] }), // Neutral Grey belly, wavy-free demarcation
       L(0x3c3f28, 'fus wing stab fin', { side: 'top', k: 'blotch', p: [.6, .62], a: .35 }), // faded OD patches
@@ -76,7 +76,7 @@ export const AIRSHOW = {
       L(0xc8102e, 'tip'),
     ] },
   bf109: { name: 'Bf 109G-4 \'Red 7\' (D-FWME, Messerschmitt Stiftung)', base: C.rlm76, belly: null, trim: C.rlm70, accent: C.usRed,
-    marks: { modex: '7', ink: 0xc8102e },
+    marks: { modex: '', code: '7', ink: 0xc8102e },
     layers: [
       L(C.rlm74, 'wing stab', { side: 'top' }), L(C.rlm75, 'wing stab', { side: 'top', k: 'splinter', p: [.45, .5, 3] }), // 74/75 splinter on top
       L(C.rlm74, 'fus', { u: [.78, 1.1] }), L(C.rlm75, 'fus', { u: [.78, 1.1], k: 'splinter', p: [.5, .5, 7] }),      // spine
@@ -87,7 +87,7 @@ export const AIRSHOW = {
       L(0xf2c200, 'wing', { side: 'bottom', u: [.8, 1.2] }),                            // yellow lower wing tips
     ] },
   fw190: { name: 'Flug Werk Fw 190A-8/N \'White 11\'', base: C.rlm76, belly: null, trim: C.rlm70, accent: 0xffffff,
-    marks: { modex: '11', ink: 0xf2f2f2 },
+    marks: { modex: '', code: '11', ink: 0xf2f2f2 },
     layers: [
       L(C.rlm74, 'wing stab', { side: 'top' }), L(C.rlm75, 'wing stab', { side: 'top', k: 'splinter', p: [.42, .5, 5] }),
       L(C.rlm74, 'fus', { u: [.8, 1.1] }), L(C.rlm75, 'fus', { u: [.8, 1.1], k: 'splinter', p: [.45, .5, 2] }),
@@ -193,7 +193,7 @@ export const AIRSHOW = {
       L(0xffffff, 'fin', { w: [ell('u', 'v', .55, .45, .14, .16)] }), L(C.tigerBlack, 'fin', { w: [ell('u', 'v', .55, .45, .1, .12)], k: 'tiger', p: [6, .3, 1.5] }), // tiger head roundel
     ] },
   mig21b: { name: 'IAF MiG-21 Bison retirement farewell, Chandigarh, 26 Sep 2025 (No. 23 Sqn \'Panthers\')', base: 0x8a96a3, belly: null, trim: 0x8a96a3, accent: 0x138808, radome: 0x3e454c,
-    marks: { fin: 'flag', modex: 'CU2777', ink: 0x1a1a1a },
+    marks: { fin: 'none', modex: 'CU2777', ink: 0x1a1a1a },
     layers: [
       L(0x66727f, 'fus wing stab fin', { side: 'top', k: 'blotch', p: [.25, .52] }),     // Bison two-tone blue-grey disruptive
       L(0x66727f, 'fus fin', { k: 'blotch', p: [.25, .52] }),
@@ -202,17 +202,17 @@ export const AIRSHOW = {
       L(0x111111, 'fin', { w: [ell('u', 'v', .58, .62, .12, .15)] }), L(0xe8c000, 'fin', { w: [ell('u', 'v', .58, .62, .05, .06)] }), // black panther disc
     ] },
   f104: { name: 'JaboG 31 \'Blue Boelcke\' 25th-anniversary Starfighter (TF-104G 28+31, 1983)', base: 0x6a7070, belly: null, trim: 0xffffff, accent: 0xffffff, radome: 0x1d4f9c,
-    marks: { modex: '28+31', ink: 0xffffff },
+    marks: { emblem: 'nat_de', fin: 'none', modex: '28+31', code: '', serial: '', ink: 0xffffff },
     layers: [
       L(0x4f5649, 'wing stab', { side: 'top', k: 'splinter', p: [.55, .5, 2] }),      // NATO grey-green splinter on the wings
       L(0xb0b4b6, 'wing stab', { side: 'bottom' }),
       L(0x1d4f9c, 'fus fin'),                                                          // blue fuselage and fin
-      L(0xffffff, 'fus', { w: [line('u-.25t', .23, .04)] }),                           // white cheat line rising to the nose
+      L(0xffffff, 'fus', { w: [line('u-.25t', .25, .07)] }),                           // white cheat line rising to the nose
       L(0xffffff, 'fin', { w: [line('u+.6v', 1.05, .08)] }), L(0xffffff, 'fin', { u: [.94, 1.2] }),
       L(0xb0b4b6, 'fus', { u: [-.1, .15] }),
     ] },
   mirage3: { name: 'Israeli AF Mirage IIIC \'Shahak\' with orange/black ID triangles', base: 0xc7ad7e, belly: null, trim: 0xc7ad7e, accent: 0x1a1a1a, radome: 0x6e6450,
-    marks: { modex: '59', ink: 0x1a1a1a, fin: 'none' },
+    marks: { emblem: 'none', modex: '59', ink: 0x1a1a1a, fin: 'none' },
     layers: [
       L(0x8a6a45, 'fus wing fin', { side: 'top', k: 'blotch', p: [.35, .55] }),        // sand / brown / green desert scheme
       L(0x6e7350, 'fus wing fin', { side: 'top', k: 'blotch', p: [.45, .64] }),
@@ -247,8 +247,8 @@ export const AIRSHOW = {
       L(0xffffff, 'fin', { u: [.35, .7], w: [ell('u', 'v', .52, .5, .17, .2)] }),        // white disc for the phoenix
       L(0xe8a000, 'fin', { w: [ell('u', 'v', .52, .5, .1, .12)] }),
       L(C.rafRed, 'fus', { u: [.86, 1.2], t: [.1, .62] }),                              // red spine
-      L(0xffffff, 'fus', { t: [.56, .72], u: [.4, .62] }),                               // red/white checks flanking the roundel
-      L(C.rafRed, 'fus', { t: [.56, .72], u: [.4, .62], k: 'checker', p: [.32] }),
+      L(0xffffff, 'fus', { t: [.58, .76], u: [.3, .52] }),                               // red/white check bars behind the cockpit
+      L(C.rafRed, 'fus', { t: [.58, .76], u: [.3, .52], k: 'checker', p: [.28] }),
       L(C.rafRed, 'fus', { t: [.975, 1] }),                                              // red intake lip
     ] },
   draken: { name: 'Swedish AF Historic Flight J 35J Draken (SE-DXR)', base: 0x7d868c, belly: null, trim: 0x5c656b, accent: 0xffd200, radome: 0x2e3336,
@@ -270,9 +270,9 @@ export const AIRSHOW = {
     marks: { fin: 'none', modex: '12-YA', ink: 0x111111 },
     layers: [
       L(0xb8c2ca, 'wing stab', { side: 'bottom' }), L(0xb8c2ca, 'fus', { u: [-.1, .3] }),
-      L(0xf0a020, 'fin'), L(C.tigerBlack, 'fin', { k: 'tiger', p: [3, .22, 1.3] }),        // tiger fin
-      L(0xf0a020, 'fus', { u: [.76, 1.2], t: [.08, .92] }), L(C.tigerBlack, 'fus', { u: [.76, 1.2], t: [.08, .92], k: 'tiger', p: [3, .2, 1.1] }), // tiger spine
-      L(0xf0a020, 'fus', { t: [.8, .95], u: [.45, 1.2] }), L(C.tigerBlack, 'fus', { t: [.8, .95], u: [.45, 1.2], k: 'tiger', p: [3, .22, 1.1] }), // and over the nose
+      L(0xf0a020, 'fin'), L(C.tigerBlack, 'fin', { k: 'tiger', p: [7, .2, .9] }),          // tiger fin
+      L(0xf0a020, 'fus', { u: [.76, 1.2], t: [.08, .92] }), L(C.tigerBlack, 'fus', { u: [.76, 1.2], t: [.08, .92], k: 'tiger', p: [6, .2, .3] }), // tiger spine
+      L(0xf0a020, 'fus', { t: [.8, .95], u: [.45, 1.2] }), L(C.tigerBlack, 'fus', { t: [.8, .95], u: [.45, 1.2], k: 'tiger', p: [6, .2, .6] }), // and over the nose
     ] },
   f5e: { name: 'Patrouille Suisse F-5E Tiger II', base: 0xd52b1e, belly: null, trim: 0xffffff, accent: 0xd52b1e, radome: 0xd52b1e,
     marks: { emblem: 'none', fin: 'none', modex: '', code: '', serial: 'J-3086', ink: 0xffffff },
@@ -310,9 +310,9 @@ export const AIRSHOW = {
     marks: { modex: 'EB-Z', code: '', ink: 0x1a1a1a, fin: 'none' },
     layers: [
       L(0xa3a9ae, 'wing stab', { side: 'bottom' }),
-      L(0xe0b040, 'fin'), L(0x1c1610, 'fin', { k: 'spots', p: [2.6, .28] }),               // big-cat spots on the fin
-      L(0xe0b040, 'fus', { u: [.7, 1.2] }), L(0x1c1610, 'fus', { u: [.7, 1.2], k: 'spots', p: [2.6, .26] }), // and the whole spine
-      L(0xe0b040, 'fus', { t: [.86, 1], u: [.3, 1.2] }), L(0x1c1610, 'fus', { t: [.86, 1], u: [.3, 1.2], k: 'spots', p: [2.6, .26] }),
+      L(0xe0b040, 'fin'), L(0x1c1610, 'fin', { k: 'spots', p: [1.3, .32] }),               // big-cat spots on the fin
+      L(0xe0b040, 'fus', { u: [.7, 1.2] }), L(0x1c1610, 'fus', { u: [.7, 1.2], k: 'spots', p: [1.3, .3] }), // and the whole spine
+      L(0xe0b040, 'fus', { t: [.86, 1], u: [.3, 1.2] }), L(0x1c1610, 'fus', { t: [.86, 1], u: [.3, 1.2], k: 'spots', p: [1.3, .3] }),
       L(0xc8102e, 'fin', { u: [.92, 1.2] }),
     ] },
   j8: { name: 'J-8II standard PLAAF grey (no airshow livery found)', base: 0x8d969d, belly: null, trim: 0x6e777e, accent: C.cnRed, radome: 0x5c6369,
@@ -338,14 +338,14 @@ export const AIRSHOW = {
       L(C.tigerBlack, 'fus fin ventral', { u: [.3, 1.2], k: 'tiger', p: [2.4, .2, 1.1] }),
       L(C.tigerBlack, 'wing stab', { side: 'top', k: 'tiger', p: [2.2, .2, 0] }),
     ] },
-  mig25: { name: 'Russian AF MiG-25PU \'91 red\' at MAKS 1999', base: 0xc2c6ca, belly: null, trim: 0xc2c6ca, accent: 0x3b3f44, radome: 0x8a9094,
+  mig25: { name: 'Russian AF MiG-25PU \'91 red\' at MAKS 1999', base: 0xc2c6ca, belly: null, trim: 0xc2c6ca, accent: C.ruRed, radome: 0x8a9094,
     marks: { modex: '91', ink: C.ruRed, bigNose: true },
     layers: [
       L(0xa9aeb2, 'wing stab fus', { k: 'splinter', p: [.6, .3, 4], a: .5 }),
       L(0x3b3f44, 'fin', { u: [.93, 1.2] }), L(0x3b3f44, 'fus', { t: [.6, .82], u: [.82, 1.1], w: [['v', -.25, .25]] }),
     ] },
   mirage5: { name: 'Belgian AF Mirage 5 \'Mirage Farewell\' (BD12, 1993)', base: 0x5e6b4f, belly: null, trim: 0x111111, accent: 0xfdda24, radome: 0x3a3f36,
-    marks: { fin: 'none', modex: 'BD12', ink: 0xfdda24 },
+    marks: { emblem: 'none', fin: 'none', modex: 'BD12', ink: 0xfdda24 },
     layers: [
       L(0x7a7a63, 'fus wing fin', { side: 'top', k: 'blotch', p: [.35, .55] }), L(0x7a7a63, 'fus fin', { k: 'blotch', p: [.35, .55] }),
       L(0xb0b6b9, 'wing', { side: 'bottom' }), L(0xb0b6b9, 'fus', { u: [-.1, .3] }),
@@ -444,14 +444,14 @@ export const AIRSHOW = {
       L(C.cnRed, 'canard', { side: 'top', v: [-.2, .2] }),
     ] },
   su35: { name: 'Su-35 prototype \'901\' (MAKS 2009 flying debut)', base: 0x9fb0c0, belly: null, trim: 0x4e5d6c, accent: C.ruRed, radome: 0xd8dde2,
-    marks: { modex: '901', ink: 0x1a1a1a, bigNose: true, emblem: 'nat_ru' },
+    marks: { modex: '901', ink: 0x1a1a1a, emblem: 'nat_ru' },
     layers: [
       L(0x6e8196, 'fus wing stab fin eng', { side: 'top', k: 'blotch', p: [.22, .52] }), // two-tone blue-grey disruptive
       L(0x6e8196, 'fin', { k: 'blotch', p: [.22, .52] }),
       L(0xc5d0da, 'wing stab', { side: 'bottom' }), L(0xc5d0da, 'fus eng', { u: [-.1, .3] }),
       L(0x2e3a44, 'fin', { u: [.93, 1.2] }),
     ] },
-  su57: { name: 'Su-57 at Airshow China (Zhuhai) 2024, pixel camouflage', base: 0x9aa7b4, belly: null, trim: 0x5d6a77, accent: C.ruRed, radome: 0x5d6a77,
+  su57: { name: 'Su-57 at Airshow China (Zhuhai) 2024, pixel camouflage', base: 0x9aa7b4, belly: null, trim: 0x5d6a77, accent: 0x2e3640, radome: 0x5d6a77,
     marks: { modex: '054', ink: 0x2e3640, bigNose: true, lowvis: false },
     layers: [
       L(0x5d6a77, 'fus wing stab fin eng nose', { side: 'top', k: 'digital', p: [.55, .42] }), // pixel blocks
@@ -531,20 +531,20 @@ export const AIRSHOW = {
       L(C.sky, 'fus', { t: [.32, .345] }),
     ] },
   gripen: { name: 'Hungarian AF Gripen NATO Tiger Meet 2026 \'puma\' livery', base: 0x7f8891, belly: null, trim: 0x3a2a1a, accent: 0x8a929a, radome: 0x6f7880,
-    marks: { fin: 'none', modex: '30', ink: 0x3a2a1a },
+    marks: { emblem: 'none', fin: 'none', modex: '30', code: '', ink: 0x3a2a1a },
     layers: [
-      L(0xc99a5a, 'fin'), L(0x3a2a1a, 'fin', { k: 'spots', p: [3, .2] }),                 // puma fin
+      L(0xc99a5a, 'fin'), L(0x3a2a1a, 'fin', { k: 'spots', p: [1.4, .26] }),                 // puma fin
       L(0xffffff, 'fin', { w: [ell('u', 'v', .5, .55, .14, .18)] }), L(0xc99a5a, 'fin', { w: [ell('u', 'v', .5, .55, .1, .13)] }), L(0x3a2a1a, 'fin', { w: [ell('u', 'v', .52, .52, .03, .04)] }), // puma head
-      L(0xc99a5a, 'fus', { u: [.72, 1.2], t: [.05, .85] }), L(0x3a2a1a, 'fus', { u: [.72, 1.2], t: [.05, .85], k: 'spots', p: [3, .18] }),
+      L(0xc99a5a, 'fus', { u: [.72, 1.2], t: [.05, .85] }), L(0x3a2a1a, 'fus', { u: [.72, 1.2], t: [.05, .85], k: 'spots', p: [1.4, .24] }),
       L(0xc99a5a, 'canard', { side: 'top' }),
     ] },
   m2k: { name: 'EC 1/12 \'Cambrésis\' Mirage 2000C Tiger Meet 2009', base: 0x7f8a95, belly: null, trim: 0x7f8a95, accent: 0x111111, radome: 0x6a747e,
     marks: { fin: 'none', modex: '12-YN', ink: 0x111111 },
     layers: [
       L(0xb8c2ca, 'wing', { side: 'bottom' }), L(0xb8c2ca, 'fus', { u: [-.1, .3] }),
-      L(0xf0a020, 'fin'), L(C.tigerBlack, 'fin', { k: 'tiger', p: [3, .22, 1.3] }),
-      L(0xf0a020, 'fus', { u: [.74, 1.2], t: [.05, .95] }), L(C.tigerBlack, 'fus', { u: [.74, 1.2], t: [.05, .95], k: 'tiger', p: [3, .2, 1.1] }),
-      L(0xf0a020, 'wing', { side: 'top', u: [-.1, .25] }), L(C.tigerBlack, 'wing', { side: 'top', u: [-.1, .25], k: 'tiger', p: [3, .2, 0] }),
+      L(0xf0a020, 'fin'), L(C.tigerBlack, 'fin', { k: 'tiger', p: [7, .2, .9] }),
+      L(0xf0a020, 'fus', { u: [.74, 1.2], t: [.05, .95] }), L(C.tigerBlack, 'fus', { u: [.74, 1.2], t: [.05, .95], k: 'tiger', p: [6, .2, .3] }),
+      L(0xf0a020, 'wing', { side: 'top', u: [-.1, .25] }), L(C.tigerBlack, 'wing', { side: 'top', u: [-.1, .25], k: 'tiger', p: [6, .2, 0] }),
     ] },
   f111: { name: 'RAAF F-111C farewell, Williamtown 2010 (dump-and-burn)', base: 0x5c6650, belly: null, trim: 0x3c4436, accent: 0xff7a00, radome: 0x3c4436,
     marks: { modex: 'A8-125', ink: 0x1a1a1a },
