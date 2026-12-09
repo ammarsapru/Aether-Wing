@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=72';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=72';
-import { resolveLivery, liveryKey } from './livery.js?v=72';
-import { Stamper } from './decals.js?v=72';
-import { byId, defaultParts } from './data.js?v=72';
-import { storeParts, storeDims } from './storegeo.js?v=72';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=72';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=73';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=73';
+import { resolveLivery, liveryKey } from './livery.js?v=73';
+import { Stamper } from './decals.js?v=73';
+import { byId, defaultParts } from './data.js?v=73';
+import { storeParts, storeDims } from './storegeo.js?v=73';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=73';
 
 const D = Math.PI / 180;
 
@@ -798,7 +798,7 @@ const JET_CFG = {
   // under the shoulders with forward-raked lips, DSI bump blended into the side, tail booms
   // carrying canted fins and stabs that overhang a short round nozzle.
   f35: {
-    length: 15.7, fusR: 40,
+    length: 15.7, fusR: 40, bayDrop: .22, // the belly sits ~.2 below the fuselage profile over the bays (bay roof depth)
     fus: [
       { z: 7.85, w: .03, ht: .03, hb: .03, y: .02 }, ch({ z: 7.0, w: .38, ht: .26, hb: .41, y: .09, nx: 2, ny: 1.1, nyb: 1.3 }), ch({ z: 6.0, w: .55, ht: .47, hb: .62, y: .17, nx: 2, ny: 1.15, nyb: 1.5 }),
       { z: 4.6, w: .78, ht: .71, hb: .51, cy: .15, pts: [[0, .71], [.39, .69], [.67, .28], [.78, .13], [.69, -.11], [.48, -.38], [.23, -.5], [0, -.51]] },
@@ -1989,7 +1989,7 @@ JET_CFG.kaan = (() => {
 // (no stabilisers). Built on the F-35 body stretched to its size.
 JET_CFG.su75 = (() => {
   const B = scaleJet(JET_CFG.f35, 17.5 / 15.7, 11.8 / 10.67, 1.0);
-  return { ...B,
+  return { ...B, bayDrop: .22,
     inlets: [{ rake: [.6, 0], face: .9, st: [
       { z: 3.6, x: 0, y: -.62, w: .62, ht: .3, hb: .3, n: 4 }, { z: 3.0, x: 0, y: -.62, w: .64, ht: .32, hb: .3, n: 4 }, { z: .5, x: 0, y: -.5, w: .6, ht: .3, hb: .3, n: 3 },
       { z: -2.0, x: 0, y: -.35, w: .4, ht: .2, hb: .2 }, { z: -3.0, x: 0, y: -.25, w: .1, ht: .06, hb: .06 }] }],
@@ -2459,7 +2459,7 @@ function buildJet(ac, parts, mats) {
       const big = w !== 'ir', sid = T.pick?.[w];
       const [len, r] = storeDims(sid, w);
       if (C.bayAt) { // internal bay: stored out of sight, shown only while it is launched (anim.js)
-        const b = rigBayMissile(R, i, q, sx, len, r, zz => fusAt(C, zz, 'bot'));
+        const b = rigBayMissile(R, i, q, sx, len, r, zz => fusAt(C, zz, 'bot'), C.bayDrop);
         info.pylons.push(b.pos); (info.bays ??= [])[i] = b.t; (info.anim.slots ??= [])[i] = { t: b.t, a: b.a, sx };
         continue;
       }
