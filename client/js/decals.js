@@ -132,52 +132,66 @@ function drawAtlas() {
     g.fillStyle = '#fff'; g.fillRect(4, 44, 120, 40); g.fillStyle = '#1c2f6b'; g.fillRect(2, 42, 124, 4); g.fillRect(2, 82, 124, 4); g.fillRect(2, 42, 4, 44); g.fillRect(122, 42, 4, 44);
     g.fillStyle = '#b22234'; g.fillRect(6, 59, 116, 10);
     disc(36, '#1c2f6b'); star(64, 64, 33, 13, '#fff'); });
-  nat('nat_ru', 1, () => { star(64, 66, 60, 24, '#1d3f9a'); star(64, 66, 52, 21, '#fff'); star(64, 66, 44, 17, '#d52b1e'); });
-  nat('nat_cn', 2, () => { star(64, 66, 60, 24, '#ffd400'); star(64, 66, 52, 21, '#d52b1e');
-    g.fillStyle = '#ffd400'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('\u516b\u4e00', 64, 70); });
+  nat('nat_ru', 1, () => { star(64, 66, 62, 25, '#d52b1e'); star(64, 66, 58, 23, '#1d3f9a'); star(64, 66, 52, 21, '#fff'); star(64, 66, 44, 17, '#d52b1e'); });
+  nat('nat_cn', 2, () => { // PLAAF: star and side bars, both edged in yellow, with 八一 in the star
+    g.fillStyle = '#ffd400'; g.fillRect(2, 60, 124, 22); g.fillStyle = '#d52b1e'; g.fillRect(5, 63, 118, 16);
+    star(64, 68, 46, 18.4, '#ffd400'); star(64, 68, 40, 16, '#d52b1e');
+    g.fillStyle = '#ffd400'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('\u516b\u4e00', 64, 72); });
   nat('nat_fr', 3, () => rings([[60, '#d52b1e'], [40, '#fff'], [20, '#1d3f9a']]));
   nat('nat_uk', 4, () => rings([[60, '#1d3f9a'], [40, '#fff'], [20, '#d52b1e']]));
   nat('nat_in', 5, () => rings([[60, '#ff9933'], [40, '#fff'], [20, '#138808']]));
   nat('nat_jp', 6, () => rings([[60, '#fff'], [48, '#bc002d']]));
   nat('nat_se', 7, () => { // three crowns on blue
-    disc(60, '#1d3f9a');
+    disc(60, '#fecc02'); disc(53, '#1d3f9a');
     const crown = (cx, cy, w) => { g.fillStyle = '#fecc02'; g.beginPath(); g.moveTo(cx - w, cy + w * .5); g.lineTo(cx - w, cy - w * .3); g.lineTo(cx - w * .5, cy); g.lineTo(cx, cy - w * .6); g.lineTo(cx + w * .5, cy); g.lineTo(cx + w, cy - w * .3); g.lineTo(cx + w, cy + w * .5); g.closePath(); g.fill(); };
-    crown(42, 46, 16); crown(86, 46, 16); crown(64, 86, 16); });
+    crown(45, 48, 14); crown(83, 48, 14); crown(64, 84, 14); });
   // Pakistan roundel in the free row-5 cell
   { g.save(); g.translate(512, 384); rings([[60, '#01411c'], [30, '#fff']]); g.restore(); cell('nat_pk', 514, 386, 124, 124); }
   // Row 7: national flags for the fin, 112 x 76 each
   const flag = (name, i, fn) => { const x = i * 112 + 4, y = 644, W = 104, H = 70; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, W, H); g.clip(); fn(W, H); g.restore(); cell(name, x + 1, y + 1, W - 2, H - 2); };
   const hband = (cols) => (W, H) => cols.forEach((c, k) => { g.fillStyle = c; g.fillRect(0, k * H / cols.length, W, H / cols.length + .5); });
   const vband = (cols) => (W, H) => cols.forEach((c, k) => { g.fillStyle = c; g.fillRect(k * W / cols.length, 0, W / cols.length + .5, H); });
-  flag('flag_us', 0, (W, H) => { for (let k = 0; k < 13; k++) { g.fillStyle = k % 2 ? '#fff' : '#b22234'; g.fillRect(0, k * H / 13, W, H / 13 + .5); }
+  flag('flag_us', 0, (W, H) => { g.translate(W, 0); g.scale(-1, 1); // canton toward the leading edge for (let k = 0; k < 13; k++) { g.fillStyle = k % 2 ? '#fff' : '#b22234'; g.fillRect(0, k * H / 13, W, H / 13 + .5); }
     g.fillStyle = '#3c3b6e'; g.fillRect(0, 0, W * .42, H * 7 / 13); g.fillStyle = '#fff';
     for (let r = 0; r < 5; r++) for (let c2 = 0; c2 < 6; c2++) { g.beginPath(); g.arc(4 + c2 * 7, 4 + r * 7, 1.6, 0, Math.PI * 2); g.fill(); } });
   flag('flag_ru', 1, hband(['#fff', '#0039a6', '#d52b1e']));
-  flag('flag_cn', 2, (W, H) => { g.fillStyle = '#de2910'; g.fillRect(0, 0, W, H); star(18, 18, 11, 4.4, '#ffde00');
-    for (const [x, y] of [[34, 7], [40, 14], [40, 23], [34, 30]]) star(x, y, 3.6, 1.5, '#ffde00', Math.atan2(18 - y, 18 - x)); });
-  flag('flag_fr', 3, vband(['#0055a4', '#fff', '#ef4135']));
-  flag('flag_uk', 4, (W, H) => { g.fillStyle = '#012169'; g.fillRect(0, 0, W, H);
-    g.lineCap = 'butt'; g.strokeStyle = '#fff'; g.lineWidth = 14; g.beginPath(); g.moveTo(0, 0); g.lineTo(W, H); g.moveTo(W, 0); g.lineTo(0, H); g.stroke();
-    g.strokeStyle = '#c8102e'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, 0); g.lineTo(W, H); g.moveTo(W, 0); g.lineTo(0, H); g.stroke();
-    g.fillStyle = '#fff'; g.fillRect(W / 2 - 11, 0, 22, H); g.fillRect(0, H / 2 - 11, W, 22);
-    g.fillStyle = '#c8102e'; g.fillRect(W / 2 - 6, 0, 12, H); g.fillRect(0, H / 2 - 6, W, 12); });
+  flag('flag_cn', 2, (W, H) => { // PLAAF fins carry the star, not the flag
+    star(W / 2, H / 2 + 3, 34, 13.6, '#ffd400'); star(W / 2, H / 2 + 3, 29, 11.6, '#d52b1e');
+    g.fillStyle = '#ffd400'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('\u516b\u4e00', W / 2, H / 2 + 5); });
+  flag('flag_fr', 3, vband(['#ef4135', '#fff', '#0055a4'])); // cell x=0 is the fin's trailing edge: blue leads
+  flag('flag_uk', 4, vband(['#1d3f9a', '#fff', '#c8102e'])); // RAF fin flash, red leading
   flag('flag_se', 5, (W, H) => { g.fillStyle = '#006aa7'; g.fillRect(0, 0, W, H); g.fillStyle = '#fecc02'; g.fillRect(W * .31, 0, W * .12, H); g.fillRect(0, H * .41, W, H * .18); });
-  flag('flag_in', 6, (W, H) => { hband(['#ff9933', '#fff', '#138808'])(W, H); g.strokeStyle = '#000080'; g.lineWidth = 2; g.beginPath(); g.arc(W / 2, H / 2, 9, 0, Math.PI * 2); g.stroke();
-    g.lineWidth = 1; g.beginPath(); for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; g.moveTo(W / 2, H / 2); g.lineTo(W / 2 + Math.cos(a) * 9, H / 2 + Math.sin(a) * 9); } g.stroke(); });
+  flag('flag_in', 6, vband(['#ff9933', '#fff', '#138808'])); // IAF fin flash, green leading
   flag('flag_jp', 7, (W, H) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#bc002d'; g.beginPath(); g.arc(W / 2, H / 2, H * .3, 0, Math.PI * 2); g.fill(); });
-  flag('flag_pk', 8, (W, H) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W * .25, H); g.fillStyle = '#01411c'; g.fillRect(W * .25, 0, W * .75, H);
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(W * .62, H * .5, H * .3, 0, Math.PI * 2); g.fill(); g.fillStyle = '#01411c'; g.beginPath(); g.arc(W * .67, H * .44, H * .26, 0, Math.PI * 2); g.fill();
-    star(W * .73, H * .36, 6, 2.4, '#fff', -.6); });
+  flag('flag_pk', 8, (W, H) => { // PAF fin flash: green with the white crescent and star
+    g.fillStyle = '#01411c'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(W * .46, H * .5, H * .34, 0, Math.PI * 2); g.fill(); g.fillStyle = '#01411c'; g.beginPath(); g.arc(W * .52, H * .43, H * .29, 0, Math.PI * 2); g.fill();
+    star(W * .6, H * .34, 8, 3.2, '#fff', -.6); });
   // Row 8: more national markings (y 768); row 9: their flags (y 904)
   const nat2 = (name, i, fn) => { const x = i * 128, y = 768; g.save(); g.translate(x, y); fn(); g.restore(); cell(name, x + 2, y + 2, 124, 124); };
-  nat2('nat_de', 0, () => { // Bundeswehr cross: black cross edged in white
-    g.fillStyle = '#fff'; g.fillRect(40, 4, 48, 120); g.fillRect(4, 40, 120, 48);
-    g.fillStyle = '#111'; g.fillRect(50, 10, 28, 108); g.fillRect(10, 50, 108, 28); });
+  nat2('nat_de', 0, () => { // Luftwaffe Eisernes Kreuz: flared black cross edged in white
+    const pate = (r0, w0, w1, R, col) => { g.fillStyle = col; g.beginPath();
+      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, c = Math.cos(a), sn = Math.sin(a), P = (u, v) => g.lineTo(64 + c * u - sn * v, 64 + sn * u + c * v);
+        P(r0, -w0); P(R, -w1); P(R, w1); P(r0, w0); }
+      g.closePath(); g.fill(); };
+    pate(0, 14, 30, 61, '#fff'); pate(0, 9, 24, 55, '#111'); });
   nat2('nat_tr', 1, () => { disc(60, '#e30a17'); disc(42, '#fff'); disc(26, '#e30a17'); });
   const flag2 = (name, i, fn) => { const x = i * 112 + 4, y = 904, W = 104, H = 70; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, W, H); g.clip(); fn(W, H); g.restore(); cell(name, x + 1, y + 1, W - 2, H - 2); };
+  nat2('nat_su', 2, () => { star(64, 66, 62, 25, '#d52b1e'); star(64, 66, 56, 22.4, '#fff'); star(64, 66, 48, 19.2, '#d52b1e'); }); // Soviet star
+  nat2('nat_dew', 3, () => { // WWII Balkenkreuz: straight black cross with white flanks
+    g.fillStyle = '#fff'; g.fillRect(44, 4, 40, 120); g.fillRect(4, 44, 120, 40);
+    g.fillStyle = '#111'; g.fillRect(54, 4, 20, 120); g.fillRect(4, 54, 120, 20); });
+  nat2('nat_usw', 4, () => { // 1943 star and bar, no red stripe
+    g.fillStyle = '#1c2f6b'; g.fillRect(2, 44, 124, 40); g.fillStyle = '#fff'; g.fillRect(6, 48, 116, 32);
+    disc(38, '#1c2f6b'); star(64, 64, 35, 14, '#fff'); });
+  nat2('nat_ukw', 5, () => rings([[60, '#fecc02'], [54, '#1d3f9a'], [27, '#fff'], [21, '#c8102e']])); // RAF Type C1
   flag2('flag_de', 0, hband(['#111', '#dd0000', '#ffce00']));
   flag2('flag_tr', 1, (W, H) => { g.fillStyle = '#e30a17'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.beginPath(); g.arc(W * .38, H * .5, H * .25, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#e30a17'; g.beginPath(); g.arc(W * .42, H * .5, H * .2, 0, Math.PI * 2); g.fill(); star(W * .6, H * .5, H * .12, H * .05, '#fff', 0); });
+  flag2('flag_su', 2, (W, H) => { star(W / 2, H / 2 + 3, 34, 13.6, '#d52b1e'); star(W / 2, H / 2 + 3, 30, 12, '#fff'); star(W / 2, H / 2 + 3, 25, 10, '#d52b1e'); });
+  flag2('flag_dew', 3, () => {}); // WWII German fins stay plain here
+  flag2('flag_usw', 4, () => {});
+  flag2('flag_ukw', 5, (W, H) => { g.fillStyle = '#1d3f9a'; g.fillRect(0, 0, W * 11 / 24, H); g.fillStyle = '#fff'; g.fillRect(W * 11 / 24, 0, W * 2 / 24, H); g.fillStyle = '#c8102e'; g.fillRect(W * 13 / 24, 0, W, H); });
   g.fillStyle = '#fff';
   _atlas = new THREE.CanvasTexture(c);
   _atlas.colorSpace = THREE.SRGBColorSpace;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=70';
+import { decalMaterial } from './decals.js?v=71';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -48,7 +48,7 @@ export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim =
   const m = new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
   m.userData.rim = new THREE.Color(rim);
   m.userData.uniforms = { uRim: { value: m.userData.rim }, uRimStr: { value: rimStr }, uPanel: { value: panel }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color(0x4fd2ff) },
-    uCamo: { value: 0 }, uC2: { value: new THREE.Color(color) }, uBelly: { value: new THREE.Color(color) }, uBellyOn: { value: 0 }, ...toonUniforms() };
+    uCamo: { value: 0 }, uC2: { value: new THREE.Color(color) }, uBelly: { value: new THREE.Color(color) }, uBellyOn: { value: 0 }, uBox: { value: new THREE.Vector4(-8, 8, 3, 6) }, ...toonUniforms() };
   m.onBeforeCompile = sh => {
     toonPatch(sh, m.userData.uniforms);
     sh.vertexShader = sh.vertexShader
@@ -57,7 +57,7 @@ export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim =
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vObj; varying vec3 vObjN; uniform vec3 uRim; uniform float uRimStr; uniform float uPanel; uniform float uGlow; uniform vec3 uGlowCol;
-uniform float uCamo; uniform vec3 uC2; uniform vec3 uBelly; uniform float uBellyOn;
+uniform float uCamo; uniform vec3 uC2; uniform vec3 uBelly; uniform float uBellyOn; uniform vec4 uBox; // box: tail z, nose z, top y, half-span
 float hsh(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
 float vnoise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(mix(hsh(i),hsh(i+vec3(1,0,0)),f.x),mix(hsh(i+vec3(0,1,0)),hsh(i+vec3(1,1,0)),f.x),f.y),
@@ -70,7 +70,15 @@ if (uCamo > .5 || uBellyOn > .5) {
   own = step(length(vColor.rgb - vec3(1.0)), .02); // rig pieces tinted to another material keep their colour
 #endif
   vec3 q = vObj; float cm = 0.0;
-  if (uCamo > 4.5) cm = smoothstep(.55, .62, sin(q.z * 1.9 + abs(q.x) * .6 + vnoise(q * .5) * 6.0));                // tiger stripes
+  float L = max(1.0, uBox.y - uBox.x), t = (q.z - uBox.x) / L, ax = abs(q.x), hi = step(uBox.z * .62, q.y);
+  if (uCamo > 11.5) cm = mod(floor(q.x * 1.4) + floor(q.y * 1.4) + floor(q.z * 1.4), 2.0) * max(step(t, .17), hi);      // checkered tail
+  else if (uCamo > 10.5) { float v = (t - .5) * L + ax * 1.1; cm = max(step(abs(v), L * .045), step(abs(v + L * .13), L * .025)); } // chevrons
+  else if (uCamo > 9.5) cm = step(normalize(vObjN).y, -.12);                                                          // two-tone split
+  else if (uCamo > 8.5) cm = step(uBox.w * .3, ax) * step(.55, fract(ax / max(.5, uBox.w * .22)));                    // wing stripes
+  else if (uCamo > 7.5) cm = step(.86, t);                                                                            // nose band
+  else if (uCamo > 6.5) cm = max(step(t, .16), hi);                                                                   // tail band
+  else if (uCamo > 5.5) cm = step(.62, fract((t * L + ax * .9) / (L * .2)));                                          // diagonal display stripes
+  else if (uCamo > 4.5) cm = smoothstep(.55, .62, sin(q.z * 1.9 + abs(q.x) * .6 + vnoise(q * .5) * 6.0));                // tiger stripes
   else if (uCamo > 3.5) cm = smoothstep(.2, .28, sin(q.z * .55 + abs(q.x) * .35 + vnoise(q * .25) * 5.0));           // wave
   else if (uCamo > 2.5) { vec3 d = floor(q * 3.0) / 3.0; cm = step(.53, vnoise(d * .4) * .65 + vnoise(d * 1.1) * .35); } // digital
   else if (uCamo > 1.5) cm = smoothstep(.52, .55, vnoise(q * .38) * .65 + vnoise(q * .95) * .35);                     // woodland blotches
@@ -158,7 +166,7 @@ export function makeMaterials(paint, teamColor) {
 export function applyCamo(mats, paint) {
   const u = mats.skin.userData.uniforms;
   u.uCamo.value = paint.camo ?? 0; u.uC2.value.set(paint.c2 ?? paint.base);
-  u.uBellyOn.value = paint.belly != null ? 1 : 0; u.uBelly.value.set(paint.belly ?? paint.base);
+  u.uBellyOn.value = paint.belly != null && paint.camo !== 10 ? 1 : 0; u.uBelly.value.set(paint.belly ?? paint.base);
 }
 // Live repaint in the hangar (no rebuild): skin, radome, trim and accent colours plus the camo uniforms.
 export function repaint(mats, paint) {

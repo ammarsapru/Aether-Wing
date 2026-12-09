@@ -3,6 +3,8 @@
 // carried in a player's seat so other clients can paint the jet the same way. materials.js turns the
 // colours into the skin shader's uniforms; models.js stamps the markings. No rendering code here.
 
+import { AIRSHOW } from './airshow.js?v=71';
+
 export const CAMO = [
   { id: 'none', name: 'Solid' },
   { id: 'splinter', name: 'Splinter' },
@@ -10,6 +12,13 @@ export const CAMO = [
   { id: 'digital', name: 'Digital' },
   { id: 'wave', name: 'Wave' },
   { id: 'tiger', name: 'Tiger stripes' },
+  { id: 'stripes', name: 'Diagonal display stripes' },
+  { id: 'finband', name: 'Tail band' },
+  { id: 'noseband', name: 'Nose band' },
+  { id: 'wingstripes', name: 'Wing stripes' },
+  { id: 'split', name: 'Two-tone split' },
+  { id: 'chevron', name: 'Chevrons' },
+  { id: 'checker', name: 'Checkered tail' },
 ];
 export const CAMO_ID = Object.fromEntries(CAMO.map((c, i) => [c.id, i]));
 
@@ -31,14 +40,18 @@ export const EMBLEMS = [
   { id: 'nat_pk', name: 'National: Pakistan' },
   { id: 'nat_de', name: 'National: Germany' },
   { id: 'nat_tr', name: 'National: Turkey' },
+  { id: 'nat_su', name: 'National: Soviet Union' },
+  { id: 'nat_dew', name: 'National: Germany (1940s)' },
+  { id: 'nat_usw', name: 'National: United States (1940s)' },
+  { id: 'nat_ukw', name: 'National: United Kingdom (1940s)' },
   { id: 'none', name: 'None' },
 ];
 // Each aircraft's country: its factory markings are that country's roundel and flag.
 export const NATION_OF = {
-  kestrel: 'us', f86: 'us', f104: 'us', f100: 'us', p400: 'us', a10: 'us', lance: 'us', f35: 'us', wraith: 'us', f15: 'us', f14: 'us', f18: 'us',
-  me262: 'de', bf109: 'de', fw190: 'de', yak3: 'ru', gale: 'uk', lightning: 'uk', hunter: 'uk', meteor: 'uk', harrier: 'uk', typhoon: 'uk', reisen: 'jp',
-  mirage5: 'fr', mirage3: 'fr', mystere: 'fr', rafale: 'fr', m2k: 'fr', gripen: 'se', draken: 'se', ja37: 'se', mf1: 'fr', jaguar: 'uk', tornado: 'de', f5e: 'us', j8: 'cn', f4e: 'us', mig23: 'ru', kaan: 'tr', su75: 'ru', tejas: 'in', amca: 'in', pfx: 'pk', su30: 'in', thunder: 'pk',
-  su25: 'ru', mig21: 'ru', su7: 'ru', mig15: 'ru', mig17: 'ru', mig25: 'ru', mig21b: 'in', borei: 'ru', mig29: 'ru', su35: 'ru', su57: 'ru', j35: 'cn', j20: 'cn', j10: 'cn',
+  kestrel: 'usw', f86: 'us', f104: 'us', f100: 'us', p400: 'usw', a10: 'us', lance: 'us', f35: 'us', wraith: 'us', f15: 'us', f14: 'us', f18: 'us',
+  me262: 'dew', bf109: 'dew', fw190: 'dew', yak3: 'su', gale: 'ukw', lightning: 'uk', hunter: 'uk', meteor: 'uk', harrier: 'uk', typhoon: 'uk', reisen: 'jp',
+  mirage5: 'fr', mirage3: 'fr', mystere: 'fr', rafale: 'fr', m2k: 'fr', gripen: 'se', draken: 'se', ja37: 'se', mf1: 'fr', jaguar: 'uk', tornado: 'de', f5e: 'us', j8: 'cn', f4e: 'us', mig23: 'su', kaan: 'tr', su75: 'ru', tejas: 'in', amca: 'in', pfx: 'pk', su30: 'in', thunder: 'pk',
+  su25: 'ru', mig21: 'su', su7: 'su', mig15: 'su', mig17: 'su', mig25: 'su', mig21b: 'in', borei: 'ru', mig29: 'ru', su35: 'ru', su57: 'ru', j35: 'cn', j20: 'cn', j10: 'cn',
 };
 export const nationOf = id => NATION_OF[id] ?? 'us';
 export const isNational = id => /^nat_/.test(id ?? '');
@@ -66,9 +79,25 @@ export const SCHEMES = [
   { id: 'night', name: 'Night raider', base: 0x2b3038, camo: 'none', belly: 0x22262c, trim: 0x3b4148, accent: 0xe53935 },
   { id: 'tiger', name: 'Tiger meet', base: 0xe0a526, camo: 'tiger', c2: 0x1d1d1d, belly: 0xe9d9b0, trim: 0x1d1d1d, accent: 0xf5f5f5, fin: 'stripes' },
   { id: 'ace', name: 'Crimson ace', base: 0xe6e6e3, camo: 'wave', c2: 0xb71c1c, belly: 0xefefec, trim: 0xb71c1c, accent: 0xffd54f, fin: 'bolt', shark: true },
+  { id: 'navy', name: 'Navy blue', base: 0x2c3f63, camo: 'none', belly: 0x8794a6, trim: 0x1c2a44, accent: 0xffd54f },
+  { id: 'flanker', name: 'Flanker blue', base: 0xa9bfd4, camo: 'blotch', c2: 0x6f8fb0, belly: 0xd5e1ea, trim: 0x46668a, accent: 0xe53935 },
+  { id: 'pixel', name: 'Pixel blue-grey', base: 0x8796a6, camo: 'digital', c2: 0x5a6878, belly: 0xb6c2cd, trim: 0x46525e, accent: 0xff7043 },
+  { id: 'sea', name: 'Sea splinter', base: 0x5d7488, camo: 'splinter', c2: 0x3d5266, belly: 0xa9b8c4, trim: 0x2e3d4c, accent: 0xffffff },
+  { id: 'sand', name: 'Sand and spinach', base: 0xb8a37a, camo: 'blotch', c2: 0x6b7350, belly: 0xc9cfcf, trim: 0x5a5040, accent: 0xffca28 },
+  { id: 'aggressor', name: 'Aggressor lizard', base: 0xb9b59a, camo: 'splinter', c2: 0x5d7a8e, belly: 0xd9d7c9, trim: 0x3f4f5c, accent: 0xff5722 },
+  { id: 'display', name: 'Display red and white', base: 0xf2f2f0, camo: 'stripes', c2: 0xc8102e, belly: 0xc8102e, trim: 0xc8102e, accent: 0x1f3a93, fin: 'band' },
+  { id: 'royal', name: 'Royal blue and gold', base: 0x1d3f8f, camo: 'chevron', c2: 0xf2c200, belly: 0xf2c200, trim: 0xf2c200, accent: 0xffffff },
+  { id: 'gold', name: 'Black and gold', base: 0x17181b, camo: 'wingstripes', c2: 0xc9a227, belly: 0x17181b, trim: 0xc9a227, accent: 0xc9a227 },
+  { id: 'sakura', name: 'Sakura', base: 0xf6dbe6, camo: 'wave', c2: 0xe58bb0, belly: 0xfbeff4, trim: 0xb8457a, accent: 0xffffff },
+  { id: 'violet', name: 'Midnight violet', base: 0x2d2142, camo: 'wave', c2: 0x55357c, belly: 0x1d1629, trim: 0x8e5cd9, accent: 0x7ff3ff },
+  { id: 'racing', name: 'Racing green', base: 0x1f4b33, camo: 'noseband', c2: 0xf2c200, belly: 0xd8d4c4, trim: 0xf2c200, accent: 0xffffff },
+  { id: 'checkmate', name: 'Checkmate tail', base: 0xb9bec3, camo: 'checker', c2: 0xc8102e, belly: 0xffffff, trim: 0xc8102e, accent: 0xffffff },
+  { id: 'airshow', name: 'Air show (this jet\'s display scheme)' },
   { id: 'custom', name: 'Custom' },
 ];
 export const schemeById = id => SCHEMES.find(s => s.id === id) ?? SCHEMES[0];
+// A scheme as it applies to one type: 'airshow' is that type's own display livery (airshow.js).
+export const schemeFor = (ac, id) => id === 'airshow' ? (AIRSHOW[ac.id] ? { id: 'airshow', ...AIRSHOW[ac.id], name: 'Air show: ' + AIRSHOW[ac.id].name } : SCHEMES[0]) : schemeById(id);
 
 const COLOR_KEYS = ['base', 'c2', 'belly', 'trim', 'accent'];
 
@@ -76,7 +105,7 @@ const COLOR_KEYS = ['base', 'c2', 'belly', 'trim', 'accent'];
 // marks only lists what the livery overrides; models.js falls back to the type's own MARKS.
 export function resolveLivery(ac, L) {
   L = L ?? {};
-  const S = schemeById(L.scheme ?? 'factory'), p = ac.paint;
+  const S = schemeFor(ac, L.scheme ?? 'factory'), p = ac.paint;
   const pick = k => L.scheme === 'custom' ? (L[k] ?? S[k]) : S[k];
   const base = pick('base') ?? p.base;
   const camo = (L.scheme === 'custom' ? L.camo : S.camo) ?? 'none';
@@ -108,7 +137,7 @@ export function liveryColors(ac, L) {
 
 // Switching to custom keeps what the jet looks like now.
 export function toCustom(ac, L) {
-  const S = schemeById(L?.scheme ?? 'factory'), cols = liveryColors(ac, L);
+  const S = schemeFor(ac, L?.scheme ?? 'factory'), cols = liveryColors(ac, L);
   return { ...L, scheme: 'custom', ...cols, camo: L?.scheme === 'custom' ? (L.camo ?? 'none') : (S.camo ?? 'none') };
 }
 

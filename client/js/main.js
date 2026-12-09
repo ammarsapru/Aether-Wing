@@ -1,28 +1,28 @@
-import { boardHTML } from './scoreboard.js?v=70';
+import { boardHTML } from './scoreboard.js?v=71';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=70';
-import { setStyle, inkU } from './materials.js?v=70';
-import { Hangar } from './hangar.js?v=70';
-import { Battle, makeRoster } from './battle.js?v=70';
-import { Net, DEFAULT_SERVER } from './net.js?v=70';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=70';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=70';
-import { MODES, modeInfo } from './modes.js?v=70';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=70';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=70';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=70';
-import { STAGES } from './stages.js?v=70';
-import { view, updateView } from './view.js?v=70';
-import { TouchControls, isTouch } from './touch.js?v=70';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=70';
-import { Q, setQuality, probeQuality } from './quality.js?v=70';
-import { initMusic } from './music.js?v=70';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=70';
-import { useCustomModel } from './models.js?v=70';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=70';
+import { GradePass, gradeU } from './grade.js?v=71';
+import { setStyle, inkU } from './materials.js?v=71';
+import { Hangar } from './hangar.js?v=71';
+import { Battle, makeRoster } from './battle.js?v=71';
+import { Net, DEFAULT_SERVER } from './net.js?v=71';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=71';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=71';
+import { MODES, modeInfo } from './modes.js?v=71';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=71';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=71';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=71';
+import { STAGES } from './stages.js?v=71';
+import { view, updateView } from './view.js?v=71';
+import { TouchControls, isTouch } from './touch.js?v=71';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=71';
+import { Q, setQuality, probeQuality } from './quality.js?v=71';
+import { initMusic } from './music.js?v=71';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=71';
+import { useCustomModel } from './models.js?v=71';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=71';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -201,7 +201,7 @@ function renderLeft() {
     body.innerHTML = `<div class="sec-h">Paint schemes</div>` + SCHEMES.map(S => {
       const c = liveryColors(ac, S.id === 'custom' ? (cur === 'custom' ? L : toCustom(ac, L)) : { scheme: S.id });
       const sw = [c.base, c.c2, c.belly, c.trim, c.accent].map(v => `<i style="background:${hex(v)}"></i>`).join('');
-      return `<button class="scheme ${cur === S.id ? 'on' : ''}" data-scheme="${S.id}"><span class="sw">${sw}</span><span>${esc(S.name)}</span></button>`;
+      return `<button class="scheme ${cur === S.id ? 'on' : ''}" data-scheme="${S.id}"><span class="sw">${sw}</span><span>${esc(S.id === 'airshow' ? schemeFor(ac, 'airshow').name : S.name)}</span></button>`;
     }).join('');
   } else if (ui.tab === 'parts') {
     const ac = byId(save.current), f = myAc();
@@ -388,18 +388,18 @@ function refreshHome(assemble = true) {
 const hex = v => '#' + (v >>> 0).toString(16).padStart(6, '0').slice(-6);
 // Paint shop (right panel): your own colours, camouflage, insignia, fin flash, nose art and nose number.
 function renderPaint(R) {
-  const ac = byId(save.current), L = liveryOf(ac.id) ?? { scheme: 'factory' }, col = liveryColors(ac, L), S = schemeById(L.scheme);
+  const ac = byId(save.current), L = liveryOf(ac.id) ?? { scheme: 'factory' }, col = liveryColors(ac, L), S = schemeFor(ac, L.scheme);
   const { marks } = resolveLivery(ac, L);
   const camo = L.scheme === 'custom' ? (L.camo ?? 'none') : (S.camo ?? 'none');
   const opt = (list, v) => list.map(o => `<option value="${o.id}" ${o.id === v ? 'selected' : ''}>${esc(o.name)}</option>`).join('');
   R.innerHTML = `<h2 class="title">Paint shop</h2><div class="sub">${esc(ac.name)} · ${esc(S.name)}. Pick a scheme on the left, or set your own colours here. Your livery shows in matches, and other pilots see it online.</div>
     <div class="paint">
-      <div class="sec-h">Colours</div>
-      <label>Main colour<input type="color" data-col="base" value="${hex(col.base)}"></label>
-      <label>Camouflage colour<input type="color" data-col="c2" value="${hex(col.c2)}"></label>
-      <label>Underside<input type="color" data-col="belly" value="${hex(col.belly)}"></label>
-      <label>Trim<input type="color" data-col="trim" value="${hex(col.trim)}"></label>
-      <label>Markings and accent<input type="color" data-col="accent" value="${hex(col.accent)}"></label>
+      <div class="sec-h">Colours</div><datalist id="palette">${PALETTE.map(c => `<option value="${c}">`).join('')}</datalist>
+      <label>Main colour<input type="color" list="palette" data-col="base" value="${hex(col.base)}"></label>
+      <label>Camouflage colour<input type="color" list="palette" data-col="c2" value="${hex(col.c2)}"></label>
+      <label>Underside<input type="color" list="palette" data-col="belly" value="${hex(col.belly)}"></label>
+      <label>Trim<input type="color" list="palette" data-col="trim" value="${hex(col.trim)}"></label>
+      <label>Markings and accent<input type="color" list="palette" data-col="accent" value="${hex(col.accent)}"></label>
       <label>Camouflage pattern<select data-k="camo">${opt(CAMO, camo)}</select></label>
       <div class="sec-h">Insignia</div>
       <label>Wing and fuselage emblem<select data-k="emblem">${opt(EMBLEMS, marks.emblem ?? 'emblem')}</select></label>
@@ -409,6 +409,10 @@ function renderPaint(R) {
       <button class="cta alt" id="paintReset">Back to factory paint</button>
     </div>`;
 }
+// Preset swatches offered by every colour picker: service greys and greens, sand, navy, display reds,
+// blues and golds, and bright anime accents.
+const PALETTE = ['#8f99a3', '#6d7884', '#b4bcc4', '#4a5a3c', '#6f7a55', '#55583a', '#c9b38a', '#b8a37a', '#2c3f63', '#1d3f8f', '#6f8fb0', '#a9bfd4',
+  '#c8102e', '#e53935', '#ff7043', '#ff9933', '#f2c200', '#c9a227', '#138808', '#01411c', '#f2f2f0', '#17181b', '#55357c', '#e58bb0', '#4fc3f7', '#7ff3ff'];
 function paintEdit(k, v, live = false) {
   const ac = byId(save.current); let L = liveryOf(ac.id) ?? { scheme: 'factory' };
   if (['base', 'c2', 'belly', 'trim', 'accent', 'camo'].includes(k) && L.scheme !== 'custom') L = toCustom(ac, L);

@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=70';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=70';
-import { resolveLivery, liveryKey } from './livery.js?v=70';
-import { Stamper } from './decals.js?v=70';
-import { byId, defaultParts } from './data.js?v=70';
-import { storeParts, storeDims } from './storegeo.js?v=70';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=70';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=71';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=71';
+import { resolveLivery, liveryKey } from './livery.js?v=71';
+import { Stamper } from './decals.js?v=71';
+import { byId, defaultParts } from './data.js?v=71';
+import { storeParts, storeDims } from './storegeo.js?v=71';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=71';
 
 const D = Math.PI / 180;
 
@@ -2570,6 +2570,9 @@ export function buildAircraft(id, parts = {}, teamColor = null, livery = null) {
   const root = new THREE.Group();
   for (const k in groups) root.add(groups[k]);
   root.userData = { id, groups, info, mats };
+  // the skin's livery patterns (bands, stripes, chevrons) are laid out on the airframe's extent
+  const bb = new THREE.Box3().setFromObject(root);
+  if (Number.isFinite(bb.min.z)) mats.skin.userData.uniforms.uBox.value.set(bb.min.z, bb.max.z, bb.max.y, Math.max(-bb.min.x, bb.max.x));
   return root;
 }
 
