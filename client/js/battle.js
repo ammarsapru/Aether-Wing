@@ -1,26 +1,27 @@
-import { view, pt, local } from './view.js?v=75';
+import { view, pt, local } from './view.js?v=76';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=75';
-import { registerCustom, cleanCustom } from './custom.js?v=75';
+import { battleModel, useCustomModel } from './models.js?v=76';
+import { registerCustom, cleanCustom } from './custom.js?v=76';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=75';
-import { FX } from './fx.js?v=75';
-import { PlaneLOD } from './lod.js?v=75';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=75';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=75';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=75';
-import { makeMode, botRole, seatUsed } from './modes.js?v=75';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=75';
-import { ARSENAL } from './arsenal.js?v=75';
-import { GroundForce, GroundView, PADS } from './ground.js?v=75';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=75';
-import { Landing } from './landing.js?v=75';
-import { NetSync } from './netsync.js?v=75';
-import { cmProgram, cmLength } from './cm.js?v=75';
-import { hudStyle } from './hudstyle.js?v=75';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=75';
+import { World, SECTORS, SUN_DIR } from './world.js?v=76';
+import { FX } from './fx.js?v=76';
+import { PlaneLOD } from './lod.js?v=76';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=76';
+import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=76';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=76';
+import { makeMode, botRole, seatUsed } from './modes.js?v=76';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=76';
+import { ARSENAL } from './arsenal.js?v=76';
+import { GroundForce, GroundView, PADS } from './ground.js?v=76';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=76';
+import { Landing } from './landing.js?v=76';
+import { NetSync } from './netsync.js?v=76';
+import { cmProgram, cmLength } from './cm.js?v=76';
+import { hudStyle } from './hudstyle.js?v=76';
+import { engineOf } from './traits.js?v=76';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=76';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -41,7 +42,7 @@ const tv1 = V(), tv2 = V(), tv3 = V(), tq = new THREE.Quaternion(), tq2 = new TH
 const te = new THREE.Euler();
 // flight-model scratch vectors (fly() only): body axes, velocity dir, lift/side dirs, accel, path rotation
 const fF = V(), fU = V(), fL = V(), fV = V(), fLd = V(), fSd = V(), fA = V(), fW = V(), fQ = new THREE.Quaternion();
-const clamp = THREE.MathUtils.clamp;
+const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 const wrapPI = a => Math.atan2(Math.sin(a), Math.cos(a));
 const tvA = V(), tvB = V(), ZV = V();
 // Chase camera tuning: follow rates (1/s, two-stage so ~critically damped), free-look limits (rad) and rate.
@@ -182,7 +183,7 @@ export class Battle {
       p.pick = pickFor(ac, parts, seat.pick); // the real store flown for each weapon type (arsenal.js)
       this.armPlane(p, load); p.role = seat.role;
       if (ac.era === 'jet') p.wpn = { SR: buildReal('SR', p.pick.ir), MR: buildReal('MR', p.pick.radar), LR: buildReal('LR', p.pick.lr) };
-      p.flame = ac.era === 'jet' ? this.fx.flameFor(p.info.nozzles, parts.engine ?? 0) : this.fx.stackFlames(p.info.stacks, parts.engine ?? 0);
+      p.flame = ac.era === 'jet' ? this.fx.flameFor(p.info.nozzles, parts.engine ?? 0, engineOf(ac)) : this.fx.stackFlames(p.info.stacks, parts.engine ?? 0);
       if (p.flame) mesh.add(p.flame);
       this.scene.add(mesh);
       this.planes.push(p);
@@ -215,7 +216,7 @@ export class Battle {
     if (p.landed) p.pos.y = this.world.height(p.pos.x, p.pos.z) + p.gearH;
     this.armPlane(p, load); this.rearm(p);
     p.wpn = ac.era === 'jet' ? { SR: buildReal('SR', pick.ir), MR: buildReal('MR', pick.radar), LR: buildReal('LR', pick.lr) } : null;
-    p.flame = ac.era === 'jet' ? this.fx.flameFor(p.info.nozzles, parts.engine ?? 0) : this.fx.stackFlames(p.info.stacks, parts.engine ?? 0);
+    p.flame = ac.era === 'jet' ? this.fx.flameFor(p.info.nozzles, parts.engine ?? 0, engineOf(ac)) : this.fx.stackFlames(p.info.stacks, parts.engine ?? 0);
     if (p.flame) mesh.add(p.flame);
     p.flares = p.stats.cmCount; p.hp = Math.min(p.hp > 0 ? p.stats.hp : p.hp, p.stats.hp);
     mesh.position.copy(p.pos); mesh.quaternion.copy(p.q); mesh.visible = vis;
@@ -448,21 +449,25 @@ export class Battle {
     const thr = F.T0 * F.shape(v) * Math.pow(rho, .7) * (boosting ? F.ab : 1) * (c.brake ? .3 : 1);
     const aCmd = clamp((nCmd * g - thr * Math.sin(alpha)) / Math.max(qd * F.CLa, 1e-3), -aLim * .6, aLim);
     // AoA slew authority (rad/s): mushy when slow, but past the stall the nose always falls through to the airflow
-    const auth = Math.abs(alpha) > F.alphaS * 1.15 ? Math.max(1.1, clamp(.4 + 1.3 * qn, .4, 1.6)) : clamp(.4 + 1.3 * qn, .4, 1.6);
-    w.qa += (clamp(5 * (aCmd - alpha), -auth, auth) - w.qa) * Math.min(1, dt * 10);
+    // (thrust vectoring keeps the nose obedient when slow; fly-by-wire / heavy types differ in onset: F.resp)
+    const auth0 = clamp((F.tvc ? .9 : .4) + 1.3 * qn, F.tvc ? .9 : .4, 1.6);
+    const auth = Math.abs(alpha) > F.alphaS * 1.15 ? Math.max(1.1, auth0) : auth0;
+    w.qa += (clamp(5 * (aCmd - alpha), -auth, auth) - w.qa) * Math.min(1, dt * 10 * F.resp);
     // --- yaw: rudder → small sideslip, otherwise auto-coordinated (beta → 0) ---
     const bCmd = c.y * .07 * clamp(qn * 2, .3, 1);
     w.qb += (clamp((raw ? 2 : 4) * (bCmd - beta), -auth * .5, auth * .5) - w.qb) * Math.min(1, dt * 8);
     // --- roll: authority from dynamic pressure, a little lazier past top speed ---
     const qr = rho * v * v / (F.vRoll * F.vRoll);
-    const rAuth = F.rollMax * clamp(.12 + .88 * qr, .12, 1) * (1 - .3 * clamp((v / s.speed - 1) / .3, 0, 1));
-    w.r += (c.r * rAuth - w.r) * Math.min(1, dt * 6);
+    const rLo = F.tvc ? .35 : .12, rAuth = F.rollMax * clamp(rLo + (1 - rLo) * qr, rLo, 1) * (1 - .3 * clamp((v / s.speed - 1) / .3, 0, 1));
+    w.r += (c.r * rAuth - w.r) * Math.min(1, dt * 6 * F.resp);
     // --- aerodynamic coefficients from the actual AoA ---
     const aa = Math.abs(alpha);
     let cl = aa <= F.alphaS ? F.CLa * alpha : Math.sign(alpha) * F.CLmax * Math.max(.3, 1 - (aa - F.alphaS) * 1.4);
     if (aa > Math.PI / 2) cl = 0;
+    const sw = F.swing ? clamp((v / s.speed - .55) / .3, 0, 1) : .5; // variable sweep: spread when slow, swept when fast
+    if (F.swing) cl *= lerp(1.08, .93, sw);
     const sa = Math.sin(Math.min(aa, Math.PI / 2)), sS = Math.sin(F.alphaS);
-    const cd = F.CD0 * (c.brake ? 3.6 : 1) + this.gearDrag(p) + F.Ki * cl * cl + .5 * beta * beta + .9 * Math.max(0, sa * sa - sS * sS);
+    const cd = F.CD0 * (F.swing ? lerp(1.06, .86, sw) : 1) * (c.brake ? 3.6 : 1) + this.gearDrag(p) + F.Ki * cl * cl + .5 * beta * beta + .9 * Math.max(0, sa * sa - sS * sS);
     // --- forces (accelerations) ---
     const a = fA.set(0, -g, 0).addScaledVector(fwd, thr).addScaledVector(ld, qd * cl).addScaledVector(sd, -qd * 1.6 * beta).addScaledVector(vh, -qd * cd);
     const nz = (a.dot(up) + g * up.y) / g;               // accelerometer G (gravity removed)
