@@ -1,24 +1,24 @@
-import { view, pt, local } from './view.js?v=65';
+import { view, pt, local } from './view.js?v=66';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=65';
-import { registerCustom, cleanCustom } from './custom.js?v=65';
+import { battleModel, useCustomModel } from './models.js?v=66';
+import { registerCustom, cleanCustom } from './custom.js?v=66';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=65';
-import { FX } from './fx.js?v=65';
-import { PlaneLOD } from './lod.js?v=65';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=65';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=65';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=65';
-import { makeMode, botRole, seatUsed } from './modes.js?v=65';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=65';
-import { ARSENAL } from './arsenal.js?v=65';
-import { GroundForce, GroundView, PADS } from './ground.js?v=65';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=65';
-import { Landing } from './landing.js?v=65';
-import { NetSync } from './netsync.js?v=65';
-import { cmProgram, cmLength } from './cm.js?v=65';
+import { World, SECTORS, SUN_DIR } from './world.js?v=66';
+import { FX } from './fx.js?v=66';
+import { PlaneLOD } from './lod.js?v=66';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=66';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=66';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=66';
+import { makeMode, botRole, seatUsed } from './modes.js?v=66';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=66';
+import { ARSENAL } from './arsenal.js?v=66';
+import { GroundForce, GroundView, PADS } from './ground.js?v=66';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=66';
+import { Landing } from './landing.js?v=66';
+import { NetSync } from './netsync.js?v=66';
+import { cmProgram, cmLength } from './cm.js?v=66';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;
@@ -524,8 +524,12 @@ export class Battle {
     // With no horizon the bank to the point is all there is, but its direction is noise when the point sits
     // on the nose (straight up, the slightest mouse tremor swung it round the clock and the jet rocked): it is
     // faded in from ~1 deg off and fully trusted past ~5 deg; pitch and rudder take the last few degrees.
-    const noHz = u.y < .25 && off <= .5, tw = clamp((off - .015) / .07, 0, 1);
-    const t = off > .5 || u.y < .25 ? 1 : clamp(side / .2, 0, 1), lat = t * (2 - t);
+    // "No horizon" means the NOSE is near vertical, not merely that the jet is banked steeply or upside down:
+    // inverted in near-level flight there is a horizon, so the wings come back upright once the point is
+    // reached (keying it off the lift vector left the jet flying on its back after a rolling dive onto a target).
+    const q = p.q, noseY = Math.abs(2 * (q.y * q.z - q.w * q.x)), vert = noseY > .87;
+    const noHz = vert && off <= .5, tw = clamp((off - .015) / .07, 0, 1);
+    const t = off > .5 || vert ? 1 : clamp(side / .2, 0, 1), lat = t * (2 - t);
     const rollErr = noHz ? toT * tw : toLevel + wrapPI(toT - toLevel) * lat;
     // roll: ask for a roll RATE of ~3.5 rad/s per rad of error, as a fraction of what the jet can do right now
     const v = p.speed, rho = Math.exp(-(p.pos.y - F.href) / F.H);

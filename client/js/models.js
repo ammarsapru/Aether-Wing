@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=65';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=65';
-import { resolveLivery, liveryKey } from './livery.js?v=65';
-import { Stamper } from './decals.js?v=65';
-import { byId, defaultParts } from './data.js?v=65';
-import { storeParts, storeDims } from './storegeo.js?v=65';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=65';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=66';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=66';
+import { resolveLivery, liveryKey } from './livery.js?v=66';
+import { Stamper } from './decals.js?v=66';
+import { byId, defaultParts } from './data.js?v=66';
+import { storeParts, storeDims } from './storegeo.js?v=66';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=66';
 
 const D = Math.PI / 180;
 
@@ -1740,6 +1740,168 @@ JET_CFG.harrier = {
   gunX: .4, gunY: -.9, gunZ: .8, cftX: .6, cft: [.5, -1, -3], tank: { y: -1.2, z: 0 }, pod: [1.45, -.2, .3], irst: null,
 };
 // Per-jet marking scheme. Codes and numbers are fictional; emblems are original.
+// Saab JA 37 Viggen: L 16.4 with the probe, span 10.6. Measured off the FlightGear JA 37: pointed radome,
+// side intakes under big high-set canards with flaps, double-delta main wing set low and far aft, one
+// RM8 with a thrust reverser, a very tall swept fin and a small ventral fin.
+JET_CFG.ja37 = {
+  length: 16.4,
+  fus: [
+    { z: 8.2, w: .02, ht: .02, hb: .02, y: -.62 }, { z: 7.3, w: .16, ht: .16, hb: .16, y: -.53 }, { z: 6.2, w: .42, ht: .43, hb: .43, y: -.41 },
+    { z: 5.2, w: .55, ht: .58, hb: .58, y: -.28 }, { z: 4.2, w: .62, ht: .7, hb: .62, y: -.2 }, { z: 3.2, w: .68, ht: .8, hb: .68, y: -.1, nyb: 2.4 },
+    { z: 2.2, w: .74, ht: .86, hb: .76, y: 0, nyb: 2.6 }, { z: .6, w: .82, ht: .9, hb: .84, y: .05, nyb: 2.6 }, { z: -1.0, w: .98, ht: .86, hb: .86, y: .05, nyb: 2.6 },
+    { z: -3.0, w: 1.0, ht: .82, hb: .84, y: .06, nyb: 2.4 }, { z: -5.0, w: .94, ht: .74, hb: .78, y: .06 }, { z: -6.6, w: .74, ht: .64, hb: .64, y: .06 },
+    { z: -7.2, w: .62, ht: .58, hb: .58, y: .06 },
+  ],
+  canopy: { z0: 4.95, z1: 2.55, y: .56, w: .4, h: .56, hb: .1, p: .45, q: .55, frames: [.28] },
+  engines: [{ x: 0, y: .06, z: -7.2, r: .55 }],
+  inlets: [{ rake: [.2, 0], face: .8, chev: .9, st: [
+    { z: 3.0, x: .86, y: -.12, w: .24, ht: .44, hb: .44, n: 3 }, { z: 2.6, x: .88, y: -.12, w: .26, ht: .46, hb: .46, n: 3 }, { z: .5, x: .9, y: -.08, w: .26, ht: .46, hb: .46, n: 3 },
+    { z: -1.5, x: .82, y: 0, w: .2, ht: .4, hb: .4, n: 2.6 }, { z: -2.8, x: .7, y: .05, w: .06, ht: .1, hb: .1 }] }],
+  extra: [],
+  wing: { y: -.36, dih: -3 * D, ...pan(1.0, 5.48, -.45, 52.5, .28, 0) },
+  canard: { y: .36, dih: 2 * D, s0: .85, s1: 2.75, le0: 2.5, le1: .75, c0: 2.6, c1: 1.15 },
+  lerx: null,
+  hstab: null,
+  tails: [fin(0, .85, 0, 2.95, -2.6, 44.5, 1.3, -4)],
+  ventral: { x: 0, y: -.75, s1: .45, le0: -3.2, le1: -3.8, c0: 1.6, c1: .9, splay: 0 },
+  pylonsAt: [[2.9, -.5, -4.0], [1.0, -.9, .3]],
+  spine: null,
+  gunX: .55, gunY: -.62, gunZ: -1.0, cftX: .95, cft: [.45, .2, -3.0], tank: { y: -1.35, z: -1.0 }, pod: [.75, -1.0, .3], irst: null,
+};
+// Panavia Tornado IDS: L 16.72, span 13.91 spread / 8.6 swept, LE 25-67. Measured off the FlightGear
+// Tornado IDS: long radome, tandem two-seat canopy, raked box intakes, fixed glove with the outer panels
+// swinging about pivots, twin RB199s side by side, tailerons with anhedral and a very tall fin.
+JET_CFG.tornado = {
+  length: 16.72,
+  fus: [
+    { z: 8.36, w: .02, ht: .02, hb: .02, y: -.56 }, { z: 7.34, w: .33, ht: .32, hb: .32, y: -.47 }, { z: 6.34, w: .6, ht: .56, hb: .56, y: -.4 },
+    { z: 5.34, w: .72, ht: .66, hb: .6, y: -.36 }, { z: 4.34, w: .77, ht: .74, hb: .62, y: -.32 }, { z: 3.0, w: .8, ht: .84, hb: .66, y: -.28, nyb: 2.4 },
+    { z: 1.5, w: .86, ht: .98, hb: .7, y: -.26, nyb: 2.6 }, { z: 0, w: 1.0, ht: 1.1, hb: .72, y: -.24, nyb: 2.8 }, { z: -1.6, w: 1.2, ht: 1.08, hb: .76, y: -.26, nyb: 2.8 },
+    { z: -3.2, w: 1.22, ht: 1.0, hb: .82, y: -.3, nyb: 2.6 }, { z: -4.6, w: 1.18, ht: .9, hb: .82, y: -.38 }, { z: -5.6, w: 1.1, ht: .76, hb: .74, y: -.45 },
+    { z: -6.05, w: 1.06, ht: .7, hb: .66, y: -.48 },
+  ],
+  canopy: { z0: 5.95, z1: 1.8, y: .3, w: .5, h: .76, hb: .1, p: .55, q: .55, frames: [.3, .62] },
+  engines: [{ x: .55, y: -.82, z: -6.1, r: .44 }, { x: -.55, y: -.82, z: -6.1, r: .44 }],
+  inlets: [{ rake: [.45, .2], face: .84, chev: 1.0, st: [
+    { z: 3.2, x: 1.28, y: -.66, w: .3, ht: .5, hb: .5, n: 5 }, { z: 2.8, x: 1.3, y: -.66, w: .32, ht: .52, hb: .52, n: 5 }, { z: 0, x: 1.28, y: -.66, w: .32, ht: .5, hb: .5, n: 4 },
+    { z: -1.6, x: 1.15, y: -.62, w: .26, ht: .44, hb: .44, n: 3 }, { z: -2.6, x: 1.0, y: -.6, w: .08, ht: .12, hb: .12 }] }],
+  extra: [{ st: [{ z: -5.0, y: .5, w: .02, ht: .02, hb: .02 }, { z: -6.2, y: .45, w: .3, ht: .5, hb: .2 }, { z: -7.6, y: .45, w: .18, ht: .3, hb: .15 }, { z: -7.75, y: .45, w: .02, ht: .02, hb: .02 }] }], // fin root fairing
+  wing: { y: .28, dih: -4 * D, ...pan(1.9, 6.96, .36, 24, .9, 16) },
+  sweep: { pivot: [1.9, -.6], max: 42 },
+  lerx: { s0: .85, s1: 2.1, le0: 2.6, le1: .3, c0: 4.6, c1: 2.0 },
+  hstab: { y: -.55, anh: -5 * D, ...pan(1.05, 4.3, -3.9, 47, .9, 6) },
+  tails: [fin(0, .7, 0, 2.4, -3.3, 51, 1.1, 8)],
+  ventral: false,
+  pylonsAt: [[3.4, .05, -1.0], [4.6, -.05, -1.4], [.55, -1.0, -.5]],
+  spine: null,
+  gunX: .5, gunY: -.62, gunZ: 4.2, cftX: 1.25, cft: [.45, .2, -2.0], tank: { y: -1.5, z: -.5 }, pod: [.5, -1.1, 1.5], irst: null,
+};
+// SEPECAT Jaguar: L 16.83 with the probe, span 8.69, LE 40. Measured off the FlightGear Jaguar: chisel
+// laser nose, canopy fairing into a long spine, small side intakes, shoulder wing with anhedral, twin Adours
+// under a tail boom carrying the swept fin and the anhedral all-moving stabilisers.
+JET_CFG.jaguar = {
+  length: 16.83,
+  fus: [
+    { z: 8.4, w: .02, ht: .02, hb: .02, y: -.56 }, { z: 7.2, w: .06, ht: .06, hb: .06, y: -.55 }, { z: 6.4, w: .2, ht: .22, hb: .2, y: -.55 },
+    { z: 5.4, w: .37, ht: .38, hb: .36, y: -.45 }, { z: 4.4, w: .48, ht: .56, hb: .5, y: -.3 }, { z: 3.2, w: .56, ht: .72, hb: .58, y: -.18 },
+    { z: 2.0, w: .62, ht: .82, hb: .66, y: -.08, nyb: 2.4 }, { z: .4, w: .7, ht: .84, hb: .78, y: 0, nyb: 2.6 }, { z: -1.6, w: .78, ht: .82, hb: .82, y: 0, nyb: 2.6 },
+    { z: -3.6, w: .88, ht: .84, hb: .84, y: .04, nyb: 2.6 }, { z: -4.8, w: .86, ht: .8, hb: .8, y: .04 }, { z: -5.55, w: .8, ht: .74, hb: .66, y: -.02 },
+    { z: -6.6, w: .28, ht: .42, hb: .2, y: .3 }, { z: -7.7, w: .12, ht: .24, hb: .1, y: .48 }, { z: -8.1, w: .03, ht: .04, hb: .04, y: .5 },
+  ],
+  canopy: { z0: 4.3, z1: 1.7, y: .46, w: .42, h: .52, hb: .1, p: .5, q: .5, frames: [.3] },
+  engines: [{ x: .4, y: -.52, z: -5.6, r: .32 }, { x: -.4, y: -.52, z: -5.6, r: .32 }],
+  inlets: [{ rake: [.1, 0], face: .8, chev: .8, st: [
+    { z: 2.2, x: .8, y: -.1, w: .22, ht: .4, hb: .4, n: 3 }, { z: 1.8, x: .82, y: -.1, w: .24, ht: .42, hb: .42, n: 3 }, { z: -.4, x: .82, y: -.05, w: .22, ht: .4, hb: .4, n: 2.6 },
+    { z: -2.2, x: .74, y: 0, w: .12, ht: .24, hb: .24 }, { z: -3.0, x: .66, y: 0, w: .04, ht: .06, hb: .06 }] }],
+  extra: [],
+  wing: { y: .52, dih: -6 * D, ...pan(.55, 4.3, .45, 44.5, .95, 20) },
+  lerx: null,
+  hstab: { y: .02, anh: -10 * D, ...pan(.25, 2.2, -5.2, 46, .7, 10) },
+  tails: [fin(0, .48, 0, 2.2, -4.7, 50, 1.0, 20)],
+  ventral: { x: .35, y: -.68, s1: .35, le0: -5.0, le1: -5.4, c0: 1.0, c1: .6, splay: .4 },
+  pylonsAt: [[2.4, .2, -2.0], [1.4, .35, -1.0], [0, -.85, -.5]],
+  spine: [{ z: 1.7, w: .26, ht: .4, hb: .1, y: .58 }, { z: .2, w: .3, ht: .36, hb: .1, y: .56 }, { z: -2.5, w: .28, ht: .3, hb: .1, y: .56 }, { z: -5.0, w: .2, ht: .18, hb: .1, y: .56 }],
+  gunX: .45, gunY: -.55, gunZ: 2.4, cftX: .9, cft: [.4, .2, -2.5], tank: { y: -1.2, z: -.6 }, pod: [.6, -.95, .5], irst: null,
+};
+// Dassault Mirage F1C: L 15.3, span 8.4, LE 47. Measured off the FlightGear Mirage F1: pointed radome, half-
+// moon side intakes with shock cones, high swept wing with anhedral, a mid-set all-moving stabiliser and a
+// tall swept fin over the single Atar.
+JET_CFG.mf1 = {
+  length: 15.3,
+  fus: [
+    { z: 7.65, w: .02, ht: .02, hb: .02, y: -.47 }, { z: 6.63, w: .17, ht: .16, hb: .16, y: -.39 }, { z: 5.63, w: .3, ht: .3, hb: .3, y: -.31 },
+    { z: 4.63, w: .4, ht: .44, hb: .4, y: -.22 }, { z: 3.63, w: .48, ht: .56, hb: .46, y: -.12 }, { z: 2.63, w: .55, ht: .66, hb: .6, y: -.02, nyb: 2.4 },
+    { z: 1.63, w: .62, ht: .74, hb: .7, y: 0, nyb: 2.6 }, { z: .63, w: .66, ht: .74, hb: .74, y: 0, nyb: 2.6 }, { z: -1.37, w: .68, ht: .74, hb: .74, y: 0, nyb: 2.6 },
+    { z: -3.37, w: .7, ht: .72, hb: .7, y: 0, nyb: 2.4 }, { z: -5.37, w: .66, ht: .66, hb: .64, y: .04 }, { z: -6.6, w: .56, ht: .56, hb: .56, y: .06 },
+  ],
+  canopy: { z0: 4.95, z1: 2.4, y: .36, w: .39, h: .44, hb: .1, p: .45, q: .55, frames: [.3] },
+  engines: [{ x: 0, y: .06, z: -6.6, r: .5 }],
+  inlets: [{ rake: [-.1, 0], face: .8, chev: .8, st: [
+    { z: 2.3, x: .78, y: -.05, w: .22, ht: .42, hb: .42, n: 2 }, { z: 1.9, x: .8, y: -.05, w: .24, ht: .44, hb: .44, n: 2 }, { z: 0, x: .76, y: -.02, w: .22, ht: .42, hb: .42, n: 2 },
+    { z: -1.6, x: .66, y: 0, w: .12, ht: .24, hb: .24 }, { z: -2.6, x: .58, y: 0, w: .04, ht: .06, hb: .06 }] }],
+  extra: [{ mirror: true, mat: 'metal', st: [{ z: 2.75, x: .74, y: -.05, w: .02, ht: .02, hb: .02 }, { z: 2.4, x: .74, y: -.05, w: .1, ht: .14, hb: .14 }, { z: 2.1, x: .74, y: -.05, w: .13, ht: .19, hb: .19 }] }], // intake shock cones
+  wing: { y: .5, dih: -4.5 * D, ...pan(.6, 4.4, .55, 46, 1.25, 22) },
+  lerx: null,
+  hstab: { y: .42, anh: 0, ...pan(.5, 2.7, -3.5, 50, .6, 12) },
+  tails: [fin(0, .7, 0, 2.8, -2.4, 52, 1.0, 5)],
+  ventral: { x: .3, y: -.68, s1: .25, le0: -4.4, le1: -4.7, c0: 1.0, c1: .7, splay: .3 },
+  pylonsAt: [[4.4, .18, -2.9, 'tip'], [2.5, .2, -1.4], [0, -.75, -.5]],
+  spine: [{ z: 2.4, w: .22, ht: .32, hb: .1, y: .52 }, { z: .6, w: .26, ht: .28, hb: .1, y: .52 }, { z: -2.4, w: .22, ht: .2, hb: .1, y: .52 }, { z: -4.0, w: .12, ht: .08, hb: .05, y: .52 }],
+  gunX: .4, gunY: -.4, gunZ: 2.6, cftX: .85, cft: [.4, .2, -2.5], tank: { y: -1.1, z: -.5 }, pod: [.6, -.9, .5], irst: null,
+};
+// Northrop F-5E Tiger II: L 14.45, span 8.13 over the tip rails, LE 24. From published three-views: flat
+// shark nose, small canopy, little side intakes behind it, LERX running into a thin straight-tapered wing
+// with Sidewinder rails on the tips, twin J85s close together, swept fin and low stabiliser.
+JET_CFG.f5e = {
+  length: 14.45,
+  fus: [
+    { z: 7.22, w: .02, ht: .02, hb: .02, y: -.12 }, { z: 6.4, w: .22, ht: .18, hb: .18, y: -.12, nx: 2.4 }, { z: 5.4, w: .36, ht: .32, hb: .3, y: -.08, nx: 2.4 },
+    { z: 4.4, w: .43, ht: .44, hb: .38, y: -.03 }, { z: 3.2, w: .48, ht: .58, hb: .45, y: .02 }, { z: 2.0, w: .52, ht: .64, hb: .5, y: .04, nyb: 2.4 },
+    { z: .5, w: .62, ht: .6, hb: .55, y: .05, nyb: 2.6 }, { z: -1.5, w: .7, ht: .56, hb: .56, y: .05, nyb: 2.6 }, { z: -3.5, w: .72, ht: .52, hb: .54, y: .05, nyb: 2.6 },
+    { z: -5.5, w: .7, ht: .46, hb: .48, y: .05, nyb: 2.4 }, { z: -6.7, w: .66, ht: .4, hb: .4, y: .05, nyb: 2.2 }, { z: -7.1, w: .64, ht: .36, hb: .36, y: .05, nyb: 2.2 },
+  ],
+  canopy: { z0: 4.3, z1: 2.2, y: .48, w: .34, h: .46, hb: .1, p: .45, q: .55, frames: [.3] },
+  engines: [{ x: .33, y: .04, z: -7.1, r: .27 }, { x: -.33, y: .04, z: -7.1, r: .27 }],
+  inlets: [{ rake: [.15, 0], face: .8, chev: .8, st: [
+    { z: 2.0, x: .6, y: .02, w: .16, ht: .3, hb: .3, n: 2.6 }, { z: 1.7, x: .62, y: .02, w: .18, ht: .32, hb: .32, n: 2.6 }, { z: -.2, x: .64, y: .03, w: .16, ht: .3, hb: .3, n: 2.4 },
+    { z: -1.8, x: .62, y: .04, w: .08, ht: .16, hb: .16 }, { z: -2.6, x: .58, y: .04, w: .03, ht: .05, hb: .05 }] }],
+  extra: [],
+  wing: { y: -.15, dih: 0, t0: .045, ...pan(.65, 3.85, .1, 24, .7, -15) },
+  lerx: { s0: .5, s1: .85, le0: 3.0, le1: .1, c0: 3.0, c1: .6 },
+  hstab: { y: -.08, anh: 3 * D, ...pan(.5, 2.2, -4.7, 32, .55, 5) },
+  tails: [fin(0, .5, 0, 2.05, -3.5, 46, .72, 10)],
+  ventral: false,
+  pylonsAt: [[3.88, -.15, -1.6, 'tip'], [2.4, -.3, -.7], [1.35, -.34, -.5]],
+  spine: [{ z: 2.2, w: .18, ht: .28, hb: .1, y: .55 }, { z: .5, w: .22, ht: .22, hb: .1, y: .55 }, { z: -2.5, w: .2, ht: .15, hb: .1, y: .55 }, { z: -4.5, w: .1, ht: .05, hb: .05, y: .52 }],
+  gunX: .22, gunY: .18, gunZ: 4.6, cftX: .8, cft: [.35, .2, -2.5], tank: { y: -.95, z: -.8 }, pod: [.5, -.8, .5], irst: null,
+};
+// Shenyang J-8II Finback-B: L 21.59, span 9.34, LE 60. From published three-views: a long, slim radar nose
+// (the J-8I's nose intake moved to the sides), raked box intakes, mid 60-degree delta, twin WP-13s in a wide
+// rear fuselage, low swept stabilisers with anhedral, a tall fin and a large folding ventral fin.
+JET_CFG.j8 = {
+  length: 21.59,
+  fus: [
+    { z: 10.8, w: .03, ht: .03, hb: .03, y: -.02 }, { z: 10.0, w: .3, ht: .3, hb: .3, y: 0 }, { z: 9.0, w: .5, ht: .5, hb: .48, y: .02 },
+    { z: 7.8, w: .6, ht: .62, hb: .58, y: .05 }, { z: 6.5, w: .65, ht: .74, hb: .62, y: .1 }, { z: 5.0, w: .7, ht: .82, hb: .66, y: .12, nyb: 2.4 },
+    { z: 3.0, w: .8, ht: .8, hb: .72, y: .1, nyb: 2.6 }, { z: 0, w: 1.02, ht: .76, hb: .76, y: .08, nyb: 2.8 }, { z: -3.0, w: 1.2, ht: .72, hb: .76, y: .06, nyb: 2.8 },
+    { z: -6.0, w: 1.24, ht: .7, hb: .74, y: .05, nyb: 2.8 }, { z: -8.5, w: 1.2, ht: .64, hb: .68, y: .04, nyb: 2.6 }, { z: -10.0, w: 1.14, ht: .58, hb: .58, y: .02, nyb: 2.4 },
+    { z: -10.6, w: 1.1, ht: .54, hb: .54, y: .02, nyb: 2.2 },
+  ],
+  canopy: { z0: 7.1, z1: 4.4, y: .78, w: .42, h: .55, hb: .1, p: .45, q: .55, frames: [.3] },
+  engines: [{ x: .56, y: .02, z: -10.65, r: .5 }, { x: -.56, y: .02, z: -10.65, r: .5 }],
+  inlets: [{ rake: [.45, 0], face: .84, chev: 1.0, st: [
+    { z: 5.2, x: 1.12, y: -.05, w: .36, ht: .54, hb: .54, n: 5 }, { z: 4.8, x: 1.14, y: -.05, w: .38, ht: .56, hb: .56, n: 5 }, { z: 0, x: 1.2, y: -.03, w: .38, ht: .56, hb: .56, n: 4 },
+    { z: -3.5, x: 1.16, y: 0, w: .28, ht: .44, hb: .44, n: 3 }, { z: -5.0, x: 1.06, y: 0, w: .08, ht: .12, hb: .12 }] }],
+  extra: [],
+  wing: { y: -.05, dih: -2.5 * D, ...pan(1.4, 4.67, -1.5, 60, 1.0, 9) },
+  lerx: null,
+  hstab: { y: -.2, anh: -5 * D, ...pan(1.1, 3.0, -8.2, 55, .5, 10) },
+  tails: [fin(0, .65, 0, 2.7, -6.4, 52, 1.3, 15)],
+  ventral: { x: 0, y: -.7, s1: .9, le0: -7.6, le1: -8.4, c0: 2.4, c1: 1.3, splay: 0 },
+  pylonsAt: [[3.4, -.18, -6.4], [2.3, -.12, -4.0], [1.2, -.75, -2.0]],
+  spine: [{ z: 4.4, w: .26, ht: .5, hb: .1, y: .82 }, { z: 2.0, w: .34, ht: .4, hb: .1, y: .8 }, { z: -2.0, w: .32, ht: .3, hb: .1, y: .74 }, { z: -6.0, w: .2, ht: .15, hb: .1, y: .7 }],
+  gunX: .7, gunY: -.72, gunZ: 2.0, cftX: 1.3, cft: [.5, .3, -4.0], tank: { y: -1.4, z: -2.0 }, pod: [1.2, -1.0, 0], irst: null,
+};
 const MARKS = {
   kestrel: { modex: '44', code: 'KS', fin: 'band' },
   gale: { modex: '12', code: 'GL', fin: 'band' },
@@ -1769,6 +1931,12 @@ const MARKS = {
   su7: { modex: '07', code: 'SU', serial: '0707', fin: 'bolt', tint: 0x8a3b3b },
   lightning: { modex: 'XM', code: 'XM', serial: 'XM169', fin: 'checker', tint: 0x3b5fa8 },
   draken: { modex: '35', code: 'DR', serial: '35-51', fin: 'bolt', tint: 0xe8b923 },
+  ja37: { modex: '37', code: 'JA', serial: '37-301', fin: 'bolt', tint: 0x55604f },
+  tornado: { modex: '45', code: 'TN', serial: 'ZA-445', fin: 'band', tint: 0x55604f },
+  jaguar: { modex: '07', code: 'JG', serial: 'XZ-107', fin: 'band', tint: 0x55604f },
+  mf1: { modex: '30-FA', code: 'FA', serial: '1-30', fin: 'checker', tint: 0x3b5fa8 },
+  f5e: { modex: '01', code: 'AG', serial: '74-1501', fin: 'band', tint: 0x9a7b4f },
+  j8: { modex: '81', code: 'FB', serial: '81-192', fin: 'bolt', tint: 0x8a3b3b },
   j10: { modex: '101', code: 'JC', serial: '10-101', fin: 'stripes' },
   rafale: { modex: '113', code: 'RC', serial: '113-RC', fin: 'checker' },
   f35: { modex: '035', code: 'LV', serial: '19-5035', fin: 'bar', lowvis: true },
