@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=57';
+import { decalMaterial } from './decals.js?v=58';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the

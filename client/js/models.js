@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=57';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=57';
-import { resolveLivery, liveryKey } from './livery.js?v=57';
-import { Stamper } from './decals.js?v=57';
-import { byId, defaultParts } from './data.js?v=57';
-import { storeParts, storeDims } from './storegeo.js?v=57';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=57';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=58';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=58';
+import { resolveLivery, liveryKey } from './livery.js?v=58';
+import { Stamper } from './decals.js?v=58';
+import { byId, defaultParts } from './data.js?v=58';
+import { storeParts, storeDims } from './storegeo.js?v=58';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=58';
 
 const D = Math.PI / 180;
 
@@ -281,7 +281,7 @@ function buildProp(ac, parts, mats) {
       const S = new Stamper(B), P = palette(ac.id, mats), up = V3(0, 1, 0);
       const zA = cz.z1 - .85, zB = cz.z1 - 1.95, yA = pfAt(C, zA), yB = pfAt(C, zB);
       for (const sx of [1, -1]) {
-        if (P.mk.emblem !== 'none') S.stamp(fusG, P.mk.emblem, V3(sx * 6, (yA.yt + yA.yb) / 2 + .05, zA), V3(-sx, 0, 0), up, Math.min(.62, (yA.yt - yA.yb) * .55), P.mk.nat ? NAT_TINT : P.team);
+        if (P.mk.emblem !== 'none') S.stamp(fusG, P.mk.emblem, V3(sx * 6, (yA.yt + yA.yb) / 2 + .05, zA), V3(-sx, 0, 0), up, Math.min(.62, (yA.yt - yA.yb) * .55), P.mk.nat ? P.natTint : P.team);
         S.text(fusG, P.mk.code, V3(sx * 6, (yB.yt + yB.yb) / 2 + .03, zB), V3(-sx, 0, 0), up, Math.min(.42, (yB.yt - yB.yb) * .45), P.ink, { spacing: .7 });
         S.stamp(fusG, 'NOPUSH', V3(sx * 6, (yB.yt + yB.yb) / 2 - .2, zB - .9), V3(-sx, 0, 0), up, .09, P.ink);
         if (P.mk.shark) { // nose art on the cowling, just behind the spinner
@@ -398,7 +398,7 @@ function buildProp(ac, parts, mats) {
     { // upper-wing emblems
       const S = new Stamper(B), P = palette(ac.id, mats);
       const q = wAt(span * .66);
-      if (P.mk.emblem !== 'none') wgs.forEach((g, i) => S.stamp(g, P.mk.emblem, V3((i ? -1 : 1) * span * .66, q.y + 6, q.le - q.chord * .5), V3(0, -1, 0), V3(0, 0, 1), Math.min(q.chord * .72, 1.1), P.mk.nat ? NAT_TINT : P.team));
+      if (P.mk.emblem !== 'none') wgs.forEach((g, i) => S.stamp(g, P.mk.emblem, V3((i ? -1 : 1) * span * .66, q.y + 6, q.le - q.chord * .5), V3(0, -1, 0), V3(0, 0, 1), Math.min(q.chord * .72, 1.1), P.mk.nat ? P.natTint : P.team));
     }
     groups.wings = B.build('wings');
   }
@@ -458,6 +458,10 @@ function buildProp(ac, parts, mats) {
       const S = new Stamper(B), P = palette(ac.id, mats);
       const h = root[0] + (finTop - root[0]) * .45, q = F.reduce((a, r) => (Math.abs(r[0] - h) < Math.abs(a[0] - h) ? r : a));
       for (const sx of [1, -1]) S.text(fin, P.mk.modex, V3(sx * 5, h, q[1] - q[2] * .45), V3(-sx, 0, 0), V3(0, 1, 0), .3, P.ink, { spacing: .62 });
+      if (P.mk.fin === 'flag') { // national flag high on the fin
+        const hf = root[0] + (finTop - root[0]) * .78, qf = F.reduce((a, r) => (Math.abs(r[0] - hf) < Math.abs(a[0] - hf) ? r : a));
+        for (const sx of [1, -1]) S.stamp(fin, 'flag_' + (P.mk.nation ?? 'us'), V3(sx * 5, hf, qf[1] - qf[2] * .5), V3(-sx, 0, 0), V3(0, 1, 0), Math.min(.4, qf[2] * .32), P.natTint);
+      }
     }
     // rudder tip band in trim color
     const band = wing(finSecs.filter(q => q.s >= finTop - .32).map(q => ({ ...q, chord: q.chord * 1.01 + .01, le: q.le + .005, t: q.t * 1.06 })), 6);
@@ -1372,7 +1376,7 @@ function fusAt(C, z, which) {
   const f = get(C.fus) ?? 0, sp = C.spine && which === 'top' ? get(C.spine) : null;
   return sp != null ? Math.max(f, sp) : f;
 }
-const NAT_TINT = new THREE.Color(1, 1, 1);
+const NAT_TINT = new THREE.Color(1, 1, 1), LOWVIS_NAT = new THREE.Color(.5, .52, .55); // stealth jets: subdued national marks
 const MOUTH = new THREE.Color(0x4a0c10); // shark-mouth nose art: a dark open mouth reads on any paint
 function palette(id, mats) {
   const ud = mats.decal.userData, skin = ud.skin.clone();
@@ -1381,9 +1385,9 @@ function palette(id, mats) {
   const team = !ud.teamGiven && mk.tint != null ? new THREE.Color(mk.tint) : ud.team.clone();
   if (mk.lowvis) { // tone-on-tone greys with a hint of team hue
     const ink = skin.clone().multiplyScalar(.6);
-    return { mk, ink, team: ink.clone().lerp(team, .3), red: ink.clone().multiplyScalar(.85), yel: ink.clone().multiplyScalar(1.2), white: skin.clone().multiplyScalar(1.12) };
+    return { mk, natTint: LOWVIS_NAT, ink, team: ink.clone().lerp(team, .3), red: ink.clone().multiplyScalar(.85), yel: ink.clone().multiplyScalar(1.2), white: skin.clone().multiplyScalar(1.12) };
   }
-  return { mk, ink: new THREE.Color(0x23272c), team, red: new THREE.Color(0xc8321f), yel: new THREE.Color(0xe8b923), white: new THREE.Color(0xf2f2ee) };
+  return { mk, natTint: NAT_TINT, ink: new THREE.Color(0x23272c), team, red: new THREE.Color(0xc8321f), yel: new THREE.Color(0xe8b923), white: new THREE.Color(0xf2f2ee) };
 }
 
 // External stores by weapon id (weapons.js): [length, radius] and the geometry hung on a pylon.
@@ -1499,9 +1503,9 @@ function buildJet(ac, parts, mats) {
       }
       if (mk.nat) { // national marking on the intake sides (or the fuselage sides behind the cockpit)
         const side = intakeG.filter(it => !C.inlets?.[0]?.center);
-        if (side.length) for (const it of side) S.stamp(it.geo, mk.emblem, V3(it.x + it.sx * 6, it.y + .05, it.z - 1.6), V3(-it.sx, 0, 0), up, .8, NAT_TINT);
+        if (side.length) for (const it of side) S.stamp(it.geo, mk.emblem, V3(it.x + it.sx * 6, it.y + .05, it.z - 1.6), V3(-it.sx, 0, 0), up, .8, P.natTint);
         else for (const sx of [1, -1]) { const zf = cz.z1 - .9, hb = fusAt(C, zf, 'bot'), ht = fusAt(C, zf, 'top');
-          S.stamp(fusG, mk.emblem, V3(sx * 6, hb + (ht - hb) * .5, zf), V3(-sx, 0, 0), up, Math.min(.9, (ht - hb) * .55), NAT_TINT); }
+          S.stamp(fusG, mk.emblem, V3(sx * 6, hb + (ht - hb) * .5, zf), V3(-sx, 0, 0), up, Math.min(.9, (ht - hb) * .55), P.natTint); }
       }
       for (const it of intakeG) S.stamp(it.geo, 'chevron', V3(it.x + it.sx * 6, it.y, it.z), V3(-it.sx, 0, 0), V3(0, 0, -1), .3, P.red);
     }
@@ -1611,7 +1615,7 @@ function buildJet(ac, parts, mats) {
       const [wl, wr] = wgs;
       for (const [g, sx] of [[wl, 1], [wr, -1]]) {
         const s = W.s0 + (W.s1 - W.s0) * .5, h = Math.min(ch(s) * .5, 1.5);
-        if (P.mk.emblem !== 'none') S.stamp(g, P.mk.lowvis && P.mk.emblem === 'emblem' ? 'emblemLo' : P.mk.emblem, V3(sx * s, W.y + 5, fr(s) - ch(s) * .42), down, fwd, h, P.mk.nat ? NAT_TINT : P.team);
+        if (P.mk.emblem !== 'none') S.stamp(g, P.mk.lowvis && P.mk.emblem === 'emblem' ? 'emblemLo' : P.mk.emblem, V3(sx * s, W.y + 5, fr(s) - ch(s) * .42), down, fwd, h, P.mk.nat ? P.natTint : P.team);
         const s2 = W.s0 + .7;
         S.stamp(g, 'NOSTEP', V3(sx * s2, W.y + 5, fr(s2) - ch(s2) * .62), down, fwd, .11, P.mk.lowvis ? P.ink : P.ink);
       }
@@ -1696,7 +1700,7 @@ function buildJet(ac, parts, mats) {
         for (const sd of [1, -1]) {
           const dir = nrm.clone().multiplyScalar(-sd), off = nrm.clone().multiplyScalar(sd * 4);
           const a = pt(.74, .52);
-          if (mk.fin === 'none') { /* no fin flash */ } else if (mk.fin === 'band' || mk.fin === 'bar') S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, mk.fin === 'bar' ? .14 : .3, P.team, { w: a.ch * .95 });
+          if (mk.fin === 'none') { /* no fin flash */ } else if (mk.fin === 'flag') S.stamp(f, 'flag_' + (mk.nation ?? 'us'), a.p.clone().add(off), dir, span, Math.min(a.ch * .3, .62), P.natTint); else if (mk.fin === 'band' || mk.fin === 'bar') S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, mk.fin === 'bar' ? .14 : .3, P.team, { w: a.ch * .95 });
           else S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, Math.min(a.ch * .5, .75), P.team);
           const b = pt(.42, .5), hc = Math.min(b.ch * .2, .5);
           S.text(f, mk.code, b.p.clone().add(off), dir, span, hc, P.ink, { spacing: .7 });

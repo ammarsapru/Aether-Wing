@@ -2,24 +2,24 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=57';
-import { setStyle, inkU } from './materials.js?v=57';
-import { Hangar } from './hangar.js?v=57';
-import { Battle, makeRoster } from './battle.js?v=57';
-import { Net, DEFAULT_SERVER } from './net.js?v=57';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=57';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=57';
-import { MODES, modeInfo } from './modes.js?v=57';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=57';
-import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=57';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=57';
-import { STAGES } from './stages.js?v=57';
-import { view, updateView } from './view.js?v=57';
-import { TouchControls, isTouch } from './touch.js?v=57';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=57';
-import { Q, setQuality, probeQuality } from './quality.js?v=57';
-import { initMusic } from './music.js?v=57';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=57';
+import { GradePass, gradeU } from './grade.js?v=58';
+import { setStyle, inkU } from './materials.js?v=58';
+import { Hangar } from './hangar.js?v=58';
+import { Battle, makeRoster } from './battle.js?v=58';
+import { Net, DEFAULT_SERVER } from './net.js?v=58';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=58';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=58';
+import { MODES, modeInfo } from './modes.js?v=58';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=58';
+import { WEAPONS, WEAPON_IDS, pairsFor, canCarry, fixLoad, ammoFor, pickFor } from './weapons.js?v=58';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=58';
+import { STAGES } from './stages.js?v=58';
+import { view, updateView } from './view.js?v=58';
+import { TouchControls, isTouch } from './touch.js?v=58';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=58';
+import { Q, setQuality, probeQuality } from './quality.js?v=58';
+import { initMusic } from './music.js?v=58';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=58';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -386,7 +386,7 @@ function renderPaint(R) {
       <label>Markings and accent<input type="color" data-col="accent" value="${hex(col.accent)}"></label>
       <label>Camouflage pattern<select data-k="camo">${opt(CAMO, camo)}</select></label>
       <div class="sec-h">Insignia</div>
-      <label>Wing and fuselage emblem<select data-k="emblem">${opt(EMBLEMS, L.emblem ?? 'emblem')}</select></label>
+      <label>Wing and fuselage emblem<select data-k="emblem">${opt(EMBLEMS, marks.emblem ?? 'emblem')}</select></label>
       <label>Fin flash<select data-k="fin">${opt(FINS, marks.fin ?? 'factory')}${marks.fin ? '' : '<option value="factory" selected>Type default</option>'}</select></label>
       <label>Shark mouth nose art<input type="checkbox" data-k="shark" ${marks.shark ? 'checked' : ''}></label>
       <label>Nose number<input type="text" data-k="modex" maxlength="4" placeholder="auto" value="${esc(L.modex ?? '')}"></label>

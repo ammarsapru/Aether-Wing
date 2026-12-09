@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 
-const AW = 1024, AH = 640;
+const AW = 1024, AH = 768;
 const GLYPHS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/.';
 const cells = {};
 let _atlas;
@@ -143,6 +143,31 @@ function drawAtlas() {
     disc(60, '#1d3f9a');
     const crown = (cx, cy, w) => { g.fillStyle = '#fecc02'; g.beginPath(); g.moveTo(cx - w, cy + w * .5); g.lineTo(cx - w, cy - w * .3); g.lineTo(cx - w * .5, cy); g.lineTo(cx, cy - w * .6); g.lineTo(cx + w * .5, cy); g.lineTo(cx + w, cy - w * .3); g.lineTo(cx + w, cy + w * .5); g.closePath(); g.fill(); };
     crown(42, 46, 16); crown(86, 46, 16); crown(64, 86, 16); });
+  // Pakistan roundel in the free row-5 cell
+  { g.save(); g.translate(512, 384); rings([[60, '#01411c'], [30, '#fff']]); g.restore(); cell('nat_pk', 514, 386, 124, 124); }
+  // Row 7: national flags for the fin, 112 x 76 each
+  const flag = (name, i, fn) => { const x = i * 112 + 4, y = 644, W = 104, H = 70; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, W, H); g.clip(); fn(W, H); g.restore(); cell(name, x + 1, y + 1, W - 2, H - 2); };
+  const hband = (cols) => (W, H) => cols.forEach((c, k) => { g.fillStyle = c; g.fillRect(0, k * H / cols.length, W, H / cols.length + .5); });
+  const vband = (cols) => (W, H) => cols.forEach((c, k) => { g.fillStyle = c; g.fillRect(k * W / cols.length, 0, W / cols.length + .5, H); });
+  flag('flag_us', 0, (W, H) => { for (let k = 0; k < 13; k++) { g.fillStyle = k % 2 ? '#fff' : '#b22234'; g.fillRect(0, k * H / 13, W, H / 13 + .5); }
+    g.fillStyle = '#3c3b6e'; g.fillRect(0, 0, W * .42, H * 7 / 13); g.fillStyle = '#fff';
+    for (let r = 0; r < 5; r++) for (let c2 = 0; c2 < 6; c2++) { g.beginPath(); g.arc(4 + c2 * 7, 4 + r * 7, 1.6, 0, Math.PI * 2); g.fill(); } });
+  flag('flag_ru', 1, hband(['#fff', '#0039a6', '#d52b1e']));
+  flag('flag_cn', 2, (W, H) => { g.fillStyle = '#de2910'; g.fillRect(0, 0, W, H); star(18, 18, 11, 4.4, '#ffde00');
+    for (const [x, y] of [[34, 7], [40, 14], [40, 23], [34, 30]]) star(x, y, 3.6, 1.5, '#ffde00', Math.atan2(18 - y, 18 - x)); });
+  flag('flag_fr', 3, vband(['#0055a4', '#fff', '#ef4135']));
+  flag('flag_uk', 4, (W, H) => { g.fillStyle = '#012169'; g.fillRect(0, 0, W, H);
+    g.lineCap = 'butt'; g.strokeStyle = '#fff'; g.lineWidth = 14; g.beginPath(); g.moveTo(0, 0); g.lineTo(W, H); g.moveTo(W, 0); g.lineTo(0, H); g.stroke();
+    g.strokeStyle = '#c8102e'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, 0); g.lineTo(W, H); g.moveTo(W, 0); g.lineTo(0, H); g.stroke();
+    g.fillStyle = '#fff'; g.fillRect(W / 2 - 11, 0, 22, H); g.fillRect(0, H / 2 - 11, W, 22);
+    g.fillStyle = '#c8102e'; g.fillRect(W / 2 - 6, 0, 12, H); g.fillRect(0, H / 2 - 6, W, 12); });
+  flag('flag_se', 5, (W, H) => { g.fillStyle = '#006aa7'; g.fillRect(0, 0, W, H); g.fillStyle = '#fecc02'; g.fillRect(W * .31, 0, W * .12, H); g.fillRect(0, H * .41, W, H * .18); });
+  flag('flag_in', 6, (W, H) => { hband(['#ff9933', '#fff', '#138808'])(W, H); g.strokeStyle = '#000080'; g.lineWidth = 2; g.beginPath(); g.arc(W / 2, H / 2, 9, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 1; g.beginPath(); for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; g.moveTo(W / 2, H / 2); g.lineTo(W / 2 + Math.cos(a) * 9, H / 2 + Math.sin(a) * 9); } g.stroke(); });
+  flag('flag_jp', 7, (W, H) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#bc002d'; g.beginPath(); g.arc(W / 2, H / 2, H * .3, 0, Math.PI * 2); g.fill(); });
+  flag('flag_pk', 8, (W, H) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W * .25, H); g.fillStyle = '#01411c'; g.fillRect(W * .25, 0, W * .75, H);
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(W * .62, H * .5, H * .3, 0, Math.PI * 2); g.fill(); g.fillStyle = '#01411c'; g.beginPath(); g.arc(W * .67, H * .44, H * .26, 0, Math.PI * 2); g.fill();
+    star(W * .73, H * .36, 6, 2.4, '#fff', -.6); });
   g.fillStyle = '#fff';
   _atlas = new THREE.CanvasTexture(c);
   _atlas.colorSpace = THREE.SRGBColorSpace;

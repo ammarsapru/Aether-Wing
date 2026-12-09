@@ -28,8 +28,17 @@ export const EMBLEMS = [
   { id: 'nat_se', name: 'National: Sweden' },
   { id: 'nat_in', name: 'National: India' },
   { id: 'nat_jp', name: 'National: Japan' },
+  { id: 'nat_pk', name: 'National: Pakistan' },
   { id: 'none', name: 'None' },
 ];
+// Each aircraft's country: its factory markings are that country's roundel and flag.
+export const NATION_OF = {
+  kestrel: 'us', p400: 'us', a10: 'us', lance: 'us', f35: 'us', wraith: 'us', f15: 'us', f14: 'us', f18: 'us',
+  gale: 'uk', harrier: 'uk', typhoon: 'uk', reisen: 'jp',
+  mirage5: 'fr', rafale: 'fr', m2k: 'fr', gripen: 'se', su30: 'in', thunder: 'pk',
+  su25: 'ru', borei: 'ru', mig29: 'ru', su35: 'ru', su57: 'ru', j35: 'cn', j20: 'cn', j10: 'cn',
+};
+export const nationOf = id => NATION_OF[id] ?? 'us';
 export const isNational = id => /^nat_/.test(id ?? '');
 export const FINS = [
   { id: 'band', name: 'Chevron band' },
@@ -37,6 +46,7 @@ export const FINS = [
   { id: 'bolt', name: 'Lightning bolt' },
   { id: 'checker', name: 'Checkers' },
   { id: 'bar', name: 'Thin bar' },
+  { id: 'flag', name: 'National flag' },
   { id: 'none', name: 'None' },
 ];
 
@@ -77,7 +87,8 @@ export function resolveLivery(ac, L) {
     belly: pick('belly') ?? null,
   };
   const marks = {};
-  const fin = L.fin ?? S.fin, emblem = L.emblem, shark = L.shark ?? S.shark;
+  const fin = L.fin ?? S.fin ?? 'flag', emblem = L.emblem ?? 'nat_' + nationOf(ac.id), shark = L.shark ?? S.shark;
+  marks.nation = nationOf(ac.id);
   if (fin) marks.fin = fin;
   if (emblem) marks.emblem = emblem;
   if (shark) marks.shark = true;
