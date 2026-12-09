@@ -37,7 +37,7 @@ export const EMBLEMS = [
 export const NATION_OF = {
   kestrel: 'us', f86: 'us', f104: 'us', f100: 'us', p400: 'us', a10: 'us', lance: 'us', f35: 'us', wraith: 'us', f15: 'us', f14: 'us', f18: 'us',
   me262: 'de', bf109: 'de', fw190: 'de', yak3: 'ru', gale: 'uk', lightning: 'uk', hunter: 'uk', meteor: 'uk', harrier: 'uk', typhoon: 'uk', reisen: 'jp',
-  mirage5: 'fr', mirage3: 'fr', mystere: 'fr', rafale: 'fr', m2k: 'fr', gripen: 'se', draken: 'se', ja37: 'se', mf1: 'fr', jaguar: 'uk', tornado: 'de', f5e: 'us', j8: 'cn', su30: 'in', thunder: 'pk',
+  mirage5: 'fr', mirage3: 'fr', mystere: 'fr', rafale: 'fr', m2k: 'fr', gripen: 'se', draken: 'se', ja37: 'se', mf1: 'fr', jaguar: 'uk', tornado: 'de', f5e: 'us', j8: 'cn', f4e: 'us', mig23: 'ru', kaan: 'tr', su75: 'ru', su30: 'in', thunder: 'pk',
   su25: 'ru', mig21: 'ru', su7: 'ru', mig15: 'ru', mig17: 'ru', mig25: 'ru', mig21b: 'in', borei: 'ru', mig29: 'ru', su35: 'ru', su57: 'ru', j35: 'cn', j20: 'cn', j10: 'cn',
 };
 export const nationOf = id => NATION_OF[id] ?? 'us';

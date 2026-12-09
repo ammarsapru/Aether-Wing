@@ -165,6 +165,8 @@ export const ARMS = {
   tornado: { pairs: [3, 4, 4], w: { aim9m: 0, skyflash: 2, gp500: 0, mk82: 0, gbu12: 1, paveway4: 2, brimstone: 2 } },
   jaguar:  { pairs: [2, 3, 3], w: { aim9m: 0, sneb: 0, gp500: 0, mk82: 0, gbu12: 1, paveway4: 2 } },
   j8:      { pairs: [2, 3, 3], w: { pl5e: 0, sd10: 1, pl12: 2, gb250: 0, lt2: 2 } },
+  f4e:     { pairs: [3, 4, 4], w: { aim9b: 0, aim7m: 0, aim9m: 1, mk82: 0, mk84: 1, gbu12: 2, agm65: 2 } },
+  mig23:   { pairs: [2, 3, 3], w: { r60m: 0, r27r: 1, r73: 2, s8: 0, ofab250: 0, fab500: 1 } },
   mig25:   { pairs: [2, 2, 2], w: { r40: 0, r60m: 1, r40t: 1, fab500: 2 } },
   me262:   { pairs: [2, 2, 2], w: { r4m: 0, sc250: 0 } },
   mig15:   { pairs: [1, 2, 2], w: { s5: 0, ofab250: 0 } },
@@ -199,6 +201,8 @@ export const ARMS = {
   su30:    { pairs: [4, 4, 4], w: { r73: 0, r27r: 0, r27er: 0, r77: 1, r77m: 2, s8: 0, fab500: 0, kab500l: 1, kh29t: 1, kh38mt: 2 } },
   j10:     { pairs: [3, 3, 3], w: { pl5e: 0, pl10: 1, pl12: 0, pl15: 2, mk82: 0, lt2: 1, ls6: 2 } },
   su35:    { pairs: [4, 4, 4], w: { r73: 0, r74m: 1, r27er: 0, r77: 1, r77m: 2, fab500: 0, kab500l: 1, kh29t: 1, kh38mt: 2 } },
+  kaan:    { pairs: [3, 3, 3], w: { iris_t: 0, aim120c: 0, meteor: 1, mk82: 0, gbu12: 1, gbu31: 2 } },
+  su75:    { pairs: [3, 3, 3], w: { r73: 0, r77: 0, r74m: 1, r77m: 2, kab500s: 1, kh38mt: 2 } },
   su57:    { pairs: [3, 3, 3], w: { r74m: 0, r77: 0, r77m: 1, r37m: 2, kab500s: 1, kh38mt: 1 } },
 };
 

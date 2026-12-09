@@ -1,24 +1,24 @@
-import { view, pt, local } from './view.js?v=66';
+import { view, pt, local } from './view.js?v=67';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=66';
-import { registerCustom, cleanCustom } from './custom.js?v=66';
+import { battleModel, useCustomModel } from './models.js?v=67';
+import { registerCustom, cleanCustom } from './custom.js?v=67';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=66';
-import { FX } from './fx.js?v=66';
-import { PlaneLOD } from './lod.js?v=66';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=66';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=66';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=66';
-import { makeMode, botRole, seatUsed } from './modes.js?v=66';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=66';
-import { ARSENAL } from './arsenal.js?v=66';
-import { GroundForce, GroundView, PADS } from './ground.js?v=66';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=66';
-import { Landing } from './landing.js?v=66';
-import { NetSync } from './netsync.js?v=66';
-import { cmProgram, cmLength } from './cm.js?v=66';
+import { World, SECTORS, SUN_DIR } from './world.js?v=67';
+import { FX } from './fx.js?v=67';
+import { PlaneLOD } from './lod.js?v=67';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=67';
+import { sfx, engineSound, engineUpdate } from './audio.js?v=67';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=67';
+import { makeMode, botRole, seatUsed } from './modes.js?v=67';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=67';
+import { ARSENAL } from './arsenal.js?v=67';
+import { GroundForce, GroundView, PADS } from './ground.js?v=67';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=67';
+import { Landing } from './landing.js?v=67';
+import { NetSync } from './netsync.js?v=67';
+import { cmProgram, cmLength } from './cm.js?v=67';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const DYING_MAX = 10, WRECK = ['fire', 'wing', 'spin', 'explode'], WRECK_G = 30;

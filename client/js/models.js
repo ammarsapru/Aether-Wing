@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=66';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=66';
-import { resolveLivery, liveryKey } from './livery.js?v=66';
-import { Stamper } from './decals.js?v=66';
-import { byId, defaultParts } from './data.js?v=66';
-import { storeParts, storeDims } from './storegeo.js?v=66';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=66';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=67';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=67';
+import { resolveLivery, liveryKey } from './livery.js?v=67';
+import { Stamper } from './decals.js?v=67';
+import { byId, defaultParts } from './data.js?v=67';
+import { storeParts, storeDims } from './storegeo.js?v=67';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=67';
 
 const D = Math.PI / 180;
 
@@ -1902,6 +1902,96 @@ JET_CFG.j8 = {
   spine: [{ z: 4.4, w: .26, ht: .5, hb: .1, y: .82 }, { z: 2.0, w: .34, ht: .4, hb: .1, y: .8 }, { z: -2.0, w: .32, ht: .3, hb: .1, y: .74 }, { z: -6.0, w: .2, ht: .15, hb: .1, y: .7 }],
   gunX: .7, gunY: -.72, gunZ: 2.0, cftX: 1.3, cft: [.5, .3, -4.0], tank: { y: -1.4, z: -2.0 }, pod: [1.2, -1.0, 0], irst: null,
 };
+// McDonnell Douglas F-4E Phantom II: L 19.2, span 11.7, LE 51. Measured off the FlightGear F-4E: long gun
+// nose, tandem canopy, big raked splitter intakes, low wing with the outer panels bent up 12 degrees, twin J79s
+// under a raised tail boom, the stabilator drooping 23 degrees and a broad swept fin.
+JET_CFG.f4e = {
+  length: 19.2,
+  fus: [
+    { z: 9.6, w: .04, ht: .04, hb: .04, y: -.9 }, { z: 8.58, w: .39, ht: .36, hb: .36, y: -.8 }, { z: 7.58, w: .57, ht: .6, hb: .6, y: -.74 },
+    { z: 6.58, w: .64, ht: .72, hb: .7, y: -.64 }, { z: 5.6, w: .7, ht: .86, hb: .74, y: -.5 }, { z: 4.4, w: .76, ht: .98, hb: .8, y: -.36, nyb: 2.4 },
+    { z: 2.6, w: .84, ht: 1.0, hb: .9, y: -.06, nyb: 2.6 }, { z: .6, w: .86, ht: .98, hb: .95, y: 0, nyb: 2.6 }, { z: -1.4, w: .9, ht: .98, hb: .98, y: 0, nyb: 2.8 },
+    { z: -3.4, w: .98, ht: .96, hb: .98, y: 0, nyb: 2.8 }, { z: -5.0, w: .9, ht: .9, hb: .9, y: 0, nyb: 2.6 }, { z: -6.4, w: .6, ht: .62, hb: .38, y: .3 },
+    { z: -7.4, w: .46, ht: .5, hb: .28, y: .42 }, { z: -8.4, w: .34, ht: .36, hb: .2, y: .5 }, { z: -9.5, w: .1, ht: .1, hb: .08, y: .55 },
+  ],
+  canopy: { z0: 6.2, z1: 2.4, y: .5, w: .45, h: .7, hb: .1, p: .55, q: .55, frames: [.3, .6] },
+  engines: [{ x: .62, y: -.45, z: -5.7, r: .45 }, { x: -.62, y: -.45, z: -5.7, r: .45 }],
+  inlets: [{ rake: [.3, 0], face: .84, chev: 1.1, st: [
+    { z: 4.7, x: 1.18, y: -.3, w: .36, ht: .55, hb: .55, n: 4 }, { z: 4.3, x: 1.2, y: -.3, w: .38, ht: .57, hb: .57, n: 4 }, { z: 0, x: 1.18, y: -.3, w: .38, ht: .56, hb: .56, n: 3.5 },
+    { z: -3.5, x: 1.0, y: -.35, w: .32, ht: .5, hb: .5, n: 3 }, { z: -5.2, x: .8, y: -.4, w: .12, ht: .2, hb: .2 }] }],
+  extra: [],
+  wing: { y: -.84, dih: 0, ...pan(1.1, 6.2, 2.73, 52, 1.3, 13), outer: { s: 4.4, dih: 12 * D } },
+  lerx: null,
+  hstab: { y: .3, anh: -23 * D, ...pan(.5, 2.65, -6.8, 46.6, .6, 7.5) },
+  tails: [fin(0, .9, 0, 2.15, -4.2, 63, 1.1, 0)],
+  ventral: false,
+  pylonsAt: [[4.0, -.95, -2.0], [2.5, -.95, -1.0], [.6, -1.1, -1.8]],
+  spine: [{ z: 2.4, w: .3, ht: .5, hb: .1, y: .7 }, { z: .5, w: .34, ht: .42, hb: .1, y: .7 }, { z: -2.5, w: .3, ht: .32, hb: .1, y: .7 }, { z: -4.6, w: .18, ht: .2, hb: .1, y: .7 }],
+  gunX: 0, gunY: -1.25, gunZ: 6.4, cftX: 1.3, cft: [.5, .2, -3.0], tank: { y: -1.6, z: -.8 }, pod: [1.0, -1.3, 1.5], irst: null,
+};
+// MiG-23MLD Flogger-K: L 16.7, span 13.97 spread / 7.78 swept, LE 16-72. From published three-views: pointed
+// radar nose, small canopy, rectangular splitter intakes, a fixed 72-degree glove with the shoulder-mounted
+// outer panels swinging in three steps, a big swept fin with a dorsal fillet and a folding ventral fin.
+JET_CFG.mig23 = {
+  length: 16.7,
+  fus: [
+    { z: 8.35, w: .03, ht: .03, hb: .03, y: -.1 }, { z: 7.6, w: .25, ht: .25, hb: .25, y: -.08 }, { z: 6.6, w: .45, ht: .45, hb: .43, y: -.05 },
+    { z: 5.6, w: .55, ht: .58, hb: .5, y: 0 }, { z: 4.4, w: .6, ht: .7, hb: .55, y: .05 }, { z: 3.2, w: .62, ht: .76, hb: .6, y: .05, nyb: 2.4 },
+    { z: 1.6, w: .7, ht: .74, hb: .7, y: .05, nyb: 2.6 }, { z: -.5, w: .85, ht: .72, hb: .75, y: .05, nyb: 2.8 }, { z: -2.5, w: .9, ht: .7, hb: .75, y: .05, nyb: 2.8 },
+    { z: -4.5, w: .85, ht: .66, hb: .7, y: .05, nyb: 2.6 }, { z: -6.5, w: .7, ht: .58, hb: .58, y: .05 }, { z: -7.7, w: .6, ht: .52, hb: .52, y: .05 },
+  ],
+  canopy: { z0: 4.9, z1: 2.9, y: .55, w: .38, h: .45, hb: .1, p: .45, q: .55, frames: [.3] },
+  engines: [{ x: 0, y: .05, z: -7.7, r: .5 }],
+  inlets: [{ rake: [.15, 0], face: .84, chev: 1.0, st: [
+    { z: 3.2, x: .9, y: -.05, w: .28, ht: .48, hb: .48, n: 4 }, { z: 2.8, x: .92, y: -.05, w: .3, ht: .5, hb: .5, n: 4 }, { z: 0, x: .95, y: -.02, w: .3, ht: .5, hb: .5, n: 3.5 },
+    { z: -2.5, x: .9, y: 0, w: .22, ht: .4, hb: .4, n: 3 }, { z: -4.0, x: .8, y: .02, w: .06, ht: .1, hb: .1 }] }],
+  extra: [],
+  wing: { y: .2, dih: -2 * D, ...pan(2.0, 6.98, -.6, 18, 1.2, -2) },
+  sweep: { pivot: [2.0, -1.5], max: 54 },
+  lerx: { s0: .8, s1: 2.15, le0: 3.0, le1: -.6, c0: 5.5, c1: 3.0 },
+  hstab: { y: 0, anh: -3 * D, ...pan(.7, 2.9, -5.2, 57, .7, 15) },
+  tails: [fin(0, .65, 0, 2.6, -2.8, 55, 1.2, 10)],
+  ventral: { x: 0, y: -.65, s1: .7, le0: -5.0, le1: -5.7, c0: 2.0, c1: 1.1, splay: 0 },
+  pylonsAt: [[1.6, .05, -.6], [.6, -.75, -1.0]],
+  spine: [{ z: 2.9, w: .22, ht: .4, hb: .1, y: .62 }, { z: .8, w: .3, ht: .36, hb: .1, y: .62 }, { z: -2.4, w: .28, ht: .3, hb: .1, y: .6 }, { z: -3.4, w: .16, ht: .18, hb: .1, y: .6 }],
+  gunX: .3, gunY: -.75, gunZ: .5, cftX: 1.0, cft: [.45, .2, -3.0], tank: { y: -1.3, z: -1.0 }, pod: [.8, -1.0, .5], irst: [.0, -.62, 5.6],
+};
+// Whole-airframe scaling for a derived design: kz along the length, kx across the span, ky in height.
+function scaleJet(C, kz, kx, ky = kx) {
+  const st = q => ({ ...q, z: q.z * kz, ...(q.x != null ? { x: q.x * kx } : {}), w: q.w * kx, ht: q.ht * ky, hb: q.hb * ky, ...(q.y != null ? { y: q.y * ky } : {}),
+    ...(q.cy != null ? { cy: q.cy * ky } : {}), ...(q.pts ? { pts: q.pts.map(([x, y]) => [x * kx, y * ky]) } : {}) });
+  const P = p => p && { ...p, s0: p.s0 * kx, s1: p.s1 * kx, le0: p.le0 * kz, le1: p.le1 * kz, c0: p.c0 * kz, c1: p.c1 * kz, ...(p.y != null ? { y: p.y * ky } : {}) };
+  return { ...C, length: C.length * kz, fus: C.fus.map(st),
+    canopy: { ...C.canopy, z0: C.canopy.z0 * kz, z1: C.canopy.z1 * kz, y: C.canopy.y * ky, w: C.canopy.w * kx, h: C.canopy.h * ky },
+    engines: C.engines.map(e => ({ ...e, x: e.x * kx, y: e.y * ky, z: e.z * kz, r: e.r * Math.sqrt(kx * ky) })),
+    inlets: C.inlets.map(i => ({ ...i, st: i.st.map(st) })), extra: (C.extra ?? []).map(e => ({ ...e, st: e.st.map(st) })),
+    wing: P(C.wing), hstab: P(C.hstab), lerx: P(C.lerx), canard: P(C.canard),
+    tails: C.tails.map(t => ({ ...P(t), s0: 0, s1: t.s1 * ky, x: t.x * kx, y: t.y * ky })),
+    pylonsAt: C.pylonsAt.map(([x, y, z, k]) => [x * kx, y * ky, z * kz, k]), bayAt: C.bayAt?.map(([x, y, z, ...r]) => [x * kx, y == null ? y : y * ky, z * kz, ...r]),
+    gunX: C.gunX * kx, gunY: C.gunY * ky, gunZ: C.gunZ * kz };
+}
+// TAI KAAN: L 21, span 14 (published). Turkey's twin-engine stealth fighter: F-22-like layout with a longer
+// chined nose, side caret intakes, a cropped diamond wing, stabilisers and two fins canted less than the
+// Raptor's. Built on the Raptor body stretched to its size.
+JET_CFG.kaan = (() => {
+  const B = scaleJet(JET_CFG.wraith, 21 / 18.9, 14 / 13.56, 1.04);
+  return { ...B, wing: { ...B.wing, ...pan(B.wing.s0, 7.0, B.wing.le0 + .2, 40, 1.4, -14) },
+    tails: [fin(1.85, .74, -20 * D, 3.1, -4.6, 33, 1.6, -18), fin(-1.85, .74, 20 * D, 3.1, -4.6, 33, 1.6, -18)] };
+})();
+// Sukhoi Su-75 Checkmate: L 17.5, span 11.8 (published). Single-engine light stealth fighter: chined nose,
+// a trapezoid chin intake under the cockpit, a wide flat blended body, trapezoid wing and an all-moving V-tail
+// (no stabilisers). Built on the F-35 body stretched to its size.
+JET_CFG.su75 = (() => {
+  const B = scaleJet(JET_CFG.f35, 17.5 / 15.7, 11.8 / 10.67, 1.0);
+  return { ...B,
+    inlets: [{ rake: [.6, 0], face: .9, st: [
+      { z: 3.6, x: 0, y: -.62, w: .62, ht: .3, hb: .3, n: 4 }, { z: 3.0, x: 0, y: -.62, w: .64, ht: .32, hb: .3, n: 4 }, { z: .5, x: 0, y: -.5, w: .6, ht: .3, hb: .3, n: 3 },
+      { z: -2.0, x: 0, y: -.35, w: .4, ht: .2, hb: .2 }, { z: -3.0, x: 0, y: -.25, w: .1, ht: .06, hb: .06 }] }],
+    hstab: null,
+    tails: [fin(1.3, .4, -38 * D, 2.6, -4.3, 40, 1.4, 12), fin(-1.3, .4, 38 * D, 2.6, -4.3, 40, 1.4, 12)],
+    wing: { ...B.wing, ...pan(B.wing.s0, 5.9, B.wing.le0 + .3, 40, 1.5, -10) },
+    irst: [0, .55, 6.6] };
+})();
 const MARKS = {
   kestrel: { modex: '44', code: 'KS', fin: 'band' },
   gale: { modex: '12', code: 'GL', fin: 'band' },
@@ -1937,6 +2027,10 @@ const MARKS = {
   mf1: { modex: '30-FA', code: 'FA', serial: '1-30', fin: 'checker', tint: 0x3b5fa8 },
   f5e: { modex: '01', code: 'AG', serial: '74-1501', fin: 'band', tint: 0x9a7b4f },
   j8: { modex: '81', code: 'FB', serial: '81-192', fin: 'bolt', tint: 0x8a3b3b },
+  f4e: { modex: 'SJ', code: 'SJ', serial: '68-0303', fin: 'band', tint: 0x55604f },
+  mig23: { modex: '23', code: 'FG', serial: '2323', fin: 'bolt', tint: 0x8a3b3b },
+  kaan: { modex: '01', code: 'KN', serial: '28-001', fin: 'bar', lowvis: true },
+  su75: { modex: '75', code: 'CM', serial: '0175', fin: 'bolt', lowvis: true },
   j10: { modex: '101', code: 'JC', serial: '10-101', fin: 'stripes' },
   rafale: { modex: '113', code: 'RC', serial: '113-RC', fin: 'checker' },
   f35: { modex: '035', code: 'LV', serial: '19-5035', fin: 'bar', lowvis: true },
@@ -2170,14 +2264,18 @@ function buildJet(ac, parts, mats) {
   {
     const B = new PartBuilder(mats);
     const W = C.wing, t = T.wings;
-    const dh = W.dih || 0, wy = s => W.y + (s - W.s0 + .4) * Math.tan(dh); // dihedral (+) / anhedral (-)
-    const wg = taper({ s0: W.s0 - .4, s1: W.s1, le0: W.le0 + .4 * (W.le0 - W.le1) / (W.s1 - W.s0), le1: W.le1, c0: W.c0 + .4 * (W.c0 - W.c1) / (W.s1 - W.s0), c1: W.c1, t0: W.t0 ?? .055, t1: .04, y: W.y, dihedral: dh, n: 4 });
+    // W.outer = { s, dih }: the panels from span s out bend up at their own dihedral (F-4's cranked tips)
+    const dh = W.dih || 0, O = W.outer, wy0 = s => W.y + (s - W.s0 + .4) * Math.tan(dh);
+    const wy = s => O && s > O.s ? wy0(O.s) + (s - O.s) * Math.tan(O.dih) : wy0(s); // dihedral (+) / anhedral (-)
+    const fr0 = (s) => W.le0 + (W.le1 - W.le0) * ((s - W.s0) / (W.s1 - W.s0)), ch0 = (s) => W.c0 + (W.c1 - W.c0) * ((s - W.s0) / (W.s1 - W.s0));
+    const wg = taper({ s0: W.s0 - .4, s1: O ? O.s : W.s1, le0: W.le0 + .4 * (W.le0 - W.le1) / (W.s1 - W.s0), le1: O ? fr0(O.s) : W.le1, c0: W.c0 + .4 * (W.c0 - W.c1) / (W.s1 - W.s0), c1: O ? ch0(O.s) : W.c1, t0: W.t0 ?? .055, t1: .04, y: W.y, dihedral: dh, n: 4 });
     const wgs = both(wg);
+    if (O) { const og = both(taper({ s0: O.s, s1: W.s1, le0: fr0(O.s), le1: W.le1, c0: ch0(O.s), c1: W.c1, t0: .045, t1: .04, y: wy0(O.s), dihedral: O.dih, n: 3 })); wgs.outer = og; }
     const R = new RigBuilder(mats); // flaperons (elevons on the delta) hinge on their leading edge
     const SW = C.sweep ? rigSweep(W, C.sweep.pivot) : null;
     if (C.sweep) info.sweepPivot = C.sweep.pivot; // wingtip effects follow the swinging panels (battle.js tipAt) // variable sweep: the outer panels are rigged
     if (SW) { R.add('skin', wgs[0], SW[0]); R.add('skin', wgs[1], SW[1]); info.anim.sweep = C.sweep.max * D; }
-    else B.add('skin', wgs);
+    else { B.add('skin', wgs); if (wgs.outer) B.add('skin', wgs.outer); }
     if (C.lerx) {
       const L = C.lerx;
       B.add('skin', both(taper({ s0: L.s0, s1: L.s1, le0: L.le0, le1: L.le1, c0: L.c0, c1: L.c1, t0: .04, t1: .035, y: W.y + .05, n: 2 })));

@@ -170,6 +170,20 @@ export const AIRCRAFT = [
     paint: { base: 0xb4bbc1, trim: 0x6b747c, accent: 0x2a5fb0, metal: 0.6, rough: 0.4 },
   },
   {
+    id: 'f4e', gen: 'g3', name: 'F-4E Phantom II', era: 'jet', price: 8400,
+    inspired: 'The big two-seat brawler (F-4E type): a 20 mm Vulcan in the nose, Sparrows in the belly, Sidewinders and a huge bomb load, cranked wingtips and a drooping tail. Powerful and fast, heavy in a turn.',
+    real: { speed: 'Mach 2.23', ceiling: '18,300 m', guns: '1 × 20 mm M61 Vulcan' },
+    stats: { speed: 345, accel: 66, turn: 1.15, roll: 3.9, hp: 165, gun: 18, ordnance: 'missiles', lock: 1.9, radar: 4200 },
+    paint: { base: 0x6e7660, trim: 0x4b5240, accent: 0xd8b45a, metal: 0.25, rough: 0.6 },
+  },
+  {
+    id: 'mig23', gen: 'g3', name: 'MiG-23MLD Flogger', era: 'jet', price: 8200,
+    inspired: 'Soviet swing-wing fighter (MiG-23MLD type): wings that sweep in three steps, side intakes, a big fin and folding ventral fin. Very fast in a straight line, R-27 and R-73 missiles.',
+    real: { speed: 'Mach 2.35', ceiling: '18,500 m', guns: '1 × 23 mm GSh-23L' },
+    stats: { speed: 348, accel: 70, turn: 1.2, roll: 4.0, hp: 135, gun: 15, ordnance: 'missiles', lock: 1.8, radar: 4000 },
+    paint: { base: 0x8f9aa3, trim: 0x5d6873, accent: 0xd8312b, metal: 0.35, rough: 0.5 },
+  },
+  {
     id: 'mig25', gen: 'g3', name: 'MiG-25PD Foxbat', era: 'jet', price: 8800,
     inspired: 'Mach 2.8 interceptor (MiG-25PD type): stainless-steel airframe, huge box intakes, twin fins, giant R-40 missiles. Unmatched straight-line speed, turns like a train.',
     real: { speed: 'Mach 2.83', ceiling: '20,700 m', guns: 'none' },
@@ -420,6 +434,20 @@ export const AIRCRAFT = [
     real: { speed: 'Mach 2.25', ceiling: '18,000 m', guns: '1 × 30 mm' },
     stats: { speed: 360, accel: 77, turn: 1.74, roll: 4.4, hp: 195, gun: 18, ordnance: 'missiles', lock: 1.25, radar: 5600 },
     paint: { base: 0x9fb4c8, trim: 0x5f7d9c, accent: 0x4fc3f7, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'kaan', gen: 'g5', name: 'KAAN', era: 'jet', price: 23500,
+    inspired: 'Turkish twin-engine stealth fighter (TAI KAAN type): Raptor-like layout with internal bays, caret intakes and canted fins. Long legs and a big missile load in the bays.',
+    real: { speed: 'Mach 1.8', ceiling: '16,700 m', guns: '1 × 20 mm' },
+    stats: { speed: 345, accel: 72, turn: 1.55, roll: 4.4, hp: 175, gun: 18, ordnance: 'missiles', lock: 1.3, radar: 6000 },
+    paint: { base: 0x8a929a, trim: 0x5d656d, accent: 0xe30a17, metal: 0.15, rough: 0.6 },
+  },
+  {
+    id: 'su75', gen: 'g5', name: 'Su-75 Checkmate', era: 'jet', price: 21500,
+    inspired: 'Russian single-engine light stealth fighter (Su-75 Checkmate type): chin intake, V-tail with no stabilisers, internal bays. Light and quick, cheaper than the big stealth jets.',
+    real: { speed: 'Mach 1.8', ceiling: '16,500 m', guns: '1 × 30 mm' },
+    stats: { speed: 340, accel: 74, turn: 1.6, roll: 4.8, hp: 150, gun: 18, ordnance: 'missiles', lock: 1.3, radar: 5600 },
+    paint: { base: 0x8d959c, trim: 0x4f575f, accent: 0x2a5fb0, metal: 0.15, rough: 0.6 },
   },
   {
     id: 'su57', gen: 'g5', name: 'Su-57 Felon', era: 'jet', price: 23000,
