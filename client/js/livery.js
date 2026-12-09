@@ -117,15 +117,22 @@ export function resolveLivery(ac, L) {
     c2: pick('c2') ?? base,
     belly: pick('belly') ?? null,
   };
+  // layered paint (paint.js): an air-show scheme's bands and panels; a custom livery started from an
+  // air-show scheme keeps them over its own colours
+  const show = S.id === 'airshow' ? S : L.scheme === 'custom' && L.fromShow ? AIRSHOW[ac.id] : null;
+  if (show?.layers) paint.layers = show.layers;
+  if (show?.radome != null) paint.radome = show.radome;
   const marks = {};
-  const fin = L.fin ?? S.fin ?? 'flag', emblem = L.emblem ?? 'nat_' + (ac.nation ?? nationOf(ac.id)), shark = L.shark ?? S.shark;
+  const SM = S.id === 'airshow' ? S.marks ?? {} : {};
+  const fin = L.fin ?? SM.fin ?? S.fin ?? 'flag', emblem = L.emblem ?? SM.emblem ?? 'nat_' + (ac.nation ?? nationOf(ac.id)), shark = L.shark ?? SM.shark ?? S.shark;
   // a national roundel picked by hand sets the country, so the fin flag follows it
   marks.nation = isNational(emblem) ? emblem.slice(4) : ac.nation ?? nationOf(ac.id);
   if (fin) marks.fin = fin;
   if (emblem) marks.emblem = emblem;
   if (shark) marks.shark = true;
+  for (const k of ['modex', 'code', 'serial', 'ink', 'bigNose']) if (SM[k] != null) marks[k] = SM[k]; // the display jet's own numbers
   if (L.modex) marks.modex = String(L.modex).toUpperCase().replace(/[^0-9A-Z-]/g, '').slice(0, 4);
-  if (S.id !== 'factory') { marks.lowvis = false; marks.tint = null; } // repainted: full-colour marks in the livery's accent
+  if (S.id !== 'factory') { marks.lowvis = SM.lowvis ?? false; marks.tint = SM.tint ?? null; } // repainted: full-colour marks in the livery's accent
   return { paint, marks };
 }
 
@@ -138,11 +145,12 @@ export function liveryColors(ac, L) {
 // Switching to custom keeps what the jet looks like now.
 export function toCustom(ac, L) {
   const S = schemeFor(ac, L?.scheme ?? 'factory'), cols = liveryColors(ac, L);
-  return { ...L, scheme: 'custom', ...cols, camo: L?.scheme === 'custom' ? (L.camo ?? 'none') : (S.camo ?? 'none') };
+  const fromShow = L?.scheme === 'airshow' || (L?.scheme === 'custom' && !!L.fromShow);
+  return { ...L, scheme: 'custom', ...cols, camo: L?.scheme === 'custom' ? (L.camo ?? 'none') : (S.camo ?? 'none'), ...(fromShow ? { fromShow: true } : {}) };
 }
 
 // Stable cache key (battle model and LOD caches).
-export const liveryKey = L => !L ? '' : JSON.stringify([L.scheme, ...COLOR_KEYS.map(k => L[k] ?? null), L.camo ?? null, L.emblem ?? null, L.fin ?? null, !!L.shark, L.modex ?? null]);
+export const liveryKey = L => !L ? '' : JSON.stringify([L.scheme, ...COLOR_KEYS.map(k => L[k] ?? null), L.camo ?? null, L.emblem ?? null, L.fin ?? null, !!L.shark, L.modex ?? null, !!L.fromShow]);
 
 // Sanitise a livery received from the network or an old save.
 export function cleanLivery(L) {
@@ -154,5 +162,6 @@ export function cleanLivery(L) {
   if (FINS.some(f => f.id === L.fin)) out.fin = L.fin;
   if (typeof L.shark === 'boolean') out.shark = L.shark;
   if (typeof L.modex === 'string' && L.modex) out.modex = L.modex.slice(0, 4);
+  if (L.fromShow === true && out.scheme === 'custom') out.fromShow = true;
   return out;
 }

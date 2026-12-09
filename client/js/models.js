@@ -5,6 +5,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=71';
 import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=71';
 import { resolveLivery, liveryKey } from './livery.js?v=71';
+import { tagPaint, paintAt } from './paint.js?v=71';
 import { Stamper } from './decals.js?v=71';
 import { byId, defaultParts } from './data.js?v=71';
 import { storeParts, storeDims } from './storegeo.js?v=71';
@@ -2137,7 +2138,7 @@ function palette(id, mats) {
     const ink = skin.clone().multiplyScalar(.6);
     return { mk, natTint: LOWVIS_NAT, ink, team: ink.clone().lerp(team, .3), red: ink.clone().multiplyScalar(.85), yel: ink.clone().multiplyScalar(1.2), white: skin.clone().multiplyScalar(1.12) };
   }
-  return { mk, natTint: NAT_TINT, ink: new THREE.Color(0x23272c), team, red: new THREE.Color(0xc8321f), yel: new THREE.Color(0xe8b923), white: new THREE.Color(0xf2f2ee) };
+  return { mk, natTint: NAT_TINT, ink: new THREE.Color(mk.ink ?? 0x23272c), team, red: new THREE.Color(0xc8321f), yel: new THREE.Color(0xe8b923), white: new THREE.Color(0xf2f2ee) };
 }
 
 // External stores by weapon id (weapons.js): [length, radius] and the geometry hung on a pylon.
@@ -2568,12 +2569,34 @@ export function buildAircraft(id, parts = {}, teamColor = null, livery = null) {
   const mats = liveryMaterials(ac, livery, teamColor);
   const { groups, info } = ac.era === 'jet' ? buildJet(ac, p, mats) : buildProp(ac, p, mats);
   const root = new THREE.Group();
-  for (const k in groups) root.add(groups[k]);
+  for (const k in groups) { tagPaint(groups[k], k, ac.era); root.add(groups[k]); }
   root.userData = { id, groups, info, mats };
-  // the skin's livery patterns (bands, stripes, chevrons) are laid out on the airframe's extent
-  const bb = new THREE.Box3().setFromObject(root);
-  if (Number.isFinite(bb.min.z)) mats.skin.userData.uniforms.uBox.value.set(bb.min.z, bb.max.z, bb.max.y, Math.max(-bb.min.x, bb.max.x));
   return root;
+}
+
+// The airframe's own extent (tail z, nose z, top y, half-span) that livery patterns and paint layers are
+// laid out on: the skin of the body, wings and tail only (no stores, gear or probes beyond the radome),
+// measured once per type from a default build so the hangar's part-by-part models and the battle model agree.
+const _box = new Map();
+const BOX_SLOTS = new Set(['core', 'wings', 'airframe', 'radar', 'nozzle', 'engine']);
+export function frameBox(id) {
+  let b = _box.get(id);
+  if (b) return b;
+  const ac = byId(id), mats = makeMaterials(ac.paint);
+  const { groups } = ac.era === 'jet' ? buildJet(ac, defaultParts(ac), mats) : buildProp(ac, defaultParts(ac), mats);
+  const bb = new THREE.Box3(), v = new THREE.Vector3();
+  for (const k in groups) {
+    if (!BOX_SLOTS.has(k)) continue;
+    groups[k].updateMatrixWorld(true);
+    groups[k].traverse(o => {
+      if (!o.isMesh || !['skin', 'radome', 'trim', 'rig'].includes(o.material.name) || (o.userData.rig && k !== 'airframe' && k !== 'wings')) return; // stabs, rudders, flaperons count; gear and nozzle petals do not
+      const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) bb.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld));
+    });
+  }
+  b = Number.isFinite(bb.min.z) ? new THREE.Vector4(bb.min.z, bb.max.z, bb.max.y, Math.max(-bb.min.x, bb.max.x)) : new THREE.Vector4(-8, 8, 3, 6);
+  _box.set(id, b);
+  return b;
 }
 
 // ---------- custom jets (custom.js) ----------
@@ -2690,6 +2713,7 @@ export function useCustomModel(def) {
   if (!JET_CFG[def.fuselage ?? def.body]) return false;
   JET_CFG[def.id] = customJetCfg(def);
   for (const m of [_cache, _lod]) for (const k of [...m.keys()]) if (k.startsWith(def.id)) m.delete(k);
+  _box.delete(def.id);
   return true;
 }
 
@@ -2698,6 +2722,7 @@ export function liveryMaterials(ac, livery, teamColor = null) {
   const { paint, marks } = resolveLivery(ac, livery);
   const mats = makeMaterials(paint, teamColor);
   mats.decal.userData.mk = marks;
+  mats.skin.userData.uniforms.uBox.value.copy(frameBox(ac.id));
   return mats;
 }
 
@@ -2706,7 +2731,7 @@ export function buildPart(id, parts, slot, mats) {
   const ac = byId(id);
   const p = { ...defaultParts(ac), ...parts };
   const { groups, info } = ac.era === 'jet' ? buildJet(ac, p, mats) : buildProp(ac, p, mats);
-  return { group: groups[slot], info };
+  return { group: groups[slot] && tagPaint(groups[slot], slot, ac.era), info };
 }
 
 // Ink outline for the anime style: one welded, smooth-normal copy of the airframe drawn as an
@@ -2784,7 +2809,8 @@ export function lodMaterial() {
 }
 function buildLod(src, teamColor) {
   const P = [], N = [], C = [], I = [];
-  const col = new THREE.Color(), v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  const col = new THREE.Color(), v = new THREE.Vector3(), nm = new THREE.Matrix3(), pcol = new THREE.Color();
+  const paintC = src.userData.mats.skin.userData.paintComp ?? [], box = src.userData.mats.skin.userData.uniforms.uBox.value;
   src.traverse(o => {
     if (!o.isMesh || o.userData.rig || LOD_SKIP.has(o.material.name)) return;
     for (let q = o; q; q = q.parent) if (q.userData.dynamic) return;
@@ -2796,11 +2822,15 @@ function buildLod(src, teamColor) {
     if (m.name === 'metal' || m.name === 'chrome') col.multiplyScalar(.8); // (no metalness in the shared material)
     col.r = Math.min(col.r, 1); col.g = Math.min(col.g, 1); col.b = Math.min(col.b, 1);
     nm.getNormalMatrix(o.matrixWorld);
-    const base = P.length / 3;
+    const base = P.length / 3, ap = g.attributes.aPart, pc = g.attributes.aPC, pv = new THREE.Vector3(), pn = new THREE.Vector3();
     for (let i = 0; i < pa.count; i++) {
       v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); P.push(v.x, v.y, v.z);
       v.fromBufferAttribute(na, i).applyMatrix3(nm).normalize(); N.push(v.x, v.y, v.z);
-      C.push(col.r, col.g, col.b);
+      if (paintC.length && ap && ap.getX(i)) { // paint layers baked into the vertex colour
+        pv.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); pn.copy(v);
+        pcol.copy(col); paintAt(paintC, box, pcol, pv.x, pv.y, pv.z, pn.y, Math.round(ap.getX(i)), pc.getX(i), pc.getY(i));
+        C.push(pcol.r, pcol.g, pcol.b);
+      } else C.push(col.r, col.g, col.b);
     }
     if (g.index) for (let i = 0; i < g.index.count; i++) I.push(base + g.index.getX(i));
     else for (let i = 0; i < pa.count; i++) I.push(base + i);
