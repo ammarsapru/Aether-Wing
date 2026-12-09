@@ -5,6 +5,7 @@
 // along your own runway to repair and rearm. Ground units (flak, SAM sites, search radars, tanks, trucks)
 // are deployed only when the mode asks for them (Ground strike, campaign missions).
 import * as THREE from 'three';
+import { unitModel } from './unitgeo.js?v=82';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = THREE.MathUtils.clamp;
@@ -252,17 +253,9 @@ export class GroundView {
     (this.papis ??= []).push({ papi, z: B.z + app * (L - 300), y: y + 1, app, ang: [3.5, 3.17, 2.83, 2.5].map(a => a * Math.PI / 180) });
   }
   build(u) {
-    const g = new THREE.Group(), M = this.mat, body = M.body[u.team], tm = M.team[u.team];
-    const box = (w, h, d, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
-    const cylr = (r, h, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
-    if (u.type === 'tank') { box(3.6, 1.2, 6.5, body, 0, .9); box(3.9, .9, 6.8, M.dark, 0, .45); cylr(1.4, .9, body, 0, 1.9, -.3); const gun = box(.25, .25, 4.5, body, 0, 2, 2.4); gun.userData.gun = 1; box(1, .15, 1, tm, 0, 2.4, -.6); }
-    else if (u.type === 'truck') { box(2.4, 1.8, 2.2, body, 0, 1.4, 2.4); box(2.5, 2.2, 4.6, tm, 0, 1.8, -1); box(2.6, .8, 7.4, M.dark, 0, .5, .3); }
-    else if (u.type === 'aaa') { box(4, .7, 4, M.dark, 0, .35); cylr(1.2, 1.4, body, 0, 1.4); const b1 = box(.18, .18, 3.6, M.dark, .35, 2.4, 1.6); const b2 = box(.18, .18, 3.6, M.dark, -.35, 2.4, 1.6); b1.rotation.x = b2.rotation.x = -.5; box(.8, .2, .8, tm, 0, 2.2, -.6); }
-    else if (u.type === 'sam') { box(3, 1.2, 6, body, 0, .8); const r = new THREE.Group(); r.position.set(0, 1.8, -1); r.rotation.x = -.55; g.add(r);
-      for (const x of [-.7, .7]) for (const y of [0, .7]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, 5.4, 8), M.hangar); t.rotation.x = Math.PI / 2; t.position.set(x, y, 2.4); r.add(t); }
-      box(1.2, .2, 1.2, tm, 0, 1.5, -2.6); }
-    else if (u.type === 'radar') { box(3, 2, 3, body, 0, 1); cylr(.25, 4, M.dark, 0, 4); const d = box(6, 2.4, .3, M.hangar, 0, 6.6); d.userData.spin = 1; box(1, .2, 1, tm, 0, 2.1, 0); }
-    g.scale.setScalar(1.6); // readable from the air
+    const g = unitModel(u.type, u.team, this.mat); // unitgeo.js
+    g.scale.setScalar(1.35); // a little over life size so they read from the air
+    g.userData.turret = g.children.find(o => o.userData.turret) ?? null;
     this.root.add(g); return g;
   }
   update(dt, cam) {
@@ -277,9 +270,12 @@ export class GroundView {
       g.visible = near;
       if (!near) continue;
       g.position.copy(u.pos); g.rotation.y = u.yaw;
-      if (u.type === 'radar' && u.alive) g.children.forEach(o => { if (o.userData.spin) o.rotation.y += dt * 1.5; });
+      const T = g.userData.turret;
+      if (T && u.alive) {
+        if (T.userData.spin) T.rotation.y += dt * 1.5; // search radar
+        else if (u.target) { const want = Math.atan2(u.target.pos.x - u.pos.x, u.target.pos.z - u.pos.z) - u.yaw, d = Math.atan2(Math.sin(want - T.rotation.y), Math.cos(want - T.rotation.y)); T.rotation.y += Math.sign(d) * Math.min(Math.abs(d), dt * 1.2); }
+      }
       if (!u.alive && !g.userData.dead) { g.userData.dead = 1; g.traverse(o => { if (o.isMesh) o.material = this.mat.wreck; }); g.rotation.z = (Math.random() - .5) * .3; g.position.y -= .6; }
-      if (u.alive && u.target && u.type === 'aaa') g.rotation.y = Math.atan2(u.target.pos.x - u.pos.x, u.target.pos.z - u.pos.z);
     }
   }
   dispose() { this.scene.remove(this.root); }

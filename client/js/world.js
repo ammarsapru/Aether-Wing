@@ -2,9 +2,9 @@
 // animated scenery. Each stage (see stages.js) supplies its palette, terrain and a builder.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAGE_DEFS, STAGES } from './stages.js?v=81';
-import { toonOn } from './materials.js?v=81';
-import { Q } from './quality.js?v=81';
+import { STAGE_DEFS, STAGES } from './stages.js?v=82';
+import { toonOn } from './materials.js?v=82';
+import { Q } from './quality.js?v=82';
 
 export { STAGES };
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
@@ -38,6 +38,12 @@ float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   float streak = tn(vec2(q.x * .05 + q.y * .05, vWp.y * .011));          // fall-line streaks on cliffs
   float wet = water(vWp.y);
   float k = mix(.86, 1.12, big) * mix(.9, 1.08, mid) * mix(1.0, mix(.93, 1.06, fine), 1.0 - smoothstep(300.0, 1500.0, d));
+  // grass: blade grain, clumps and dry patches on green, gentle ground, strongest up close
+  float grassy = smoothstep(.01, .06, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * (1.0 - steep);
+  float nearG = 1.0 - smoothstep(80.0, 900.0, d);
+  float blades = tn(q * vec2(7.0, 1.6)) * .5 + tn(q.yx * vec2(6.1, 1.8) + 7.0) * .5;
+  k *= mix(1.0, mix(.8, 1.12, blades) * mix(.9, 1.07, tn(q * .45)), grassy * nearG);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.14, 1.06, .74), grassy * smoothstep(.6, .78, tn(q * .011)) * .45);
   k *= mix(1.0, mix(.88, 1.05, strata) * mix(.84, 1.04, streak), steep);
   diffuseColor.rgb *= k * mix(1.0, .82, wet);
   // snow on high, gentle ground stays bright
@@ -58,7 +64,79 @@ const SHAPES = {
   coneT: () => new THREE.ConeGeometry(.5, 1, 10, 1, true), // trees: the base sits 2 m under the ground, so no cap
   sphere: () => new THREE.SphereGeometry(.5, 16, 12),
   blob: () => new THREE.IcosahedronGeometry(.5, 1),
+  pine: () => treeGeo('pine'), broad: () => treeGeo('broad'),
 };
+// Trees in a unit box (height 1 centred on 0, ~1 wide; the base sits 2 m under the ground), with vertex
+// shade: a short trunk, then tiers of boughs (conifers) or clustered crowns (broadleaf), darker inside and
+// lower down and lit at the tips. Times the instance colour, so each stage keeps its own greens.
+function treeGeo(kind) {
+  const parts = [], r = rng(kind === 'pine' ? 5 : 9);
+  const add = (g, x, y, z, shade) => { g = g.index ? g.toNonIndexed() : g; g.translate(x, y, z); g.userData.shade = shade; parts.push(g); };
+  if (kind === 'pine') {
+    add(new THREE.CylinderGeometry(.035, .05, .3, 6), 0, -.35, 0, 'trunk');
+    [[.5, .42, -.14], [.4, .38, .08], [.29, .32, .28], [.16, .24, .4]].forEach(([rad, h, y]) => add(new THREE.ConeGeometry(rad, h, 9, 1), 0, y, 0, 'leaf'));
+  } else {
+    add(new THREE.CylinderGeometry(.04, .065, .42, 6), 0, -.29, 0, 'trunk');
+    [[0, .2, 0, .3], [.18, .06, .09, .23], [-.17, .07, -.08, .24], [.05, .08, -.19, .21], [-.06, .33, .07, .19], [.12, .28, -.05, .17]]
+      .forEach(([x, y, z, rad]) => add(new THREE.IcosahedronGeometry(rad, 1), x, y, z, 'leaf'));
+  }
+  for (const g of parts) {
+    const P = g.attributes.position, col = new Float32Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) {
+      let k;
+      if (g.userData.shade === 'trunk') k = [.42, .33, .26];
+      else { const y = P.getY(i), out = Math.hypot(P.getX(i), P.getZ(i)); const v = (.62 + .3 * (y + .5) + .35 * out) * (.9 + .2 * r()); k = [v * .96, v, v * .9]; }
+      col[i * 3] = k[0]; col[i * 3 + 1] = k[1]; col[i * 3 + 2] = k[2];
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(a)) g.deleteAttribute(a);
+  }
+  return mergeGeometries(parts);
+}
+// Grass tufts round the camera when it is low: three crossed blades each, placed on a jittered grid in
+// the cells near the camera where the ground is green and gentle, re-dealt as the camera moves. Render only.
+class GrassField {
+  constructor(world, scene) {
+    this.w = world; this.N = 16000; this.R = 140; this.cell = 20; this.key = '';
+    const blades = [];
+    for (let k = 0; k < 7; k++) { // thin blades leaning out from the centre of the tuft
+      const g = new THREE.BufferGeometry(), a = k * 2.4, c = Math.cos(a), sn = Math.sin(a), ox = c * .18, oz = sn * .18, w = .07, h = .7 + (k % 3) * .17, lean = .35 + (k % 2) * .25;
+      g.setAttribute('position', new THREE.Float32BufferAttribute([ox - sn * w, 0, oz + c * w, ox + sn * w, 0, oz - c * w, ox + c * lean, h, oz + sn * lean], 3)); g.computeVertexNormals();
+      g.setAttribute('color', new THREE.Float32BufferAttribute([.55, .6, .5, .55, .6, .5, 1.1, 1.15, .95], 3)); blades.push(g);
+    }
+    const geo = mergeGeometries(blades); geo.computeVertexNormals();
+    // normals straight up: blades are lit like the ground they stand on (no dark backs)
+    const Nn = geo.attributes.normal; for (let i = 0; i < Nn.count; i++) Nn.setXYZ(i, 0, 1, 0);
+    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+    this.im = new THREE.InstancedMesh(geo, this.mat, this.N); this.im.count = 0; this.im.frustumCulled = false;
+    this.im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.N * 3), 3);
+    scene.add(this.im);
+  }
+  update(cam) {
+    const W = this.w, x0 = cam.position.x, z0 = cam.position.z, agl = cam.position.y - W.height(x0, z0);
+    if (agl > 260) { this.im.visible = false; return; }
+    this.im.visible = true;
+    const C = this.cell, key = Math.round(x0 / C) + ',' + Math.round(z0 / C);
+    if (key === this.key) return; this.key = key;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), tint = new THREE.Color();
+    const gx = Math.round(x0 / C), gz = Math.round(z0 / C), n = Math.ceil(this.R / C), per = Math.floor(this.N / ((2 * n + 1) ** 2 * .8));
+    let i = 0;
+    for (let cj = -n; cj <= n && i < this.N; cj++) for (let ci = -n; ci <= n && i < this.N; ci++) {
+      if (ci * ci + cj * cj > n * n) continue;
+      const cx = (gx + ci) * C, cz = (gz + cj) * C;
+      const gc = W.groundColor(cx, cz, col); if (!gc || col.g < col.r * 1.02 || col.g < col.b * 1.05 || W.slopeAt(cx, cz) > .25 || W.height(cx, cz) < 3) continue;
+      if (W.pads.length && W.onPad(cx, cz, 20)) continue;
+      let h = (Math.imul(gx + ci, 73856093) ^ Math.imul(gz + cj, 19349663)) >>> 0;
+      const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0) / 4294967296);
+      for (let k = 0; k < per && i < this.N; k++) {
+        const x = cx + (rnd() - .5) * C, z = cz + (rnd() - .5) * C, y = W.height(x, z) - .05, s = .8 + rnd() * 1.1;
+        q.setFromAxisAngle(Y, rnd() * 6.28); m4.compose(v.set(x, y, z), q, sc.set(s * .9, s * (.7 + rnd() * .6), s * .9));
+        this.im.setMatrixAt(i, m4); this.im.setColorAt(i, tint.copy(col).multiplyScalar(.95 + rnd() * .3)); i++;
+      }
+    }
+    this.im.count = i; this.im.instanceMatrix.needsUpdate = true; this.im.instanceColor.needsUpdate = true;
+  }
+}
 
 // Shape with one or more arched openings, extruded. Base at y=0, centred on x, depth along z.
 export function gateGeo(w, h, d, holes, segs = 10) {
@@ -121,13 +199,14 @@ function makeMats(night) {
     metal: std({ roughness: .4, metalness: .7 }),
     gold: std({ roughness: .3, metalness: 1, color: 0xffd27a }),
     leaf: std({ roughness: .95 }),
+    tree: std({ roughness: .95, vertexColors: true }),
     cloth: std({ roughness: .8, side: THREE.DoubleSide }),
     emis: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     blink: new THREE.MeshBasicMaterial({ color: 0xff3030 }),
   };
 }
 
-import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=81';
+import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=82';
 export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 
 export class World {
@@ -232,6 +311,7 @@ export class World {
       const x = p.getX(k), z = p.getZ(k), h = p.getY(k), slope = 1 - n.getY(k);
       D.color(x, z, h, slope, c);
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+      { const i = Math.round((x + EXT) / GS), j = Math.round((z + EXT) / GS), q = (j * GN + i) * 3; (this.gcol ??= new Float32Array(GN * GN * 3)); this.gcol[q] = c.r; this.gcol[q + 1] = c.g; this.gcol[q + 2] = c.b; }
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     this.mapPix = this.mapPixels(p, n, col);
@@ -249,9 +329,10 @@ export class World {
         const o = D.tree(x, z, h, sl, r);
         if (o) list[o.type].push([x, h, z, o.s, o.c]);
       }
+      const r2 = rng(78);
       for (const type of ['cone', 'blob']) for (const [x, h, z, s, cc] of list[type]) {
         const tall = type === 'cone' ? s * 2.6 : s * 1.1;
-        this.add(type === 'cone' ? 'coneT' : type, 'leaf', x, h + tall / 2 - 2, z, s, tall, s, 0, cc, false);
+        this.add(type === 'cone' ? 'pine' : 'broad', 'tree', x, h + tall / 2 - 2, z, s, tall, s, r2() * 6.28, cc, false);
       }
     }
   }
@@ -320,6 +401,13 @@ export class World {
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, H = this.hgrid;
     const a = H[j * GN + i], b = H[j * GN + i + 1], c = H[(j + 1) * GN + i], d = H[(j + 1) * GN + i + 1];
     return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+  }
+  // the ground's paint at (x, z): the nearest heightfield vertex colour (for the grass)
+  groundColor(x, z, out) {
+    if (!this.gcol) return null;
+    const i = Math.round((x + EXT) / GS), j = Math.round((z + EXT) / GS);
+    if (i < 0 || j < 0 || i >= GN || j >= GN) return null;
+    const q = (j * GN + i) * 3; return out.setRGB(this.gcol[q], this.gcol[q + 1], this.gcol[q + 2]);
   }
   slopeAt(x, z) {
     const e = 60, dx = this.height(x + e, z) - this.height(x - e, z), dz = this.height(x, z + e) - this.height(x, z - e);
@@ -754,6 +842,7 @@ export class World {
     this.skyMesh.position.copy(cam.position);
     for (const f of this.anims) f(dt, this.t, cam);
     this.cull(cam);
+    if (this.gcol && Q.name !== 'low') (this.grass ??= new GrassField(this, this.scene)).update(cam);
     if (this.cloudGroup) { const g = this.cloudGroup.geometry; g.instanceCount = Q.name === 'low' ? Math.ceil(g.userData.n * .6) : g.userData.n; }
   }
 }
