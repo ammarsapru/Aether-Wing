@@ -2,12 +2,12 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=55';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=55';
-import { Stamper } from './decals.js?v=55';
-import { byId, defaultParts } from './data.js?v=55';
-import { storeParts, storeDims } from './storegeo.js?v=55';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=55';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=56';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=56';
+import { Stamper } from './decals.js?v=56';
+import { byId, defaultParts } from './data.js?v=56';
+import { storeParts, storeDims } from './storegeo.js?v=56';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=56';
 
 const D = Math.PI / 180;
 
@@ -1178,6 +1178,44 @@ JET_CFG.su30 = {
   spine: [{ z: 4.6, w: .5, ht: .52, hb: .1, y: .72 }, { z: 3.2, w: .72, ht: .32, hb: .1, y: .7 }, { z: 1.6, w: .8, ht: .18, hb: .1, y: .68 }, { z: 0, w: .7, ht: .1, hb: .1, y: .5 }, { z: -2.5, w: .5, ht: .06, hb: .06, y: .25 }, { z: -5, w: .3, ht: .04, hb: .04, y: .1 }],
   canard: { y: .28, dih: 0, s0: 1.75, s1: 3.25, le0: 2.8, le1: 1.55, c0: 2.1, c1: .7 },
 };
+// Su-35S: the Su-27 airframe (borei) reworked: no canards and no dorsal airbrake (the fins brake), a
+// bigger radome for the Irbis set, a longer thicker tail stinger, square-tipped fins, 3-D vectoring nozzles.
+JET_CFG.su35 = {
+  ...JET_CFG.borei,
+  fus: JET_CFG.borei.fus.map((q, i, a) => i === 1 ? { ...q, w: .5, ht: .5, hb: .52 } : i === a.length - 2 ? { ...q, z: -8.6, w: .52, ht: .36, hb: .36 } : i === a.length - 1 ? { ...q, z: -10.6, w: .14, ht: .12, hb: .12 } : q),
+  tails: [fin(2.12, .15, 0, 3.2, -3.0, 40, .95, -8), fin(-2.12, .15, 0, 3.2, -3.0, 40, .95, -8)],
+  spine: [{ z: 5.6, w: .45, ht: .5, hb: .1, y: .72 }, { z: 4.0, w: .72, ht: .32, hb: .1, y: .7 }, { z: 2.0, w: .85, ht: .22, hb: .1, y: .68 }, { z: 0, w: .75, ht: .14, hb: .1, y: .5 }, { z: -2.5, w: .55, ht: .08, hb: .06, y: .25 }, { z: -5, w: .3, ht: .04, hb: .04, y: .1 }],
+  irst: [-.3, .64, 8.4],
+};
+// J-10C: L 16.9, span 9.75, LE ~55. Likeness pass (published drawings + photos, no 3-D reference): pointed
+// radome, bubble canopy over a dorsal spine, big chin DSI intake with its bump just ahead of the lip,
+// close-coupled canards on the intake shoulders behind the cockpit, cropped delta wing set low,
+// one tall fin, two splayed ventral fins under the tail, single AL-31/WS-10 nozzle.
+JET_CFG.j10 = {
+  length: 16.9,
+  fus: [
+    { z: 8.3, w: .03, ht: .03, hb: .03, y: 0 }, { z: 7.6, w: .28, ht: .28, hb: .28, y: .02 }, { z: 6.6, w: .48, ht: .46, hb: .46, y: .05 },
+    { z: 5.4, w: .62, ht: .55, hb: .5, y: .08 }, ch({ z: 4.2, w: .7, ht: .6, hb: .55, y: .1, nx: 2.2, ny: 1.6, nyb: 1.8 }), ch({ z: 3.0, w: .76, ht: .6, hb: .6, y: .12, nx: 2.4, ny: 1.4, nyb: 2 }),
+    ch({ z: 1.5, w: .86, ht: .62, hb: .68, y: .12, nx: 2.6, ny: 1.3, nyb: 2.4 }), ch({ z: 0, w: .9, ht: .62, hb: .72, y: .1, nx: 2.8, ny: 1.3, nyb: 2.6 }),
+    { z: -2.0, w: .86, ht: .6, hb: .7, y: .1, nx: 2.6, ny: 1.6, nyb: 2.4 }, { z: -4.0, w: .78, ht: .58, hb: .62, y: .1 }, { z: -6.0, w: .66, ht: .56, hb: .56, y: .12 },
+    { z: -7.4, w: .58, ht: .55, hb: .55, y: .12, n: 2 },
+  ],
+  canopy: { z0: 5.75, z1: 2.9, y: .62, w: .42, h: .56, hb: .1, p: .62, q: .5, frames: [.22] },
+  engines: [{ x: 0, y: .12, z: -7.4, r: .55 }],
+  inlets: [{ center: true, rake: [.45, 0], face: .82, chev: .9, bump: { x: 0, y: -.42, z: 2.75, rx: .32, ry: .16, rz: .75 }, st: [
+    { z: 2.3, w: .66, ht: .36, hb: .4, y: -.78, n: 2.6 }, { z: 1.6, w: .66, ht: .36, hb: .4, y: -.76, n: 2.6 }, { z: -.5, w: .62, ht: .36, hb: .34, y: -.68, n: 3 },
+    { z: -2.6, w: .48, ht: .3, hb: .22, y: -.58 }, { z: -3.8, w: .15, ht: .1, hb: .05, y: -.45 }] }],
+  extra: [],
+  wing: { y: -.12, ...pan(.75, 4.87, .7, 55, 1.05, 0) },
+  canard: { y: .05, dih: -4 * D, s0: .72, s1: 2.45, le0: 2.95, le1: 1.55, c0: 1.65, c1: .55 },
+  lerx: null,
+  hstab: null,
+  tails: [fin(0, .72, 0, 2.55, -3.85, 52, .95, 14)],
+  ventral: { x: .42, y: -.5, s1: .72, le0: -5.0, le1: -5.6, c0: 1.5, c1: .8, splay: .45 },
+  pylonsAt: [[3.7, -.14, -3.6], [2.7, -.18, -2.7], [1.7, -.22, -1.8]],
+  spine: [{ z: 3.2, w: .22, ht: .32, hb: .1, y: .58 }, { z: 2.0, w: .34, ht: .3, hb: .1, y: .58 }, { z: -1.0, w: .36, ht: .24, hb: .1, y: .56 }, { z: -3.6, w: .3, ht: .14, hb: .1, y: .55 }, { z: -5.4, w: .18, ht: .05, hb: .05, y: .55 }],
+  gunX: -.55, gunY: -.55, gunZ: .6, cftX: .9, cft: [.45, .3, -3.5], tank: { y: -1.35, z: -1.5 }, pod: [.7, -1.0, 0], irst: [.25, .66, 5.9],
+};
 // Mirage 5: the Mirage III airframe the 2000 grew from: the same tailless delta layout, but a long slim
 // radar-less nose ahead of the cockpit, a thinner 60-deg wing (span 8.22 m) and no fly-by-wire refinements.
 // Derived from the 2000 stations (forebody stretched 30% and slimmed), checked against the FlightGear Mirage III.
@@ -1294,6 +1332,8 @@ const MARKS = {
   thunder: { modex: '117', code: 'TD', serial: '17-117', fin: 'stripes' },
   borei: { modex: '27', code: 'BR', serial: '0327', fin: 'bolt', bigNose: true, tint: 0x2d5f9e },
   su30: { modex: '30', code: 'SU', serial: '0330', fin: 'bolt', bigNose: true, tint: 0x5a6e3a },
+  su35: { modex: '35', code: 'SX', serial: '0535', fin: 'bolt', bigNose: true, tint: 0x4f7aa8 },
+  j10: { modex: '101', code: 'JC', serial: '10-101', fin: 'stripes' },
   rafale: { modex: '113', code: 'RC', serial: '113-RC', fin: 'checker' },
   f35: { modex: '035', code: 'LV', serial: '19-5035', fin: 'bar', lowvis: true },
   j35: { modex: '350', code: 'JX', serial: '35-350', fin: 'bar', lowvis: true },

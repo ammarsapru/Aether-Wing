@@ -233,6 +233,20 @@ export const AIRCRAFT = [
     paint: { base: 0x8d9a86, trim: 0x55644a, accent: 0xff9f43, metal: 0.3, rough: 0.5 },
   },
   {
+    id: 'j10', gen: 'g45', name: 'J-10C Firebird', era: 'jet', price: 16000,
+    inspired: 'Single-engine canard delta (J-10C type): chin DSI intake, close-coupled canards behind the cockpit, cropped delta wing, very agile at low speed.',
+    real: { speed: 'Mach 1.8', ceiling: '18,000 m', guns: '1 × 23 mm twin-barrel' },
+    stats: { speed: 345, accel: 79, turn: 1.76, roll: 4.9, hp: 145, gun: 16, ordnance: 'missiles', lock: 1.2, radar: 5200 },
+    paint: { base: 0x9aa3a8, trim: 0x6f7a80, accent: 0xffca28, metal: 0.3, rough: 0.5 },
+  },
+  {
+    id: 'su35', gen: 'g45', name: 'Su-35S Flanker-E', era: 'jet', price: 22000,
+    inspired: 'Heavy single-seat super-manoeuvrable Flanker (Su-35S type): no canards, Irbis radar, 3-D thrust-vectoring nozzles, huge fuel load and twelve hardpoints.',
+    real: { speed: 'Mach 2.25', ceiling: '18,000 m', guns: '1 × 30 mm' },
+    stats: { speed: 360, accel: 77, turn: 1.74, roll: 4.4, hp: 195, gun: 18, ordnance: 'missiles', lock: 1.25, radar: 5600 },
+    paint: { base: 0x9fb4c8, trim: 0x5f7d9c, accent: 0x4fc3f7, metal: 0.3, rough: 0.5 },
+  },
+  {
     id: 'su57', gen: 'g5', name: 'Su-57 Felon', era: 'jet', price: 23000,
     inspired: 'Heavy stealth fighter (Su-57 type): wide lifting body, engines far apart, all-moving canted fins, leading-edge vortex controllers, 3-D thrust vectoring, internal bays between the nacelles.',
     real: { speed: 'Mach 2.0', ceiling: '20,000 m', guns: '1 × 30 mm' },

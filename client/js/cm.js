@@ -24,6 +24,8 @@ export const CM_PROGRAMS = {
   borei:   P('up', 2, 8, .60, 36, 110, 2, 4.5),   // Flanker style: big dorsal fans from the tail boom
   su30:    P('up', 2, 8, .55, 36, 110, 2, 4.5),
   mig29:   P('up', 3, 4, .40, 34, 80, 1),         // dorsal spine dispensers
+  su35:    P('up', 2, 8, .50, 36, 110, 2, 4.5),
+  j10:     P('down', 3, 2, .25, 28, 30, 1),
   su57:    P('side', 3, 6, .35, 32, 70, 2),
   j20:     P('side', 4, 3, .30, 30, 50, 2),
   wraith:  P('side', 6, 2, .12, 32, 30, 2),       // F-22: small side doors, quick ripple

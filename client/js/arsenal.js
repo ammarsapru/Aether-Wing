@@ -148,6 +148,8 @@ export const ARMS = {
   f18:     { pairs: [4, 4, 4], w: { aim9m: 0, aim9x: 2, aim7m: 0, aim120c: 1, zuni: 0, mk82: 0, mk84: 1, gbu12: 0, gbu31: 1, agm65: 1 } },
   gripen:  { pairs: [3, 3, 3], w: { iris_t: 0, aim120c: 0, meteor: 2, m70: 0, mk82: 0, gbu12: 0, rb75: 1 } },
   su30:    { pairs: [4, 4, 4], w: { r73: 0, r27r: 0, r27er: 0, r77: 1, r77m: 2, s8: 0, fab500: 0, kab500l: 1, kh29t: 1, kh38mt: 2 } },
+  j10:     { pairs: [3, 3, 3], w: { pl5e: 0, pl10: 1, pl12: 0, pl15: 2, mk82: 0, lt2: 1, ls6: 2 } },
+  su35:    { pairs: [4, 4, 4], w: { r73: 0, r74m: 1, r27er: 0, r77: 1, r77m: 2, fab500: 0, kab500l: 1, kh29t: 1, kh38mt: 2 } },
   su57:    { pairs: [3, 3, 3], w: { r74m: 0, r77: 0, r77m: 1, r37m: 2, kab500s: 1, kh38mt: 1 } },
 };
 

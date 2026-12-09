@@ -9,9 +9,9 @@
 // p.ev event queue the game logic fills), so a remote (networked) plane animates the same way.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { taper, both, box, cyl, missileGeo } from './geo.js?v=55';
-import { inkMaterial } from './materials.js?v=55';
-import { BAY_T } from './data.js?v=55';
+import { taper, both, box, cyl, missileGeo } from './geo.js?v=56';
+import { inkMaterial } from './materials.js?v=56';
+import { BAY_T } from './data.js?v=56';
 
 export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29, GEAR: 30, GEARC: 31 };
 // MSL..MSL+7: per-slot missile collapse (hidden = 1); EJ..EJ+7: per-slot bay ejector / trapeze travel;
@@ -126,7 +126,7 @@ export function rigInstance(proto, skin, inkColor) {
 
 // ---------- model-side helpers (called from buildJet) ----------
 // Per-jet animation constants: thrust-vectoring limit (deg) and speedbrake kind.
-const VEC = { wraith: 15, borei: 5, f35: 5, j35: 5, su57: 12, su30: 15 };
+const VEC = { wraith: 15, borei: 5, f35: 5, j35: 5, su57: 12, su30: 15, su35: 15 };
 const TOE = new Set(['wraith', 'f35', 'j35', 'j20', 'su57']); // no dorsal brake: rudders toe in as the speedbrake
 
 // Round convergent/divergent nozzle: a ring of overlapping petals hinged at the shroud lip. Built closed
@@ -202,7 +202,7 @@ export function rigBrakes(R, id, C, top, bot) {
     R.add('skin', p, [RIG.BRAKE, V3(0, y0, z0), V3(1, 0, 0)]);
     return 48 * D;
   }
-  const SIDE = { thunder: [-4.3, -5.1, -.12], gripen: [-5.3, -6.0, .62] };
+  const SIDE = { thunder: [-4.3, -5.1, -.12], gripen: [-5.3, -6.0, .62], j10: [-5.6, -6.6, .05] };
   if (SIDE[id]) { // JF-17, Gripen: side panels on the rear fuselage
     const [z0, z1, py] = SIDE[id], wAt = z => { const a = C.fus.find((s, i) => C.fus[i + 1] && z <= s.z && z >= C.fus[i + 1].z), b = C.fus[C.fus.indexOf(a) + 1]; return a.w + (b.w - a.w) * (a.z - z) / (a.z - b.z); };
     for (const sx of [1, -1]) {
