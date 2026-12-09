@@ -50,12 +50,12 @@ export function sfx(name, vol = 1) {
     case 'boom': noise(1.6, { f: 400, q: .5, vol: .9 * vol, decay: 1.5, rate: .5 }); tone(60, 1, { type: 'sine', vol: .5 * vol, slide: -30 }); break;
     case 'hit': noise(.08, { f: 3500, q: 3, type: 'bandpass', vol: .25 * vol, decay: .07 }); break;
     case 'lockTone': tone(1046, .07, { type: 'square', vol: .05 }); break;
-    case 'locked': tone(1568, .25, { type: 'square', vol: .06 }); break;
+    case 'locked': tone(1568, .25, { type: 'square', vol: .09 }); break;
     // seeker growl: vol carries lock progress 0..1 and raises the pitch
-    case 'growl': tone(330 + 520 * vol, .1, { type: 'sawtooth', vol: .028, slide: 40 }); break;
-    case 'lockSolid': tone(1568, .2, { type: 'triangle', vol: .04 }); break;
-    case 'rwr': tone(1180, .06, { type: 'square', vol: .035 }); setTimeout(() => tone(880, .06, { type: 'square', vol: .035 }), 80); break;
-    case 'warn': tone(740, .12, { type: 'sawtooth', vol: .06 }); break;
+    case 'growl': tone(330 + 520 * vol, .1, { type: 'sawtooth', vol: .045, slide: 40 }); break;
+    case 'lockSolid': tone(1568, .2, { type: 'triangle', vol: .07 }); break;
+    case 'rwr': tone(1180, .06, { type: 'square', vol: .06 }); setTimeout(() => tone(880, .06, { type: 'square', vol: .06 }), 80); break;
+    case 'warn': tone(740, .12, { type: 'sawtooth', vol: .09 }); break;
     case 'flare': noise(.4, { f: 3000, q: 1, type: 'highpass', vol: .2, decay: .35 }); break;
     case 'xp': tone(1200 + Math.random() * 400, .08, { type: 'triangle', vol: .06 }); break;
     // ---- combat cues ----
@@ -66,8 +66,8 @@ export function sfx(name, vol = 1) {
     case 'airburst': noise(.5, { f: 1400, q: .5, vol: .55 * vol, decay: .45, rate: .8 }); tone(120, .35, { type: 'sine', vol: .3 * vol, slide: -60 }); break;
     case 'impact': noise(2.2, { f: 160, q: .4, vol: .95 * vol, attack: .01, decay: 2.0, rate: .45 }); tone(42, 1.4, { type: 'sine', vol: .55 * vol, slide: -18 }); noise(.25, { f: 2400, q: .8, vol: .25 * vol, decay: .2 }); break; // ground shock: crack + long rumble
     case 'bombRelease': tone(140, .12, { type: 'square', vol: .1 * vol, slide: -50 }); noise(.15, { f: 1800, q: 3, type: 'bandpass', vol: .2 * vol, decay: .12 }); break;
-    case 'rwrSpike': for (let i = 0; i < 3; i++) setTimeout(() => tone(1950, .07, { type: 'square', vol: .05 }), i * 95); break; // new radar lock on you
-    case 'launchWarn': for (let i = 0; i < 6; i++) setTimeout(() => tone(i % 2 ? 1250 : 1650, .06, { type: 'square', vol: .065 }), i * 70); break; // missile launch at you
+    case 'rwrSpike': for (let i = 0; i < 3; i++) setTimeout(() => tone(1950, .07, { type: 'square', vol: .08 }), i * 95); break; // new radar lock on you
+    case 'launchWarn': for (let i = 0; i < 6; i++) setTimeout(() => tone(i % 2 ? 1250 : 1650, .06, { type: 'square', vol: .1 }), i * 70); break; // missile launch at you
     case 'lockLost': tone(900, .14, { type: 'triangle', vol: .05, slide: -400 }); break;
     case 'nukeFlash': noise(4, { f: 90, q: .3, vol: 1.2, attack: .3, decay: 3.8, rate: .35 }); tone(30, 3.5, { type: 'sine', vol: .7, slide: -10, attack: .4 }); break;
   }

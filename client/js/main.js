@@ -1,30 +1,31 @@
-import { boardHTML } from './scoreboard.js?v=82';
+import { boardHTML } from './scoreboard.js?v=83';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=82';
-import { setStyle, inkU } from './materials.js?v=82';
-import { Hangar } from './hangar.js?v=82';
-import { Battle, makeRoster } from './battle.js?v=82';
-import { Net, DEFAULT_SERVER } from './net.js?v=82';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=82';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=82';
-import { MODES, modeInfo } from './modes.js?v=82';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=82';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=82';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=82';
-import { STAGES } from './stages.js?v=82';
-import { view, updateView } from './view.js?v=82';
-import { TouchControls, isTouch } from './touch.js?v=82';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=82';
-import { Q, setQuality, probeQuality } from './quality.js?v=82';
-import { initMusic } from './music.js?v=82';
-import { Score } from './score.js?v=82';
-import { ratingOf, rankOf, notesOf } from './character.js?v=82';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=82';
-import { useCustomModel } from './models.js?v=82';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=82';
+import { GradePass, gradeU } from './grade.js?v=83';
+import { setStyle, inkU } from './materials.js?v=83';
+import { Hangar } from './hangar.js?v=83';
+import { Battle, makeRoster } from './battle.js?v=83';
+import { Net, DEFAULT_SERVER } from './net.js?v=83';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=83';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=83';
+import { MODES, modeInfo } from './modes.js?v=83';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=83';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=83';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=83';
+import { STAGES } from './stages.js?v=83';
+import { view, updateView } from './view.js?v=83';
+import { TouchControls, isTouch } from './touch.js?v=83';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=83';
+import { Q, setQuality, probeQuality } from './quality.js?v=83';
+import { initMusic } from './music.js?v=83';
+import { setVoice } from './voice.js?v=83';
+import { Score } from './score.js?v=83';
+import { ratingOf, rankOf, notesOf } from './character.js?v=83';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=83';
+import { useCustomModel } from './models.js?v=83';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=83';
 const score = new Score(), music = initMusic(score);
 
 const $ = id => document.getElementById(id);
@@ -61,7 +62,7 @@ save.customs = (save.customs ?? []).map(useDesign).filter(Boolean);
 for (const id of Object.keys(save.fleet)) if (!byId(id)) delete save.fleet[id];
 if (!byId(save.current)) save.current = 'kestrel';
 save.qSel ??= save.hiq === false ? 'medium' : 'auto';
-save.modeSel ??= 'sector'; save.campaign ??= {}; save.missionSel ??= 'm1'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= true; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.assist ??= 'reduced'; save.binds = bindsFrom(save.binds);
+save.modeSel ??= 'sector'; save.campaign ??= {}; save.missionSel ??= 'm1'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= true; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.assist ??= 'reduced'; save.voice ??= true; save.binds = bindsFrom(save.binds);
 // War Thunder style mouse aim becomes the default control style (once); Classic stays in Settings
 if (!save.wtMig) { save.wtMig = 1; save.ctlMode = 'aim'; save.binds = defaultBinds('aim'); }
 save.ctlMode ??= 'aim';
@@ -72,6 +73,7 @@ if (FREE) { // everything unlocked, maxed and paid for
   for (const a of AIRCRAFT) { const k = save.fleet[a.id] ??= newKit(a.id); for (const p in k.eq) { if (!save.freeInit) k.eq[p] = 2; k.own[p] = 3; } }
   save.freeInit = 1; save.credits = 9999999; save.stageMax = STAGES.length - 1; save.grant1 = 1;
 }
+setVoice(save.voice !== false);
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { } };
 // One-time grant so every aircraft and part can be bought and flown; Settings › Max credits refills it.
 const MAX_CREDITS = 9999999;
@@ -178,9 +180,9 @@ function renderTop() {
 // combat rating (stock performance against every other type) and the type's known strengths and flaws
 function characterCard(ac) {
   const r = ratingOf(ac), k = rankOf(ac), N = notesOf(ac);
-  const li = (l, c) => l.map(t => `<li style="color:${c}">${esc(t)}</li>`).join('');
-  return `<div class="rate" style="display:flex;align-items:center;gap:10px;margin:6px 0 4px"><b style="font:800 26px 'Chakra Petch',system-ui;color:var(--am)">${r.toFixed(1)}</b><span style="font-size:12px;color:var(--mute);line-height:1.3">Combat rating (stock)<br>${ac.custom ? 'Custom build' : `#${k.n} of ${k.of} in ${esc(genOf(ac).name)}`}</span></div>`
-    + (N.pros.length || N.cons.length ? `<ul style="margin:2px 0 8px;padding-left:16px;font-size:12px;line-height:1.4">${li(N.pros, 'var(--gr)')}${li(N.cons, 'var(--rd)')}</ul>` : '');
+  const li = (l, c) => l.map(t => `<i class="${c}">${esc(t)}</i>`).join('');
+  return `<div class="rate"><b>${r.toFixed(1)}</b><span>Combat rating (stock)<br>${ac.custom ? 'Custom build' : `#${k.n} of ${k.of} in ${esc(genOf(ac).name)}`}</span></div>`
+    + (N.pros.length || N.cons.length ? `<div class="tags">${li(N.pros, 'pro')}${li(N.cons, 'con')}</div>` : '');
 }
 function statRows(ac, parts, previewParts) {
   const s = effectiveStats(ac, parts), p = previewParts ? effectiveStats(ac, previewParts) : null;
@@ -242,7 +244,7 @@ function renderLeft() {
     body.innerHTML = cxHtml + tierState(save.fleet).map(T => {
       const list = T.acs.map(a => {
         const own = !!save.fleet[a.id];
-        return `<button class="ac ${a.variantOf ? 'variant' : ''} ${ui.fleetSel === a.id ? 'on' : ''} ${!T.open && !own ? 'locked' : ''}" data-ac="${a.id}"><div class="row"><b>${own ? `<span class="fav ${save.fav === a.id ? 'on' : ''}" data-fav="${a.id}" title="Favourite">${save.fav === a.id ? '★' : '☆'}</span>` : ''}${esc(a.name)}</b>${own ? `<span class="own">${a.id === save.current ? 'Flying' : 'Owned'}</span>` : T.open ? `<span class="p">${a.price.toLocaleString()} cr</span>` : '<span class="p">🔒</span>'}</div><div class="era" style="color:var(--am)">Rating ${ratingOf(a).toFixed(1)}</div><div class="era">${a.variantOf ? `Variant of the ${esc(byId(a.variantOf).name)}` : `${esc(T.name)} · ${esc(T.blurb)}`}</div></button>`;
+        return `<button class="ac ${a.variantOf ? 'variant' : ''} ${ui.fleetSel === a.id ? 'on' : ''} ${!T.open && !own ? 'locked' : ''}" data-ac="${a.id}"><div class="row"><b>${own ? `<span class="fav ${save.fav === a.id ? 'on' : ''}" data-fav="${a.id}" title="Favourite">${save.fav === a.id ? '★' : '☆'}</span>` : ''}${esc(a.name)}</b>${own ? `<span class="own">${a.id === save.current ? 'Flying' : 'Owned'}</span>` : T.open ? `<span class="p">${a.price.toLocaleString()} cr</span>` : '<span class="p">🔒</span>'}</div><div class="era"><b class="rt" title="Combat rating">${ratingOf(a).toFixed(1)}</b>${a.variantOf ? `Variant of the ${esc(byId(a.variantOf).name)}` : `${esc(T.name)} · ${esc(T.blurb)}`}</div></button>`;
       }).join('');
       const head = `<div class="sec-h tierh"><span>${esc(T.name)}</span><span class="tc">${T.open ? `${Math.min(T.owned, T.acs.length)} / ${T.acs.length} owned` : `🔒 Own ${T.req} ${esc(T.from)} aircraft (${T.req - T.need}/${T.req})`}</span></div>`;
       return head + `<div class="fleet">${list}</div>`;
@@ -643,10 +645,10 @@ $('tabPaint').addEventListener('click', () => { if (ui.tab === 'paint') return; 
 $('tabFleet').addEventListener('click', () => { if (ui.tab === 'fleet') return; if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq); ui.tab = 'fleet'; ui.slot = null; ui.preview = null; ui.fleetSel = save.current; sfx('click'); hangar.highlight(null); renderAll(); });
 $('favBtn').addEventListener('click', () => { const id = viewingId(); if (save.fleet[id]) toggleFav(id); });
 $('muteBtn').addEventListener('click', () => { initAudio(); setMuted(!muted); renderTop(); });
-$('setBtn').addEventListener('click', () => { $('callsign').value = save.callsign; $('invert').checked = save.invert; $('quality').value = save.qSel; $('perfOn').checked = !!save.perfHud; $('styleOn').checked = save.style; $('sens').value = save.sens; $('mouseLook').checked = save.mouseLook; $('ctlMode').value = save.ctlMode; $('assist').value = save.assist; $('gAssist').checked = !!save.gAssist; $('settings').classList.add('on'); });
+$('setBtn').addEventListener('click', () => { $('callsign').value = save.callsign; $('invert').checked = save.invert; $('quality').value = save.qSel; $('perfOn').checked = !!save.perfHud; $('styleOn').checked = save.style; $('sens').value = save.sens; $('mouseLook').checked = save.mouseLook; $('ctlMode').value = save.ctlMode; $('assist').value = save.assist; $('gAssist').checked = !!save.gAssist; $('voiceOn').checked = save.voice !== false; $('settings').classList.add('on'); });
 $('setClose').addEventListener('click', () => {
   save.callsign = ($('callsign').value.trim() || 'Ace').slice(0, 12); save.invert = $('invert').checked; save.qSel = $('quality').value; save.perfHud = $('perfOn').checked; showPerf(save.perfHud); save.style = $('styleOn').checked; save.sens = +$('sens').value || 1; if ($('ctlMode').value !== save.ctlMode) { save.ctlMode = $('ctlMode').value; save.binds = defaultBinds(save.ctlMode); }
-  save.mouseLook = $('mouseLook').checked; save.assist = $('assist').value; save.arcade = save.assist === 'full'; save.gAssist = $('gAssist').checked; setStyle(save.style);
+  save.mouseLook = $('mouseLook').checked; save.assist = $('assist').value; save.arcade = save.assist === 'full'; save.gAssist = $('gAssist').checked; save.voice = $('voiceOn').checked; setVoice(save.voice); setStyle(save.style);
   persist(); $('settings').classList.remove('on'); applyQuality();
 });
 let resetArm = false;

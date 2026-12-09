@@ -5,8 +5,8 @@
 //  rankOf(ac): its place by rating in its own generation.
 //  notesOf(ac): what real pilots and analysts say it is good and bad at, plus strengths and weaknesses read off
 //    its numbers against the rest of its generation.
-import { AIRCRAFT } from './data.js?v=82';
-import { traitsOf } from './traits.js?v=82';
+import { AIRCRAFT } from './data.js?v=83';
+import { traitsOf } from './traits.js?v=83';
 
 const W = { speed: .2, accel: .14, turn: .2, roll: .07, hp: .11, gun: .05, radar: .11, lock: .12 };
 const TRAIT_BONUS = { tvc: .025, fbw: .015, vtol: .01, stealth: .06, heavy: -.01 };
