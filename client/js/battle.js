@@ -9,7 +9,7 @@ import { World, SECTORS, SUN_DIR } from './world.js?v=71';
 import { FX } from './fx.js?v=71';
 import { PlaneLOD } from './lod.js?v=71';
 import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=71';
-import { sfx, engineSound, engineUpdate } from './audio.js?v=71';
+import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=71';
 import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=71';
 import { makeMode, botRole, seatUsed } from './modes.js?v=71';
 import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=71';
@@ -347,7 +347,7 @@ export class Battle {
     document.removeEventListener('pointerlockchange', this._pl); document.removeEventListener('pointerlockerror', this._ple);
     removeEventListener('contextmenu', this._cm);
     if (document.pointerLockElement) document.exitPointerLock();
-    engineSound(false);
+    engineSound(false); gunUpdate(null, false, 0);
     this.mode.dispose();
     this.scene.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose?.(); });
   }
@@ -815,6 +815,7 @@ export class Battle {
 
   fireGuns(p, dt) {
     p.gunT -= dt;
+    if (p.isPlayer) gunUpdate(p.gunVoice ??= gunVoiceOf(p.ac.id, p.ac.era), p.ctl.fire && p.alive && !this.paused, dt);
     if (!p.ctl.fire || p.gunT > 0 || !p.alive) return;
     const jet = p.ac.era === 'jet';
     p.gunT = 1 / p.stats.gunRate;
@@ -833,8 +834,7 @@ export class Battle {
       if (this.camDist(pos) < 1500) this.fx.muzzle(pos, p.vel);
     }
     p.sc.gunShots += n;
-    if (p.isPlayer) sfx(jet ? 'gun' : 'mg', .7);
-    else if (this.camDist(p.pos) < 900) sfx('mg', .25);
+    if (!p.isPlayer) { const d = this.camDist(p.pos); if (d < 1200 && Math.random() < .5) gunShot(p.gunVoice ??= gunVoiceOf(p.ac.id, p.ac.era), .35 * (1 - d / 1200)); }
   }
 
   // Pending bay launches (plain data on the plane): release each when its door/ejector sequence is done.

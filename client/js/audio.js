@@ -102,3 +102,84 @@ export function engineUpdate(throttle, speedFrac, boost) {
   }
   engine.g.gain.setTargetAtTime(muted ? 0 : (.25 + throttle * .2 + (boost ? .15 : 0)), t, .1);
 }
+
+// ---------- guns: each type's own voice ----------
+// shot: a single-round report repeated at the gun's real cadence (rps): crack (noise band) + body (thump).
+// rotary: Gatling and very fast twin-barrel guns, where rounds blur into one tearing tone: a looping noise
+// band chopped at the firing rate, plus a growl at that rate, spinning up when the trigger is pulled.
+export const GUN_VOICES = {
+  mg303:   { name: '.303 / 7.7 mm machine guns', kind: 'shot', rps: 30, crack: 3400, q: 1.1, cv: .16, body: 260, bv: .05, dec: .045 },
+  mg50:    { name: '12.7 mm Browning battery', kind: 'shot', rps: 24, crack: 2600, q: .9, cv: .2, body: 190, bv: .09, dec: .06 },
+  cannon20:{ name: '20 mm cannon (Hispano, MG 151, ShVAK)', kind: 'shot', rps: 12, crack: 1700, q: .8, cv: .26, body: 130, bv: .18, dec: .1 },
+  type99:  { name: '20 mm Type 99 and 7.7 mm guns', kind: 'shot', rps: 16, crack: 2300, q: .9, cv: .22, body: 150, bv: .12, dec: .08 },
+  heavy37: { name: '37 mm cannon', kind: 'shot', rps: 6, crack: 900, q: .6, cv: .3, body: 75, bv: .4, dec: .2 },
+  mk108:   { name: '30 mm MK 108', kind: 'shot', rps: 9, crack: 1000, q: .6, cv: .3, body: 85, bv: .34, dec: .16 },
+  ns37:    { name: '37 mm N-37 and 23 mm NR-23', kind: 'shot', rps: 10, crack: 1100, q: .7, cv: .3, body: 80, bv: .32, dec: .15 },
+  nr30:    { name: '30 mm NR-30', kind: 'shot', rps: 14, crack: 1300, q: .7, cv: .3, body: 100, bv: .28, dec: .12 },
+  aden:    { name: '30 mm ADEN / DEFA revolver', kind: 'shot', rps: 22, crack: 1250, q: .7, cv: .28, body: 105, bv: .26, dec: .085 },
+  m39:     { name: '20 mm M39 revolver', kind: 'shot', rps: 25, crack: 2000, q: .8, cv: .24, body: 150, bv: .16, dec: .07 },
+  kca:     { name: '30 mm Oerlikon KCA', kind: 'shot', rps: 22, crack: 1050, q: .6, cv: .3, body: 90, bv: .32, dec: .1 },
+  bk27:    { name: '27 mm Mauser BK-27', kind: 'shot', rps: 28, crack: 1600, q: .8, cv: .27, body: 120, bv: .22, dec: .07 },
+  gsh301:  { name: '30 mm GSh-30-1', kind: 'shot', rps: 27, crack: 2200, q: 1.2, cv: .3, body: 115, bv: .24, dec: .065 },
+  m791:    { name: '30 mm 30M791 revolver', kind: 'rotary', rps: 41, band: 1500, q: .9, nv: .34, growl: .16, lp: 700, spin: .12 },
+  gsh23:   { name: '23 mm GSh-23 twin-barrel', kind: 'rotary', rps: 57, band: 1900, q: 1.1, nv: .3, growl: .12, lp: 900, spin: .05 },
+  gsh302:  { name: '30 mm GSh-30-2 twin-barrel', kind: 'rotary', rps: 50, band: 1200, q: .8, nv: .34, growl: .2, lp: 600, spin: .05 },
+  gau22:   { name: '25 mm GAU-22 four-barrel rotary', kind: 'rotary', rps: 55, band: 1700, q: 1, nv: .3, growl: .16, lp: 800, spin: .3 },
+  vulcan:  { name: '20 mm M61 Vulcan rotary', kind: 'rotary', rps: 100, band: 2300, q: 1.1, nv: .3, growl: .12, lp: 1200, spin: .35 },
+  gau8:    { name: '30 mm GAU-8 Avenger', kind: 'rotary', rps: 65, band: 700, q: .6, nv: .42, growl: .34, lp: 380, spin: .45 },
+};
+export const GUN_OF = {
+  kestrel: 'mg50', gale: 'cannon20', p400: 'heavy37', reisen: 'type99', bf109: 'cannon20', fw190: 'cannon20', yak3: 'cannon20',
+  f86: 'mg50', mig15: 'ns37', mig17: 'ns37', me262: 'mk108', meteor: 'cannon20', hunter: 'aden', mystere: 'aden', f100: 'm39',
+  mig21: 'nr30', su7: 'nr30', lightning: 'aden', draken: 'aden', f104: 'vulcan', mirage3: 'aden', mirage5: 'aden', mig25: 'gsh23',
+  f4e: 'vulcan', mig23: 'gsh23', j8: 'gsh23', mf1: 'aden', f5e: 'm39', ja37: 'kca', tornado: 'bk27', jaguar: 'aden', mig21b: 'gsh23',
+  a10: 'gau8', su25: 'gsh302', harrier: 'aden', lance: 'vulcan', tejas: 'gsh23', thunder: 'gsh23', borei: 'gsh301',
+  rafale: 'm791', f35: 'gau22', j35: 'gsh301', wraith: 'vulcan', f15: 'vulcan', mig29: 'gsh301', typhoon: 'bk27', f14: 'vulcan', j20: 'gsh301',
+  m2k: 'aden', f18: 'vulcan', gripen: 'bk27', su30: 'gsh301', j10: 'gsh23', su35: 'gsh301', kaan: 'vulcan', su75: 'gsh301', amca: 'gsh23', pfx: 'gsh23', su57: 'gsh301',
+};
+export const gunVoiceOf = (id, era) => GUN_OF[id] ?? (era === 'jet' ? 'aden' : 'mg50');
+
+function shot(V, vol) {
+  const j = .9 + Math.random() * .2;
+  noise(V.dec * 1.3, { f: V.crack * j, q: V.q, type: 'bandpass', vol: V.cv * vol, attack: .002, decay: V.dec, rate: 1.2 });
+  if (V.bv) tone(V.body * j, V.dec * 1.6, { type: 'triangle', vol: V.bv * vol, slide: -V.body * .45, attack: .002 });
+}
+// One round heard from another aircraft (distance-scaled by the caller); rotary guns give a short tear.
+export function gunShot(id, vol = 1) {
+  if (!ctx || muted) return;
+  const V = GUN_VOICES[id] ?? GUN_VOICES.aden;
+  if (V.kind === 'shot') shot(V, vol);
+  else noise(.12, { f: V.band, q: V.q, type: 'bandpass', vol: V.nv * vol * .8, attack: .01, decay: .11, rate: 1.2 });
+}
+// The player's gun, called every frame with the trigger state.
+let gunLive = null, gunWatch = null;
+export function gunUpdate(id, firing, dt) {
+  if (!ctx) return;
+  let V = GUN_VOICES[gunLive?.id ?? id] ?? GUN_VOICES.aden; const t = ctx.currentTime;
+  if (gunLive) gunLive.seen = performance.now();
+  if (gunLive && (gunLive.id !== id || !firing)) { // release: rotary guns spin down, shots just stop
+    const L = gunLive; gunLive = null;
+    if (L.rot) { L.g.gain.setTargetAtTime(0, t, .05); L.osc.frequency.setTargetAtTime(V.rps * .3, t, .12); L.chop.frequency.setTargetAtTime(V.rps * .3, t, .12); setTimeout(() => { try { L.n.stop(); L.osc.stop(); L.chop.stop(); } catch { } }, 600); }
+  }
+  if (!firing || muted) return;
+  V = GUN_VOICES[id] ?? GUN_VOICES.aden;
+  if (!gunLive) {
+    gunLive = { id, acc: 1 / V.rps, rot: V.kind === 'rotary', seen: performance.now() };
+    gunWatch ??= setInterval(() => { if (gunLive && performance.now() - gunLive.seen > 200) gunUpdate(gunLive.id, false, 0); }, 100); // no frames (paused, died, left): fall silent
+    if (gunLive.rot) { // noise band x (0.5 + 0.5 square at the firing rate) plus a sawtooth growl at the firing rate
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + .03); g.connect(master);
+      const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; n.playbackRate.value = 1.3;
+      const bf = ctx.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = V.band; bf.Q.value = V.q;
+      const am = ctx.createGain(); am.gain.value = V.nv * .55;
+      const chop = ctx.createOscillator(); chop.type = 'square'; const cg = ctx.createGain(); cg.gain.value = V.nv * .45; chop.connect(cg).connect(am.gain);
+      n.connect(bf).connect(am).connect(g);
+      const osc = ctx.createOscillator(); osc.type = 'sawtooth'; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = V.lp; const og = ctx.createGain(); og.gain.value = V.growl;
+      osc.connect(lp).connect(og).connect(g);
+      for (const o of [chop, osc]) { o.frequency.setValueAtTime(V.rps * (V.spin ? .35 : 1), t); o.frequency.linearRampToValueAtTime(V.rps, t + V.spin + .01); }
+      n.start(t, Math.random()); chop.start(t); osc.start(t);
+      Object.assign(gunLive, { g, n, chop, osc });
+      shot({ crack: V.band, q: V.q, cv: V.nv, body: V.lp * .2, bv: V.growl, dec: .08 }, 1); // the first round's bark
+    }
+  }
+  if (!gunLive.rot) { gunLive.acc += dt; const step = 1 / V.rps; let k = 0; while (gunLive.acc >= step && k++ < 4) { gunLive.acc -= step; shot(V, .9); } }
+}
