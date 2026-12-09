@@ -132,6 +132,8 @@ export class Battle {
     this.keys = {}; this.mouse = { x: 0, y: 0, locked: false, cx: 0, cy: 0, over: false };
     this.binds = bindsFrom(setup.binds); this.sens = setup.sens || 1;
     this.mouseLook = setup.mouseLook !== false; this.assist = setup.assist ?? (setup.arcade === false ? 'reduced' : 'full'); this.arcade = this.assist === 'full';
+    // extra stick pitch rate (see fly): full arcade, two thirds of it with reduced assistance, none with it off
+    this.arcadeK = { full: 1, reduced: .65, off: 0 }[this.assist] ?? 1;
     // mouse aim (War Thunder style): the mouse sets an aim direction, the jet's autopilot flies toward it
     this.aim = setup.ctlMode === 'aim' && !setup.touch; this.aimYaw = null; this.aimPitch = 0; this.lookOffY = 0; this.lookOffP = 0;
     this.camMode = 0; this.camShake = 0; this.hitFlash = 0;
@@ -474,10 +476,10 @@ export class Battle {
     tq.setFromAxisAngle(LEFT, -w.p * dt); p.q.multiply(tq);
     tq.setFromAxisAngle(UP, -w.y * dt); p.q.multiply(tq);
     tq.setFromAxisAngle(FWD, w.r * dt); p.q.multiply(tq);
-    if (this.arcade && c.p) {
+    if (this.arcadeK && c.p) {
       // Arcade handling: an extra pitch rate straight from the stick that turns the nose and the flight path
       // together (about +25°/s at full stick above corner-ish speed, fading out toward the stall), paid for in drag.
-      const ap = .45 * c.p * clamp(qn * 1.6, 0, 1) * dt;
+      const ap = .45 * this.arcadeK * c.p * clamp(qn * 1.6, 0, 1) * dt;
       const wq = tq2.copy(p.q).multiply(tq.setFromAxisAngle(LEFT, -ap)).multiply(fQ.copy(p.q).invert());
       p.vel.applyQuaternion(wq);
       tq.setFromAxisAngle(LEFT, -ap); p.q.multiply(tq);
@@ -554,9 +556,14 @@ export class Battle {
     c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 8, -1, 1) * (off < .3 ? 1 : .4); // (12 made the nose twitch with every tremor)
     // energy discipline: below corner speed ease the pull; near the stall unload (same rules as the bots)
     const vs = Math.sqrt(F.g / (F.Lk * F.CLmax * rho)), e = v / (vs * Math.sqrt(F.gmax));
-    if (!p.isPlayer || this.assist === 'full') { // (the player's instructor only nurses the energy with full assistance)
+    // full: the instructor nurses the energy like a bot; reduced: it only eases the pull below corner speed and
+    // unloads at the stall (without it a hard mouse turn bled the jet dry and mushed); off: nothing
+    if (!p.isPlayer || this.assist === 'full') {
       if (e < 1 && c.p > 0) c.p = Math.min(c.p, clamp((e - .3) / .55, .12, 1));
       if (v < vs * 1.3) c.p = Math.min(c.p, p.vel.y > 0 ? -.15 : .1);
+    } else if (this.assist === 'reduced') {
+      if (e < 1 && c.p > 0) c.p = Math.min(c.p, clamp((e - .2) / .6, .25, 1));
+      if (v < vs * 1.15) c.p = Math.min(c.p, p.vel.y > 0 ? -.1 : .15);
     }
     return off;
   }
