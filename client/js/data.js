@@ -317,6 +317,13 @@ export const AIRCRAFT = [
     paint: { base: 0x8d98a3, trim: 0x5b6670, accent: 0x29b6f6, metal: 0.35, rough: 0.45 },
   },
   {
+    id: 'tejas', gen: 'g45', name: 'HAL Tejas Mk1A', era: 'jet', price: 15500,
+    inspired: 'India\'s light combat aircraft (Tejas Mk1A type): small tailless cranked delta with an AESA radar, Astra and R-73 missiles. Very agile and quick to roll, light on fuel and payload.',
+    real: { speed: 'Mach 1.6', ceiling: '15,240 m', guns: '1 × 23 mm GSh-23' },
+    stats: { speed: 330, accel: 72, turn: 1.72, roll: 5.1, hp: 140, gun: 15, ordnance: 'missiles', lock: 1.3, radar: 5200 },
+    paint: { base: 0x9aa3ab, trim: 0x5d6873, accent: 0xff9933, metal: 0.25, rough: 0.5 },
+  },
+  {
     id: 'thunder', gen: 'g45', name: 'JF-17 Thunder', era: 'jet', price: 7000,
     inspired: 'Light multirole jet (JF-17 type): diverterless side intakes, LERX, single tall fin, nimble and cheap to run.',
     real: { speed: 'Mach 1.6', ceiling: '16,900 m', guns: '1 × 23 mm twin-barrel' },
@@ -448,6 +455,20 @@ export const AIRCRAFT = [
     real: { speed: 'Mach 1.8', ceiling: '16,500 m', guns: '1 × 30 mm' },
     stats: { speed: 340, accel: 74, turn: 1.6, roll: 4.8, hp: 150, gun: 18, ordnance: 'missiles', lock: 1.3, radar: 5600 },
     paint: { base: 0x8d959c, trim: 0x4f575f, accent: 0x2a5fb0, metal: 0.15, rough: 0.6 },
+  },
+  {
+    id: 'amca', gen: 'g5', name: 'HAL AMCA', era: 'jet', price: 22500,
+    inspired: 'India\'s planned stealth fighter (AMCA type): twin engines, caret intakes, diamond wing, canted fins and an internal bay for Astra missiles. Figures are design estimates.',
+    real: { speed: 'Mach 1.8', ceiling: '16,000 m', guns: '1 × 23 mm' },
+    stats: { speed: 350, accel: 76, turn: 1.66, roll: 4.6, hp: 170, gun: 16, ordnance: 'missiles', lock: 1.25, radar: 5800 },
+    paint: { base: 0x868e96, trim: 0x565e66, accent: 0xff9933, metal: 0.15, rough: 0.6 },
+  },
+  {
+    id: 'pfx', gen: 'g5', name: 'PFX (Project AZM)', era: 'jet', price: 22000,
+    inspired: 'Pakistan\'s planned stealth fighter (Project AZM, once called PFX): twin engines, chined nose, DSI intakes, canted fins and internal bays, shown so far only as concept models. Figures are guesses.',
+    real: { speed: 'Mach 1.8 (planned)', ceiling: '16,000 m (planned)', guns: 'internal cannon (planned)' },
+    stats: { speed: 348, accel: 75, turn: 1.64, roll: 4.6, hp: 170, gun: 16, ordnance: 'missiles', lock: 1.25, radar: 5800 },
+    paint: { base: 0x8a929a, trim: 0x4f575f, accent: 0x01411c, metal: 0.15, rough: 0.6 },
   },
   {
     id: 'su57', gen: 'g5', name: 'Su-57 Felon', era: 'jet', price: 23000,

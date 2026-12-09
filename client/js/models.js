@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=68';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=68';
-import { resolveLivery, liveryKey } from './livery.js?v=68';
-import { Stamper } from './decals.js?v=68';
-import { byId, defaultParts } from './data.js?v=68';
-import { storeParts, storeDims } from './storegeo.js?v=68';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=68';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=69';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=69';
+import { resolveLivery, liveryKey } from './livery.js?v=69';
+import { Stamper } from './decals.js?v=69';
+import { byId, defaultParts } from './data.js?v=69';
+import { storeParts, storeDims } from './storegeo.js?v=69';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=69';
 
 const D = Math.PI / 180;
 
@@ -1992,6 +1992,34 @@ JET_CFG.su75 = (() => {
     wing: { ...B.wing, ...pan(B.wing.s0, 5.9, B.wing.le0 + .3, 40, 1.5, -10) },
     irst: [0, .55, 6.6] };
 })();
+// HAL Tejas Mk1A: L 13.2, span 8.2 (published). Small tailless cranked delta: slim pointed radome on a probe,
+// bubble canopy into a spine, Y-duct side intakes tucked under the wing roots, compound delta (62 degrees
+// inboard, 50 outboard), one fin. Built on the Mirage 2000 body scaled to its size.
+JET_CFG.tejas = (() => {
+  const B = scaleJet(JET_CFG.m2k, 13.2 / 14.36, 8.2 / 9.13, .95);
+  return { ...B, probe: [.28, .55, 5.2, 3.8],
+    inlets: [{ rake: [.25, 0], face: .82, st: [
+      { z: 1.6, x: .6, y: -.28, w: .22, ht: .3, hb: .3, n: 2.4 }, { z: 1.2, x: .61, y: -.28, w: .23, ht: .31, hb: .31, n: 2.4 }, { z: 0, x: .56, y: -.24, w: .2, ht: .28, hb: .28, n: 2.2 },
+      { z: -1.4, x: .4, y: -.15, w: .12, ht: .16, hb: .16 }, { z: -2.2, x: .3, y: -.1, w: .03, ht: .04, hb: .04 }] }],
+    wing: { y: -.05, ...pan(.75, 4.1, -.45, 50, .5, -2) },
+    lerx: { s0: .55, s1: 1.9, le0: 2.3, le1: -1.05, c0: 6.4, c1: 3.6 } };
+})();
+// HAL AMCA: L 17.6, span 11.13 (published design figures). India's twin-engine stealth fighter: chined nose,
+// caret side intakes, diamond wing, two canted fins and all-moving stabilisers, internal bay.
+// Built on the Raptor body scaled to its size, with a smaller wing and fins.
+JET_CFG.amca = (() => {
+  const B = scaleJet(JET_CFG.wraith, 17.6 / 18.9, 11.13 / 13.56 * 1.05, .98);
+  return { ...B, wing: { ...B.wing, ...pan(B.wing.s0, 5.57, B.wing.le0, 42, 1.2, -12) },
+    tails: [fin(1.5, .66, -26 * D, 2.55, -3.6, 35, 1.3, -15), fin(-1.5, .66, 26 * D, 2.55, -3.6, 35, 1.3, -15)] };
+})();
+// PFX / Project AZM: Pakistan's planned stealth fighter, known only from concept models: twin engines, a long
+// chined nose, side DSI intakes, a swept diamond wing with LERX, all-moving stabilisers and two canted fins.
+// Built on the J-35 body stretched to about 18.5 m.
+JET_CFG.pfx = (() => {
+  const B = scaleJet(JET_CFG.j35, 18.5 / 17.3, 12.2 / 11.5, 1.0);
+  return { ...B, wing: { ...B.wing, ...pan(B.wing.s0, 6.1, B.wing.le0 + .3, 44, 1.3, -8) },
+    lerx: { s0: .9, s1: B.wing.s0 + .2, le0: 3.8, le1: B.wing.le0 + .2, c0: 4.6, c1: 3.2 } };
+})();
 const MARKS = {
   kestrel: { modex: '44', code: 'KS', fin: 'band' },
   gale: { modex: '12', code: 'GL', fin: 'band' },
@@ -2031,6 +2059,9 @@ const MARKS = {
   mig23: { modex: '23', code: 'FG', serial: '2323', fin: 'bolt', tint: 0x8a3b3b },
   kaan: { modex: '01', code: 'KN', serial: '28-001', fin: 'bar', lowvis: true },
   su75: { modex: '75', code: 'CM', serial: '0175', fin: 'bolt', lowvis: true },
+  tejas: { modex: 'LA-5', code: 'LA', serial: 'LA-5025', fin: 'bolt', tint: 0x3b5fa8 },
+  amca: { modex: 'AM-1', code: 'AM', serial: 'AM-001', fin: 'bar', lowvis: true },
+  pfx: { modex: '01', code: 'AZ', serial: 'AZM-01', fin: 'bar', lowvis: true },
   j10: { modex: '101', code: 'JC', serial: '10-101', fin: 'stripes' },
   rafale: { modex: '113', code: 'RC', serial: '113-RC', fin: 'checker' },
   f35: { modex: '035', code: 'LV', serial: '19-5035', fin: 'bar', lowvis: true },

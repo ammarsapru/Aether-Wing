@@ -54,6 +54,8 @@ export const ARSENAL = {
     note: 'Early French radar missile: the launcher must keep the target locked.', counter: 'Beam it and drop chaff; break the launcher\'s lock.' }),
   skyflash: A({ type: 'radar', name: 'Skyflash', nat: 'UK', len: 3.68, r: .1, look: { mid: 'big', tail: 'big' }, sarh: true, range: 1.0, chaffK: .85, notchK: 1.1,
     note: 'British Sparrow development with a better seeker; the launcher must keep its lock.', counter: 'Break the shooter\'s lock, chaff, or notch it low.' }),
+  astra:  A({ type: 'radar', name: 'Astra Mk1', nat: 'IN', len: 3.57, r: .089, look: { mid: 'clip', tail: 'clip' }, range: 1.1, chaffK: .75, notchK: .95,
+    note: 'Indian active-radar missile, fire and forget.', counter: 'Chaff and a notch when it goes active; or outrun it.' }),
   aim7m:  A({ type: 'radar', name: 'AIM-7M Sparrow', nat: 'US', len: 3.66, r: .1, look: { mid: 'big', tail: 'big' }, sarh: true, range: 1.05, chaffK: .8, notchK: 1.2,
     note: 'Semi-active: your radar must keep the lock until impact.', counter: 'Break the shooter\'s lock, chaff, or turn 90° to its path (notch) low over the ground.' }),
   aim120c: A({ type: 'radar', name: 'AIM-120C AMRAAM', nat: 'US', len: 3.66, r: .089, look: { mid: 'clip', tail: 'clip' }, range: 1.15, chaffK: .75, notchK: .9,
@@ -203,6 +205,9 @@ export const ARMS = {
   su35:    { pairs: [4, 4, 4], w: { r73: 0, r74m: 1, r27er: 0, r77: 1, r77m: 2, fab500: 0, kab500l: 1, kh29t: 1, kh38mt: 2 } },
   kaan:    { pairs: [3, 3, 3], w: { iris_t: 0, aim120c: 0, meteor: 1, mk82: 0, gbu12: 1, gbu31: 2 } },
   su75:    { pairs: [3, 3, 3], w: { r73: 0, r77: 0, r74m: 1, r77m: 2, kab500s: 1, kh38mt: 2 } },
+  tejas:   { pairs: [3, 4, 4], w: { r73: 0, astra: 1, s8: 0, fab500: 0, kab500l: 1 } },
+  amca:    { pairs: [3, 3, 3], w: { r73: 0, astra: 0, meteor: 1, kab500l: 1 } },
+  pfx:     { pairs: [3, 3, 3], w: { pl10: 0, sd10: 0, pl15e: 1, lt2: 1, cm400: 2 } },
   su57:    { pairs: [3, 3, 3], w: { r74m: 0, r77: 0, r77m: 1, r37m: 2, kab500s: 1, kh38mt: 1 } },
 };
 
