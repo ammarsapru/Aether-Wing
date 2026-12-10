@@ -599,6 +599,26 @@ html.land #onlineBtn,html.land #freeBtn,html.land #statsBtn{height:36px;font-siz
 #controls{z-index:70}
 </style>
 
-<script type="module" src="./js/main.js?v=84"></script>
+<script>
+// Boot watchdog: if a script fails to load or throws before the hangar opens, say so on the loading
+// screen (with the reason) instead of spinning forever, and offer a reload.
+(function () {
+  var errs = [], t0 = Date.now();
+  function show(msg) {
+    var L = document.getElementById('loading'); if (!L || L.classList.contains('out')) return;
+    var box = document.getElementById('bootErr');
+    if (!box) { box = document.createElement('div'); box.id = 'bootErr'; box.style.cssText = 'max-width:min(560px,90vw);text-align:center;font:500 13px/1.5 system-ui;color:#ffd3a1;margin-top:8px'; L.appendChild(box); }
+    box.innerHTML = msg + '<br><button onclick="location.reload()" style="margin-top:10px;padding:8px 18px;border-radius:8px;border:1px solid #4fd2ff;background:rgba(79,210,255,.18);color:#fff;font:600 14px system-ui;cursor:pointer">Reload</button>';
+  }
+  window.addEventListener('error', function (e) {
+    var src = e.target && (e.target.src || e.target.href);
+    errs.push(src ? (/main\.js/.test(src) ? 'the game scripts did not load (usually the 3D engine from cdn.jsdelivr.net is blocked or the connection dropped)' : 'Could not load ' + src.split('?')[0].split('/').slice(-2).join('/')) : (e.message || 'Script error'));
+    show('Something stopped the game from starting: <b>' + errs[errs.length - 1] + '</b>');
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) { errs.push(String(e.reason && e.reason.message || e.reason)); show('Something stopped the game from starting: <b>' + errs[errs.length - 1] + '</b>'); });
+  setTimeout(function () { show(errs.length ? 'Something stopped the game from starting: <b>' + errs.join(' · ') + '</b>' : 'This is taking longer than usual. The 3D engine loads from cdn.jsdelivr.net, so a slow or blocked connection to it will hold the hangar here.'); }, 25000);
+})();
+</script>
+<script type="module" src="./js/main.js?v=85"></script>
 </body>
 </html>

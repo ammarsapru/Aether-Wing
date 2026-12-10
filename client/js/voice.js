@@ -1,7 +1,7 @@
 // Cockpit voice warning system ("Betty"): short spoken callouts through the browser's speech engine.
 // Presentation only, so nothing here touches game state. Higher-priority calls cut off lower ones and
 // each phrase has its own cooldown so the cockpit never chatters.
-import { muted } from './audio.js?v=84';
+import { muted } from './audio.js?v=85';
 
 const SAY = {
   //            English                    Russian (eastern jets, when a Russian voice exists)   priority  cooldown s
@@ -25,17 +25,17 @@ const SAY = {
 
 let on = true, voices = [], en = null, ru = null, curPri = -1, curEnd = 0;
 const last = {};
-const syn = typeof speechSynthesis !== 'undefined' ? speechSynthesis : null;
+let syn = null; try { syn = typeof speechSynthesis !== 'undefined' ? speechSynthesis : null; } catch { syn = null; }
 
 function pick() {
-  voices = syn?.getVoices() ?? [];
+  try { voices = syn?.getVoices() ?? []; } catch { voices = []; }
   const of = l => voices.filter(v => v.lang?.toLowerCase().startsWith(l));
   // a clear female voice reads most like a real warning system; fall back to any voice of the language
   const fem = /female|zira|samantha|susan|hazel|karen|moira|tessa|serena|aria|jenny|libby|sonia|victoria|google us english|google uk english female|milena|irina|katya/i;
   const enV = of('en'); en = enV.find(v => fem.test(v.name)) ?? enV.find(v => /en-us/i.test(v.lang)) ?? enV[0] ?? null;
   const ruV = of('ru'); ru = ruV.find(v => fem.test(v.name)) ?? ruV[0] ?? null;
 }
-if (syn) { pick(); syn.onvoiceschanged = pick; }
+try { if (syn) { pick(); syn.onvoiceschanged = pick; } } catch { syn = null; }
 
 export function setVoice(v) { on = v !== false; if (!on) syn?.cancel(); }
 export const voiceOn = () => on;
@@ -55,6 +55,6 @@ export function callout(key, eastern = false) {
   u.rate = 1.18; u.pitch = 1.05; u.volume = .9;
   curPri = pri; curEnd = now + .25 + u.text.length * .065;
   u.onend = () => { curPri = -1; };
-  syn.speak(u);
+  try { syn.speak(u); } catch { }
 }
 export function hush() { syn?.cancel(); curPri = -1; }
