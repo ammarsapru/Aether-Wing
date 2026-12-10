@@ -2,15 +2,57 @@
 // animated scenery. Each stage (see stages.js) supplies its palette, terrain and a builder.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAGE_DEFS, STAGES } from './stages.js?v=38';
-import { toonOn } from './materials.js?v=38';
-import { Q } from './quality.js?v=38';
+import { STAGE_DEFS, STAGES } from './stages.js?v=85';
+import { toonOn } from './materials.js?v=85';
+import { Q } from './quality.js?v=85';
 
 export { STAGES };
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
 export const SECTORS = [-8000, -4000, 0, 4000, 8000].map((x, i) => new THREE.Vector3(x, 0, (i % 2 ? 900 : -900)));
 export const EXT = 16000;
 const GN = 321, GS = (2 * EXT) / (GN - 1);
+
+// Ground detail the 100 m heightfield can't carry: world-space noise at several scales (fields of tone,
+// patches, grain), rock strata and streaks on steep faces, darker gullies, and a sparkle of snow and sand
+// at grazing light. Pure shader work, so it costs no geometry and reads at low level and from altitude.
+function terrainDetail(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vWp; varying vec3 vWn;
+float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 q = vWp.xz; float d = length(vWp - cameraPosition);
+  float big = tn(q * .0021) * .55 + tn(q * .0067) * .45;                 // fields of tone, a few hundred metres
+  float mid = tn(q * .031) * .6 + tn(q * .083) * .4;                     // patches and scrub
+  float fine = tn(q * .37) * .5 + tn(q * 1.3) * .5;                      // grain, only up close
+  float slope = 1.0 - clamp(vWn.y, 0.0, 1.0);
+  float steep = smoothstep(.28, .55, slope);
+  float strata = smoothstep(.2, .8, .5 + .5 * sin(vWp.y * .09 + tn(q * .004) * 9.0));       // rock bands following the height
+  float streak = tn(vec2(q.x * .05 + q.y * .05, vWp.y * .011));          // fall-line streaks on cliffs
+  float wet = water(vWp.y);
+  float k = mix(.86, 1.12, big) * mix(.9, 1.08, mid) * mix(1.0, mix(.93, 1.06, fine), 1.0 - smoothstep(300.0, 1500.0, d));
+  // grass: blade grain, clumps and dry patches on green, gentle ground, strongest up close
+  float grassy = smoothstep(.01, .06, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * (1.0 - steep);
+  float nearG = 1.0 - smoothstep(80.0, 900.0, d);
+  float blades = tn(q * vec2(7.0, 1.6)) * .5 + tn(q.yx * vec2(6.1, 1.8) + 7.0) * .5;
+  k *= mix(1.0, mix(.8, 1.12, blades) * mix(.9, 1.07, tn(q * .45)), grassy * nearG);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.14, 1.06, .74), grassy * smoothstep(.6, .78, tn(q * .011)) * .45);
+  k *= mix(1.0, mix(.88, 1.05, strata) * mix(.84, 1.04, streak), steep);
+  diffuseColor.rgb *= k * mix(1.0, .82, wet);
+  // snow on high, gentle ground stays bright
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .97, 1.0), smoothstep(.82, .9, dot(diffuseColor.rgb, vec3(.333))) * (1.0 - steep) * .35);
+}`);
+    sh.fragmentShader = sh.fragmentShader.replace('varying vec3 vWp; varying vec3 vWn;', 'varying vec3 vWp; varying vec3 vWn;\nfloat water(float y){ return 1.0 - smoothstep(-2.0, 6.0, y); }');
+  };
+  mat.customProgramCacheKey = () => 'terrainDetail';
+}
 
 // ---------- shapes ----------
 const SHAPES = {
@@ -22,7 +64,79 @@ const SHAPES = {
   coneT: () => new THREE.ConeGeometry(.5, 1, 10, 1, true), // trees: the base sits 2 m under the ground, so no cap
   sphere: () => new THREE.SphereGeometry(.5, 16, 12),
   blob: () => new THREE.IcosahedronGeometry(.5, 1),
+  pine: () => treeGeo('pine'), broad: () => treeGeo('broad'),
 };
+// Trees in a unit box (height 1 centred on 0, ~1 wide; the base sits 2 m under the ground), with vertex
+// shade: a short trunk, then tiers of boughs (conifers) or clustered crowns (broadleaf), darker inside and
+// lower down and lit at the tips. Times the instance colour, so each stage keeps its own greens.
+function treeGeo(kind) {
+  const parts = [], r = rng(kind === 'pine' ? 5 : 9);
+  const add = (g, x, y, z, shade) => { g = g.index ? g.toNonIndexed() : g; g.translate(x, y, z); g.userData.shade = shade; parts.push(g); };
+  if (kind === 'pine') {
+    add(new THREE.CylinderGeometry(.035, .05, .3, 6), 0, -.35, 0, 'trunk');
+    [[.5, .42, -.14], [.4, .38, .08], [.29, .32, .28], [.16, .24, .4]].forEach(([rad, h, y]) => add(new THREE.ConeGeometry(rad, h, 9, 1), 0, y, 0, 'leaf'));
+  } else {
+    add(new THREE.CylinderGeometry(.04, .065, .42, 6), 0, -.29, 0, 'trunk');
+    [[0, .2, 0, .3], [.18, .06, .09, .23], [-.17, .07, -.08, .24], [.05, .08, -.19, .21], [-.06, .33, .07, .19], [.12, .28, -.05, .17]]
+      .forEach(([x, y, z, rad]) => add(new THREE.IcosahedronGeometry(rad, 1), x, y, z, 'leaf'));
+  }
+  for (const g of parts) {
+    const P = g.attributes.position, col = new Float32Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) {
+      let k;
+      if (g.userData.shade === 'trunk') k = [.42, .33, .26];
+      else { const y = P.getY(i), out = Math.hypot(P.getX(i), P.getZ(i)); const v = (.62 + .3 * (y + .5) + .35 * out) * (.9 + .2 * r()); k = [v * .96, v, v * .9]; }
+      col[i * 3] = k[0]; col[i * 3 + 1] = k[1]; col[i * 3 + 2] = k[2];
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(a)) g.deleteAttribute(a);
+  }
+  return mergeGeometries(parts);
+}
+// Grass tufts round the camera when it is low: three crossed blades each, placed on a jittered grid in
+// the cells near the camera where the ground is green and gentle, re-dealt as the camera moves. Render only.
+class GrassField {
+  constructor(world, scene) {
+    this.w = world; this.N = 16000; this.R = 140; this.cell = 20; this.key = '';
+    const blades = [];
+    for (let k = 0; k < 7; k++) { // thin blades leaning out from the centre of the tuft
+      const g = new THREE.BufferGeometry(), a = k * 2.4, c = Math.cos(a), sn = Math.sin(a), ox = c * .18, oz = sn * .18, w = .07, h = .7 + (k % 3) * .17, lean = .35 + (k % 2) * .25;
+      g.setAttribute('position', new THREE.Float32BufferAttribute([ox - sn * w, 0, oz + c * w, ox + sn * w, 0, oz - c * w, ox + c * lean, h, oz + sn * lean], 3)); g.computeVertexNormals();
+      g.setAttribute('color', new THREE.Float32BufferAttribute([.55, .6, .5, .55, .6, .5, 1.1, 1.15, .95], 3)); blades.push(g);
+    }
+    const geo = mergeGeometries(blades); geo.computeVertexNormals();
+    // normals straight up: blades are lit like the ground they stand on (no dark backs)
+    const Nn = geo.attributes.normal; for (let i = 0; i < Nn.count; i++) Nn.setXYZ(i, 0, 1, 0);
+    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+    this.im = new THREE.InstancedMesh(geo, this.mat, this.N); this.im.count = 0; this.im.frustumCulled = false;
+    this.im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.N * 3), 3);
+    scene.add(this.im);
+  }
+  update(cam) {
+    const W = this.w, x0 = cam.position.x, z0 = cam.position.z, agl = cam.position.y - W.height(x0, z0);
+    if (agl > 260) { this.im.visible = false; return; }
+    this.im.visible = true;
+    const C = this.cell, key = Math.round(x0 / C) + ',' + Math.round(z0 / C);
+    if (key === this.key) return; this.key = key;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), tint = new THREE.Color();
+    const gx = Math.round(x0 / C), gz = Math.round(z0 / C), n = Math.ceil(this.R / C), per = Math.floor(this.N / ((2 * n + 1) ** 2 * .8));
+    let i = 0;
+    for (let cj = -n; cj <= n && i < this.N; cj++) for (let ci = -n; ci <= n && i < this.N; ci++) {
+      if (ci * ci + cj * cj > n * n) continue;
+      const cx = (gx + ci) * C, cz = (gz + cj) * C;
+      const gc = W.groundColor(cx, cz, col); if (!gc || col.g < col.r * 1.02 || col.g < col.b * 1.05 || W.slopeAt(cx, cz) > .25 || W.height(cx, cz) < 3) continue;
+      if (W.pads.length && W.onPad(cx, cz, 20)) continue;
+      let h = (Math.imul(gx + ci, 73856093) ^ Math.imul(gz + cj, 19349663)) >>> 0;
+      const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0) / 4294967296);
+      for (let k = 0; k < per && i < this.N; k++) {
+        const x = cx + (rnd() - .5) * C, z = cz + (rnd() - .5) * C, y = W.height(x, z) - .05, s = .8 + rnd() * 1.1;
+        q.setFromAxisAngle(Y, rnd() * 6.28); m4.compose(v.set(x, y, z), q, sc.set(s * .9, s * (.7 + rnd() * .6), s * .9));
+        this.im.setMatrixAt(i, m4); this.im.setColorAt(i, tint.copy(col).multiplyScalar(.95 + rnd() * .3)); i++;
+      }
+    }
+    this.im.count = i; this.im.instanceMatrix.needsUpdate = true; this.im.instanceColor.needsUpdate = true;
+  }
+}
 
 // Shape with one or more arched openings, extruded. Base at y=0, centred on x, depth along z.
 export function gateGeo(w, h, d, holes, segs = 10) {
@@ -64,10 +178,12 @@ function windowShader(m, night) {
           float win = step(0.16, f.x) * step(f.x, 0.84) * step(0.2, f.y) * step(f.y, 0.86);
           float far = smoothstep(0.1, 0.3, fw);
           float rnd = fract(sin(dot(id + floor(vWP.xz / 40.0) * 7.0, vec2(12.9898, 78.233))) * 43758.5453);
-          float lit = mix(win * step(0.5, rnd), 0.22, far);
+          float lit = mix(win * step(0.5, rnd), 0.16, far);
           win = mix(win, 0.5, far);
           diffuseColor.rgb *= mix(1.0, 0.68, win);
-          totalEmissiveRadiance += lit * uNight * vec3(1.0, 0.74, 0.4) * 0.8;
+          // mostly warm interiors, some cool office light; far away the blend of both
+          vec3 wc = mix(vec3(1.0, 0.74, 0.4), vec3(0.62, 0.8, 1.0), mix(step(0.82, rnd), 0.3, far));
+          totalEmissiveRadiance += lit * uNight * wc * 0.8;
         }`);
   };
   m.customProgramCacheKey = () => 'win';
@@ -83,13 +199,14 @@ function makeMats(night) {
     metal: std({ roughness: .4, metalness: .7 }),
     gold: std({ roughness: .3, metalness: 1, color: 0xffd27a }),
     leaf: std({ roughness: .95 }),
+    tree: std({ roughness: .95, vertexColors: true }),
     cloth: std({ roughness: .8, side: THREE.DoubleSide }),
     emis: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     blink: new THREE.MeshBasicMaterial({ color: 0xff3030 }),
   };
 }
 
-import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=38';
+import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=85';
 export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 
 export class World {
@@ -170,6 +287,14 @@ export class World {
         P.h ??= Math.max(25, D.height(P.x, P.z));
         const dx = Math.max(0, Math.abs(x - P.x) - P.hx), dz = Math.max(0, Math.abs(z - P.z) - P.hz);
         h = lerp(P.h, h, smooth(0, P.blend, Math.hypot(dx, dz)));
+        if (P.app) { // approach corridor: no hill reaches above ~2.3 deg from the runway end for 7 km out
+          const d = (z - P.z) * P.app - P.hz;
+          if (d > -P.blend && d < 9000) {
+            const lw = 1 - smooth(320, 900, Math.abs(x - P.x)); // ease the ground to the runway height over ~4 km
+            h = lerp(h, lerp(P.h, h, smooth(200, 4500, d)), lw);
+            h = Math.min(h, P.h + Math.max(0, d) * .04 + Math.max(0, Math.abs(x - P.x) - 320) * .35 + Math.max(0, d - 7000) * .3);
+          }
+        }
       }
       H[j * GN + i] = h;
     }
@@ -186,9 +311,12 @@ export class World {
       const x = p.getX(k), z = p.getZ(k), h = p.getY(k), slope = 1 - n.getY(k);
       D.color(x, z, h, slope, c);
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+      { const i = Math.round((x + EXT) / GS), j = Math.round((z + EXT) / GS), q = (j * GN + i) * 3; (this.gcol ??= new Float32Array(GN * GN * 3)); this.gcol[q] = c.r; this.gcol[q + 1] = c.g; this.gcol[q + 2] = c.b; }
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.mapPix = this.mapPixels(p, n, col);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });
+    terrainDetail(mat);
     this.terrainMat = mat;
     this.terrainChunks(g, mat);
     // trees
@@ -201,9 +329,10 @@ export class World {
         const o = D.tree(x, z, h, sl, r);
         if (o) list[o.type].push([x, h, z, o.s, o.c]);
       }
+      const r2 = rng(78);
       for (const type of ['cone', 'blob']) for (const [x, h, z, s, cc] of list[type]) {
         const tall = type === 'cone' ? s * 2.6 : s * 1.1;
-        this.add(type === 'cone' ? 'coneT' : type, 'leaf', x, h + tall / 2 - 2, z, s, tall, s, 0, cc, false);
+        this.add(type === 'cone' ? 'pine' : 'broad', 'tree', x, h + tall / 2 - 2, z, s, tall, s, r2() * 6.28, cc, false);
       }
     }
   }
@@ -247,12 +376,38 @@ export class World {
     g.dispose();
     this.terrainMesh = this.chunks[0].levels[0]; // (kept for callers that only want the material)
   }
+  // Top-down map image (GN x GN RGBA, row j = world z, column i = world x): the terrain's own ground
+  // colours, hill-shaded from the north-west, water tinted by depth, plus faint contour lines.
+  mapPixels(p, n, col) {
+    const px = new Uint8ClampedArray(GN * GN * 4), W = this.pal.water || {}, H = this.hgrid;
+    const deep = new THREE.Color(W.deep ?? 0x0d4f7a), shal = new THREE.Color(W.shallow ?? 0x2bb3b0), c = new THREE.Color();
+    const L = new THREE.Vector3(.55, .75, .4).normalize(), srgb = v => 255 * Math.pow(Math.min(1, Math.max(0, v)), 1 / 2.2);
+    for (let k = 0; k < p.count; k++) {
+      const i = Math.round((p.getX(k) + EXT) / GS), j = Math.round((p.getZ(k) + EXT) / GS), h = H[j * GN + i];
+      let sh = .55 + .75 * Math.max(0, n.getX(k) * L.x + n.getY(k) * L.y + n.getZ(k) * L.z);
+      if (h < 0) { c.copy(shal).lerp(deep, Math.min(1, -h / 50)); sh = 1; }
+      else c.setRGB(col[k * 3], col[k * 3 + 1], col[k * 3 + 2]);
+      // contour every 100 m
+      const hn = [H[j * GN + Math.min(GN - 1, i + 1)], H[Math.min(GN - 1, j + 1) * GN + i]];
+      if (h > 0 && hn.some(v => Math.floor(v / 100) !== Math.floor(h / 100))) sh *= .82;
+      const o = (j * GN + i) * 4;
+      px[o] = srgb(c.r * sh); px[o + 1] = srgb(c.g * sh); px[o + 2] = srgb(c.b * sh); px[o + 3] = 255;
+    }
+    return { px, n: GN, gs: GS, ext: EXT };
+  }
   height(x, z) {
     const fx = (x + EXT) / GS, fz = (z + EXT) / GS;
     if (fx < 0 || fz < 0 || fx >= GN - 1 || fz >= GN - 1) return -60;
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, H = this.hgrid;
     const a = H[j * GN + i], b = H[j * GN + i + 1], c = H[(j + 1) * GN + i], d = H[(j + 1) * GN + i + 1];
     return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+  }
+  // the ground's paint at (x, z): the nearest heightfield vertex colour (for the grass)
+  groundColor(x, z, out) {
+    if (!this.gcol) return null;
+    const i = Math.round((x + EXT) / GS), j = Math.round((z + EXT) / GS);
+    if (i < 0 || j < 0 || i >= GN || j >= GN) return null;
+    const q = (j * GN + i) * 3; return out.setRGB(this.gcol[q], this.gcol[q + 1], this.gcol[q + 2]);
   }
   slopeAt(x, z) {
     const e = 60, dx = this.height(x + e, z) - this.height(x - e, z), dz = this.height(x, z + e) - this.height(x, z - e);
@@ -261,7 +416,8 @@ export class World {
 
   // ---------- instanced scenery ----------
   // shape at centre (x,y,z) with size (sx,sy,sz), turned rotY around the vertical axis.
-  onPad(x, z, m = 0) { return this.pads.some(P => Math.abs(x - P.x) < P.hx + m && Math.abs(z - P.z) < P.hz + m); }
+  onPad(x, z, m = 0) { return this.pads.some(P => Math.abs(x - P.x) < P.hx + m && Math.abs(z - P.z) < P.hz + m) || this.inApproach(x, z, m); }
+  inApproach(x, z, m = 0) { return this.pads.some(P => { if (!P.app) return false; const d = (z - P.z) * P.app - P.hz; return d > -m && d < 7000 && Math.abs(x - P.x) < 320 + m; }); }
   add(shape, mat, x, y, z, sx, sy, sz, rotY = 0, color = 0xffffff, collide = true) {
     if (this.pads.length && this.onPad(x, z, Math.max(sx, sz) / 2 + 30)) return; // keep scenery off the airbases
     const key = shape + '|' + mat;
@@ -686,6 +842,7 @@ export class World {
     this.skyMesh.position.copy(cam.position);
     for (const f of this.anims) f(dt, this.t, cam);
     this.cull(cam);
+    if (this.gcol && Q.name !== 'low') (this.grass ??= new GrassField(this, this.scene)).update(cam);
     if (this.cloudGroup) { const g = this.cloudGroup.geometry; g.instanceCount = Q.name === 'low' ? Math.ceil(g.userData.n * .6) : g.userData.n; }
   }
 }

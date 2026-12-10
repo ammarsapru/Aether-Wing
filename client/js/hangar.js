@@ -1,11 +1,13 @@
-import { view, pt, local } from './view.js?v=38';
+import { view, pt, local } from './view.js?v=85';
 // Hangar scene: turntable, lighting, and the part assembly animations.
 import * as THREE from 'three';
-import { buildPart } from './models.js?v=38';
-import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=38';
-import { makeMaterials, holoMaterial, softTexture } from './materials.js?v=38';
-import { byId, slotsFor } from './data.js?v=38';
-import { sfx } from './audio.js?v=38';
+import { buildPart, liveryMaterials } from './models.js?v=85';
+import { resolveLivery, liveryKey } from './livery.js?v=85';
+import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=85';
+import { holoMaterial, softTexture, repaint } from './materials.js?v=85';
+import { byId, slotsFor } from './data.js?v=85';
+import { sfx } from './audio.js?v=85';
+import { buildBay, BAYS, HALL } from './hangarbay.js?v=85';
 
 const ease = {
   outBack: t => { const c = 1.9; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; },
@@ -82,13 +84,14 @@ export class Hangar {
   constructor(renderer) {
     this.renderer = renderer;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b0e12);
-    this.scene.fog = new THREE.Fog(0x0b0e12, 30, 70);
+    this.scene.background = new THREE.Color(0x10151b);
+    this.scene.fog = new THREE.Fog(0x1a222c, 70, 210);
     const pm = new THREE.PMREMGenerator(renderer);
     this.env = pm.fromScene(envScene(), 0.04).texture;
     this.scene.environment = this.env;
-    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
-    this.orbit = { yaw: -2.3, pitch: 0.22, dist: 25, target: new THREE.Vector3(0, .2, 0), tYaw: -2.3, tPitch: .22, tDist: 25, tTarget: new THREE.Vector3(0, .2, 0), idle: 0 };
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
+    this.intro = 3.2; // opening shot: the whole hall, then in to the jet
+    this.orbit = { yaw: .5, pitch: 0.28, dist: 62, target: new THREE.Vector3(0, .2, 0), tYaw: -2.3, tPitch: .22, tDist: 25, tTarget: new THREE.Vector3(0, .2, 0), idle: 0 };
     this.anims = [];
     this.parts = {};
     this.slot = null;
@@ -99,7 +102,7 @@ export class Hangar {
 
   build() {
     const s = this.scene;
-    s.add(new THREE.HemisphereLight(0x9fb4d0, 0x1a1410, 0.6));
+    s.add(new THREE.HemisphereLight(0xb4c8e0, 0x2a2218, 1.1));
     const key = new THREE.SpotLight(0xfff1dd, 260, 70, 0.6, 0.6, 1.5);
     key.position.set(8, 16, 10); key.castShadow = true; key.shadow.mapSize.setScalar(2048); key.shadow.bias = -0.0002; key.shadow.normalBias = 0.02;
     s.add(key); s.add(key.target);
@@ -107,9 +110,7 @@ export class Hangar {
     const warm = new THREE.PointLight(0xffa860, 30, 30, 1.8); warm.position.set(6, 3, -10); s.add(warm);
     this.flash = new THREE.PointLight(0x7fe0ff, 0, 18, 2); this.flash.position.set(0, 2, 0); s.add(this.flash);
 
-    // floor
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.35, metalness: 0.4, envMapIntensity: 0.6 }));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = -2; floor.receiveShadow = true; s.add(floor);
+    this.bay = buildBay(s); // the giant hangar hall around the pad
     // turntable
     const tt = new THREE.Group(); this.turntable = tt; tt.position.y = -2;
     const plat = new THREE.Mesh(new THREE.CylinderGeometry(9, 9.3, .3, 96), new THREE.MeshStandardMaterial({ color: 0x2b3138, metalness: .8, roughness: .3 }));
@@ -125,29 +126,6 @@ export class Hangar {
     const hz = new THREE.Mesh(new THREE.RingGeometry(10.2, 10.8, 128), new THREE.MeshStandardMaterial({ map: hazardTexture(), roughness: .6 }));
     hz.rotation.x = -Math.PI / 2; hz.position.y = -1.99; s.add(hz);
 
-    // hangar shell: ribbed walls and ceiling light bars
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1b2027, metalness: .6, roughness: .55 });
-    for (let i = 0; i < 18; i++) {
-      const a = i / 18 * Math.PI * 2;
-      const rib = new THREE.Mesh(new THREE.BoxGeometry(1.2, 26, 1.2), wallMat);
-      rib.position.set(Math.cos(a) * 34, 10, Math.sin(a) * 34); s.add(rib);
-    }
-    const shell = new THREE.Mesh(new THREE.CylinderGeometry(36, 36, 30, 48, 1, true), new THREE.MeshStandardMaterial({ color: 0x14181e, metalness: .3, roughness: .8, side: THREE.BackSide }));
-    shell.position.y = 12; s.add(shell);
-    const lightMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.3, 2.6) });
-    for (let i = -3; i <= 3; i++) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(.5, .15, 22), lightMat); bar.position.set(i * 4.2, 14, 0); s.add(bar);
-    }
-    // light shafts
-    const shaftMat = new THREE.ShaderMaterial({
-      uniforms: { uC: { value: new THREE.Color(0xbfdcff) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      vertexShader: 'varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ vU=uv; vN=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.); vV=-mv.xyz; gl_Position=projectionMatrix*mv; }',
-      fragmentShader: 'uniform vec3 uC; varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ float e=abs(dot(normalize(vN),normalize(vV))); gl_FragColor=vec4(uC, pow(e,2.)*vU.y*0.06); }',
-    });
-    for (const x of [-6, 6]) {
-      const cone = new THREE.Mesh(new THREE.CylinderGeometry(.4, 7, 16, 32, 1, true), shaftMat);
-      cone.position.set(x, 6, 2); s.add(cone);
-    }
     // dust motes
     const n = 400, pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - .5) * 30; pos[i * 3 + 1] = Math.random() * 14 - 2; pos[i * 3 + 2] = (Math.random() - .5) * 30; }
@@ -182,15 +160,15 @@ export class Hangar {
       pts.set(e.pointerId, q);
       if (pts.size >= 2) {
         const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch) this.orbit.tDist = THREE.MathUtils.clamp(this.orbit.tDist * pinch / d, 9, 48);
+        if (pinch) this.orbit.tDist = THREE.MathUtils.clamp(this.orbit.tDist * pinch / d, 9, 70);
         pinch = d;
       } else {
-        this.orbit.tYaw -= dx * 0.006; this.orbit.tPitch = THREE.MathUtils.clamp(this.orbit.tPitch + dy * 0.004, -0.15, 1.1);
+        this.orbit.tYaw -= dx * 0.006; this.orbit.tPitch = THREE.MathUtils.clamp(this.orbit.tPitch + dy * 0.004, -0.05, 1.1);
       }
       this.orbit.idle = 0;
     };
     this._up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = 0; };
-    this._wheel = e => { if (!this.active) return; this.orbit.tDist = THREE.MathUtils.clamp(this.orbit.tDist + e.deltaY * 0.015, 9, 48); };
+    this._wheel = e => { if (!this.active) return; this.orbit.tDist = THREE.MathUtils.clamp(this.orbit.tDist + e.deltaY * 0.015, 9, 70); };
     el.addEventListener('pointerdown', this._down);
     window.addEventListener('pointermove', this._move);
     window.addEventListener('pointerup', this._up);
@@ -215,17 +193,49 @@ export class Hangar {
       this.holder.add(g);
       if (assemble) this.attach(g, slot, 0.15 + i * 0.2, i === 0);
     });
+    { // stand it on its wheels on the turntable (the gear, built down, is the lowest part of the core)
+      let lo = Infinity; this.parts.core.traverse(o => { if (o.isMesh && o.userData.rig) { o.geometry.computeBoundingBox(); lo = Math.min(lo, o.geometry.boundingBox.min.y); } });
+      this.restY = Number.isFinite(lo) ? .31 - lo * this.scale : 3.6; this.holder.position.y = this.restY;
+    }
     this.baseDist = ac.era === 'jet' ? 30 : 25; this.orbit.tDist = this.baseDist;
+  }
+
+  // Liveries by aircraft id (livery.js); set before setAircraft / setParked.
+  setLiveries(map) { this.liveries = map ?? {}; }
+  // Live colour preview while a picker is dragged: recolour the shown jet without rebuilding it.
+  repaintLive(livery) {
+    const { paint } = resolveLivery(byId(this.id), livery);
+    for (const k in this.parts) { const m = this.parts[k].userData.mats; if (m) repaint(m, paint); }
+  }
+
+  // The rest of your fleet, parked in the bays round the hall (static, built once per change).
+  setParked(list) {
+    const key = list.map(p => p.id + liveryKey(this.liveries?.[p.id])).join(',');
+    if (key === this._parkKey) return; this._parkKey = key;
+    if (this.parked) { this.scene.remove(this.parked); this.parked.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
+    this.parked = new THREE.Group();
+    list.slice(0, BAYS.length).forEach(({ id, parts }, i) => {
+      const ac = byId(id), mats = liveryMaterials(ac, this.liveries?.[id]), g = new THREE.Group();
+      for (const k in mats) mats[k].envMapIntensity = k === 'glass' ? 1.6 : 0.7;
+      for (const slot of ['core', ...slotsFor(ac).map(sl => sl.id)]) g.add(buildPart(id, parts, slot, mats).group);
+      let lo = Infinity; g.children[0].traverse(o => { if (o.isMesh && o.userData.rig) { o.geometry.computeBoundingBox(); lo = Math.min(lo, o.geometry.boundingBox.min.y); } });
+      const sc = ac.era === 'jet' ? .8 : 1.0, [x, z, h] = BAYS[i];
+      g.scale.setScalar(sc); g.position.set(x, -2 - (Number.isFinite(lo) ? lo : -1.5) * sc, z); g.rotation.y = h;
+      g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+      this.parked.add(g);
+    });
+    this.scene.add(this.parked);
   }
 
   makePart(slot, parts) {
     const ac = byId(this.id);
-    const mats = makeMaterials(ac.paint);
+    const mats = liveryMaterials(ac, this.liveries?.[this.id]);
     for (const k in mats) mats[k].envMapIntensity = k === 'glass' ? 1.6 : 0.7;
     const { group, info } = buildPart(this.id, parts, slot, mats);
     group.userData.mats = mats; group.userData.slot = slot;
     if (slot === 'propeller') { this.props = info.props; this.info = info; }
     if (slot === 'core') this.info = info;
+    if (slot === 'missiles' && info.anim?.slots && this.info?.anim) this.info.anim.slots = info.anim.slots; // bay jets: open the bays when the missile stack is selected
     group.traverse(o => { if (o.isMesh && !o.userData.disc) { o.castShadow = true; o.receiveShadow = true; } });
     return group;
   }
@@ -352,20 +362,25 @@ export class Hangar {
     const o = this.orbit;
     o.idle += dt;
     if (o.idle > 3 && !this.slot) o.tYaw += dt * 0.12;
-    o.yaw += (o.tYaw - o.yaw) * Math.min(1, dt * 5);
-    o.pitch += (o.tPitch - o.pitch) * Math.min(1, dt * 5);
-    o.dist += (o.tDist - o.dist) * Math.min(1, dt * 4);
+    const ik = this.intro > 0 ? .7 : 1; if (this.intro > 0) this.intro -= dt;
+    o.yaw += (o.tYaw - o.yaw) * Math.min(1, dt * 5 * ik);
+    o.pitch += (o.tPitch - o.pitch) * Math.min(1, dt * 5 * ik * ik);
+    o.dist += (o.tDist - o.dist) * Math.min(1, dt * 4 * ik * ik * ik);
     o.target.lerp(o.tTarget, Math.min(1, dt * 4));
     const narrow = Math.min(1.35, Math.max(1, 0.9 / this.camera.aspect)); // portrait phones need more distance
     const tgt = o.target.clone().multiplyScalar(this.scale || 1).add(new THREE.Vector3(0, this.holder.position.y - 2 - (this.camera.aspect < 1 ? 2.2 : 0), 0));
     const cp = new THREE.Vector3(Math.sin(o.yaw) * Math.cos(o.pitch), Math.sin(o.pitch), Math.cos(o.yaw) * Math.cos(o.pitch)).multiplyScalar(o.dist * narrow).add(tgt);
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); cp.x += (Math.random() - .5) * this.shake * .6; cp.y += (Math.random() - .5) * this.shake * .6; }
+    // stay inside the hall: under the vault, off the walls
+    cp.x = THREE.MathUtils.clamp(cp.x, -HALL.x + 3, HALL.x - 3); cp.z = THREE.MathUtils.clamp(cp.z, HALL.z0 + 3, HALL.z1 + 20);
+    const roofY = -2 + HALL.wall + (HALL.crown - HALL.wall) * (1 - (cp.x / HALL.x) ** 2) - 3;
+    cp.y = THREE.MathUtils.clamp(cp.y, -1.2, roofY);
     this.camera.position.copy(cp);
     this.camera.lookAt(tgt);
 
-    // idle hover of the aircraft
-    this.holder.position.y = (byId(this.id)?.era === 'jet' ? 3.6 : 3.9) + Math.sin(time * 1.2) * .08;
-    this.holder.rotation.z = Math.sin(time * .7) * .015;
+    // the aircraft stands on its wheels on the pad
+    if (this.restY != null) this.holder.position.y = this.restY;
+    this.bay.update(dt);
     if (this.props) for (const p of this.props) {
       p.rotation.z += dt * 2.2;
       p.traverse(c => { if (c.userData.disc) c.material.opacity = 0; });
@@ -375,7 +390,12 @@ export class Hangar {
     // internal bays: closed (stores hidden) unless the missile stack is selected, then the bays cycle open
     // swing wings: a slow spread-sweep cycle on display, quicker while the wings slot is selected
     if (this.parts.wings && this.info?.anim?.sweep) { const k = this.slot === 'wings' ? 1.2 : .45; rigSetSweep(this.parts.wings, Math.min(1, Math.max(0, .5 - .62 * Math.cos(time * k))), this.info); }
-    if (this.parts.missiles && this.info?.anim?.slots) rigSetBay(this.parts.missiles, this.slot === 'missiles' ? Math.min(1, 1.25 * (.5 - .5 * Math.cos(time * 1.1))) : 0, this.info);
+    if (this.parts.missiles && this.info?.anim?.slots) { // the doors live on the core, the stores on the missiles part
+      // the loadout screen holds them open; picking the missiles part cycles them
+      const t = this.bayOpen ? 1 : this.slot === 'missiles' ? Math.min(1, 1.25 * (.5 - .5 * Math.cos(time * 1.1))) : 0;
+      const f = this._bayF = this.bayOpen ? Math.min(1, (this._bayF ?? 0) + dt * .8) : t;
+      rigSetBay(this.parts.missiles, f, this.info); if (this.parts.core) rigSetBay(this.parts.core, f, this.info);
+    }
     // selected part pulse
     if (this.slot && this.parts[this.slot]) {
       const mats = this.parts[this.slot].userData.mats;

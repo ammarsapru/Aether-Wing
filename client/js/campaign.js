@@ -42,6 +42,15 @@ export const MISSIONS = [
   { id: 'm8', title: 'Final Strike', stage: 'giza', time: 600, lives: 3, wing: 12, enemy: 16, strikers: 4, skill: .8, reward: 6000,
     brief: 'Take the fight to the enemy airbase. Destroy its SAM, flak and radar defences. Their best pilots will be waiting.',
     ground: [], base: true, goal: { type: 'destroy', baseDefence: true } },
+  { id: 'm9', title: 'Fjord Patrol', stage: 'fjord', time: 520, lives: 3, wing: 8, enemy: 12, skill: .75, reward: 4200,
+    brief: 'Raiders are using the fjords to slip under our radar. Hunt them between the cliffs and shoot down 16 aircraft.',
+    ground: [], goal: { type: 'kills', n: 16 } },
+  { id: 'm10', title: 'Ring of Fire', stage: 'volcano', time: 540, lives: 3, wing: 10, enemy: 14, skill: .8, reward: 5000,
+    brief: 'The enemy wing is based in the ash clouds over the islands. Break it: 20 kills before the clock runs out.',
+    ground: [], goal: { type: 'kills', n: 20 } },
+  { id: 'm11', title: 'City Lights', stage: 'neon', time: 600, lives: 3, wing: 12, enemy: 16, skill: .85, reward: 7000,
+    brief: 'A night battle over the megacity. Their best pilots fly the tower canyons. Bring down 24 of them.',
+    ground: [], goal: { type: 'kills', n: 24 } },
 ];
 export const missionById = id => MISSIONS.find(m => m.id === id) ?? MISSIONS[0];
 // A mission unlocks when the one before it is done.

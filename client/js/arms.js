@@ -2,10 +2,11 @@
 // air-to-ground missiles, SAM launches, ground lock, CCIP and the airbase rearm. Game logic only (plain data
 // on planes, units and projectiles); installed onto Battle.prototype by battle.js.
 import * as THREE from 'three';
-import { WEAPONS, AG, ammoFor } from './weapons.js?v=38';
-import { UNIT } from './ground.js?v=38';
-import { BAY_T } from './data.js?v=38';
-import { sfx } from './audio.js?v=38';
+import { WEAPONS, AG, ammoFor } from './weapons.js?v=85';
+import { ARSENAL } from './arsenal.js?v=85';
+import { UNIT } from './ground.js?v=85';
+import { BAY_T } from './data.js?v=85';
+import { sfx } from './audio.js?v=85';
 
 const V = () => new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
@@ -31,7 +32,15 @@ const CCIP_DT = .1, EJECT = 2; // ejector kick (m/s, down the jet's vertical axi
 export const Arms = {
   // ---------- stores ----------
   armPlane(p, load) {
-    const { ammo, slots } = ammoFor(load);
+    const { ammo, slots } = ammoFor(load, p.pick);
+    // ground stores: the type's flight figures with the real store's damage, blast, reach and guidance
+    p.agk = {};
+    for (const g of ['bomb', 'gbu', 'agm']) {
+      const W = ARSENAL[p.pick?.[g]], K = AGK[g];
+      p.agk[g] = W ? { ...K, wid: W.id ?? p.pick[g], name: W.name, dmg: K.dmg * (W.dmg ?? 1), blast: K.blast * (W.blast ?? 1), range: W.range ?? AG[g].range, guide: W.guide ?? (g === 'bomb' ? 'none' : 'iir') } : { ...K, range: AG[g].range };
+    }
+    const R = ARSENAL[p.pick?.rkt];
+    p.rktK = { dmg: AG.rkt.dmg * (R?.dmg ?? 1), blast: AG.rkt.blast * (R?.blast ?? 1), wid: p.pick?.rkt };
     p.load = load; p.ammoMax = ammo; p.slotsOf = slots;
     p.groups = [...AA, ...AGW].filter(w => ammo[w]); // each missile type is its own group (number keys 1…n)
     p.sel = 0; p.slotFull = [];
@@ -125,39 +134,47 @@ export const Arms = {
       p.ev.push({ type: 'bay', slot, kind: 'MR' });
       (p.launchQ ??= []).push({ t: bay === 'side' ? BAY_T.sideSpawn : BAY_T.ejSpawn, ag: g, slot, target });
     } else this.releaseAG(p, g, slot, target);
-    if (p.isPlayer) this.toast(target || g === 'bomb' ? AGK[g].call : `${AGK[g].name} · UNGUIDED`, 'sub');
+    const K = p.agk?.[g] ?? AGK[g];
+    if (p.isPlayer) {
+      this.toast(target || g === 'bomb' ? `${K.call} · ${K.name}` : `${K.name} · UNGUIDED`, 'sub');
+      // fire and forget: the lock moves straight on to the next target (laser stores keep it: you must lase)
+      if (target && K.guide !== 'laser') { p.gTarget = null; p.gLockT = 0; p.gLocked = false; }
+    }
   },
   releaseAG(p, g, slot, target) {
-    const K = AGK[g], pyl = p.info.pylons[slot] || ZERO;
+    const K = p.agk?.[g] ?? AGK[g], pyl = p.info.pylons[slot] || ZERO;
     const pos = V().copy(pyl).applyQuaternion(p.q).add(p.pos);
     const vel = p.vel.clone().addScaledVector(a1.copy(UP).applyQuaternion(p.q), -EJECT);
     const m = {
       isMissile: true, kind: K, pos, vel, owner: p, team: p.team, t: 0, target: target ?? null,
-      life: K.life, arm: K.arm, dmg: K.dmg, fuse: 0, decoy: null, lost: false, search: 0, slot, alt0: p.pos.y,
+      life: K.life, arm: K.arm, dmg: K.dmg, fuse: 0, decoy: null, lost: false, search: 0, slot, alt0: p.pos.y, wid: K.wid,
     };
+    if (target && K.guide === 'gps') m.gps = target.pos.clone(); // satellite guidance: flies to where the target WAS
+    p.sc.agShots++;
     this.missiles.push(m); this.netSendFire(m, g);
     p.ev.push({ type: 'launch', slot, kind: g === 'agm' ? 'MR' : 'AG', bay: p.info.bays?.[slot] || null });
-    if (p.isPlayer) sfx(g === 'agm' ? 'missile' : 'click'); else if (g === 'agm' && this.camDist(pos) < 1500) sfx('missile', .3);
+    if (p.isPlayer) sfx(g === 'agm' ? 'missile' : 'bombRelease'); else if (g === 'agm' && this.camDist(pos) < 1500) sfx('missile', .3);
   },
 
   // ---------- impacts ----------
   // Rockets and ground-attack stores: blast the units round the impact and credit the kills.
   agBlast(m, cd) {
-    const K = m.kind, ag = K?.ag, blast = ag ? K.blast : AG.rkt.blast, dmg = ag ? m.dmg : AG.rkt.dmg;
+    const K = m.kind, ag = K?.ag, blast = ag ? K.blast : m.blast ?? AG.rkt.blast, dmg = ag ? m.dmg : m.dmg || AG.rkt.dmg;
     const h = this.world.height(m.pos.x, m.pos.z); if (m.pos.y < h + 1) m.pos.y = h + 1;
     if (!m.ghost && (m.arm <= 0 || !ag)) {
+      if (m.owner?.sc && this.ground.blastHits(m.pos, blast, dmg, m.team).length) m.owner.sc[ag ? 'agHits' : 'rktHits']++;
       if (this.isHost) for (const u of this.ground.blast(m.pos, blast, dmg, m.team)) this.unitKilled(u, m.owner);
       else { const list = this.ground.blastHits(m.pos, blast, dmg, m.team).map(([u, d]) => [u.id, Math.round(d)]); if (list.length) this.net.send({ t: 'uhit', to: this.net.room?.host, list, by: this.ref(m.owner) }); }
     }
     this.fx.explosion(m.pos, ZERO, ag ? clamp(blast / 36, .5, 1.4) : .35);
-    if (cd < 4000) sfx('boom', ag ? .8 : .3);
+    if (cd < 6000) sfx(ag ? 'impact' : 'boom', clamp(1 - cd / 6000, .15, 1) * (ag ? 1 : .4));
     if (ag && cd < 1500) this.camShake = Math.max(this.camShake, .35 * (1 - cd / 1500));
   },
   unitKilled(u, by) {
     const U = UNIT[u.type];
     if (this.net && this.isHost) this.netEvent({ t: 'ukill', u: u.id, by: this.ref(by) });
     if (by && !by.isUnit) by.gKills = (by.gKills || 0) + 1;
-    if (by?.isPlayer) { this.stats.ground = (this.stats.ground || 0) + 1; this.popup('TARGET DESTROYED', `${U.name} · +${XP_GROUND} XP`); sfx('xp'); }
+    if (by?.isPlayer) { this.stats.ground = (this.stats.ground || 0) + 1; this.popup('TARGET DESTROYED', `${U.name} · +${XP_GROUND} XP`); sfx('kill'); }
     this.feed.unshift({ t: 6, k: by?.name ?? '—', kt: by?.team ?? 2, v: U.name, vt: u.team, kp: !!by?.isPlayer, vp: false });
     this.feed.length = Math.min(this.feed.length, 6);
     this.mode.onUnitKill?.(u, by);
@@ -168,6 +185,7 @@ export const Arms = {
     const u = this.ground.hitTest(from, b.pos, b.team, .5);
     if (!u) return false;
     const d = b.dmg * (u.type === 'tank' ? .35 : .7);
+    if (b.owner?.sc) b.owner.sc.gunHitsGnd++;
     if (!this.isHost) this.net.send({ t: 'uhit', to: this.net.room?.host, list: [[u.id, Math.round(d * 10) / 10]], by: this.ref(b.owner) });
     else if (this.ground.hurt(u, d)) this.unitKilled(u, b.owner);
     if (this.camDist(b.pos) < 1200) this.fx.hit(b.pos, ZERO);
@@ -181,8 +199,9 @@ export const Arms = {
       isMissile: true, kind: K, pos, vel: dir.clone().multiplyScalar(70), owner: u, team: u.team, t: 0, target,
       life: K.life, arm: .8, dmg: K.dmg, fuse: K.fuse, decoy: null, lost: false, search: 0, slot: 0, alt0: pos.y,
     };
+    m.tgt0 = target;
     this.missiles.push(m); this.netSendFire(m, 'SAM');
-    if (target.isPlayer) this.toast('SAM LAUNCH', 'bad');
+    if (target.isPlayer) { this.toast('SAM LAUNCH', 'bad'); sfx('launchWarn'); }
     if (this.camDist(pos) < 3000) sfx('missile', .4);
   },
 
@@ -191,13 +210,13 @@ export const Arms = {
   updateGroundLock(p, dt) {
     const g = p.groups[p.sel], W = WEAPONS[g];
     if (!W?.glock || !this.ground.any) { p.gTarget = null; p.gLockT = 0; p.gLocked = false; return; }
-    const R = AG[g].range, cone = AG[g].cone, fwd = a1.copy(FWD).applyQuaternion(p.q);
+    const R = p.agk?.[g]?.range ?? AG[g].range, cone = AG[g].cone, fwd = a1.copy(FWD).applyQuaternion(p.q);
     let t = p.gTarget;
     if (t) {
       const to = a2.copy(t.pos).sub(p.pos), d = to.length();
       if (!t.alive || d > R * 1.15 || to.dot(fwd) < d * Math.cos(cone * 1.5 * D2R)) t = null;
     }
-    if (!t) { t = this.ground.pick(p.team, p.pos, fwd, cone, R); p.gLockT = 0; }
+    if (!t) { const busy = new Set(this.missiles.filter(m => m.owner === p && m.target?.isUnit && m.life > 0).map(m => m.target)); t = this.ground.pick(p.team, p.pos, fwd, cone, R, busy); p.gLockT = 0; }
     p.gTarget = t;
     p.gLockT = t ? Math.min(1.2, (p.gLockT || 0) + dt) : 0;
     const was = p.gLocked; p.gLocked = p.gLockT >= 1.2;
@@ -322,6 +341,6 @@ Arms.drawGroundHUD = function (c, W, H) {
       c.fillText(`CCIP ${P.ccipT.toFixed(1)}s`, s.x, s.y + 26);
     }
   }
-  if (P.padT > 0 && !P.padDone) this.blink(c, `REARMING ${Math.min(100, Math.round(P.padT / 2.5 * 100))}%`, W / 2, H * .32, G, 18);
+  if (!P.human && P.padT > 0 && !P.padDone) this.blink(c, `REARMING ${Math.min(100, Math.round(P.padT / 2.5 * 100))}%`, W / 2, H * .32, G, 18);
   c.restore();
 };

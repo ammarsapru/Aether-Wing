@@ -2,9 +2,11 @@
 // few hooks, so a match server can own the same state later. Rendering bits (the boundary wall, beacons)
 // are read from that state in render(); nothing in the rules depends on them.
 import * as THREE from 'three';
-import { SECTORS } from './world.js?v=38';
-import { UNIT } from './ground.js?v=38';
-import { missionById } from './campaign.js?v=38';
+import { SECTORS } from './world.js?v=85';
+import { UNIT } from './ground.js?v=85';
+import { missionById } from './campaign.js?v=85';
+import { AGK } from './arms.js?v=85';
+import { sfx } from './audio.js?v=85';
 
 const clamp = THREE.MathUtils.clamp;
 const TEAM = ['#5fb4ff', '#ff4d5e'], NEUTRAL = '#ffd34d';
@@ -16,7 +18,7 @@ export const MODES = [
   { id: 'zone', name: 'Zone capture', short: 'Zones', blurb: 'Three zones. Hold one with no enemies inside for 10 seconds to take it. Holding more zones drains enemy tickets.' },
   { id: 'strike', name: 'Ground strike', short: 'Strike', blurb: 'Both sides field flak, SAM sites, radars, tanks and convoys. Score by destroying ground targets and aircraft. First to 120.' },
   { id: 'mission', name: 'Campaign mission', short: 'Campaign', hidden: true, blurb: 'Scripted offline missions.' },
-  { id: 'convoy', name: 'Convoy escort', short: 'Escort', blurb: 'Your supply convoy crosses the map under attack. Keep at least 3 of 6 trucks alive to the end of the road.' },
+  { id: 'convoy', name: 'Bomber escort', short: 'Escort', blurb: 'A heavy bomber carries one special weapon to the enemy base. Escort it there and see it drop; every enemy fighter is hunting it.' },
 ];
 // Squads fill in this order, so a smaller roster keeps the player's squadron (Charlie) first.
 const SQ_ORDER = [2, 1, 3, 0, 4];
@@ -35,7 +37,6 @@ export function botRole(mode, team, m, S, sq) {
     return M.goal.type === 'destroy' && m >= 2 ? 'strike' : 'fighter'; // half your wing flies ground attack
   }
   if (mode === 'strike') return m >= 2 ? 'strike' : 'fighter';
-  if (mode === 'convoy') return team === 1 && m === 3 ? 'strike' : 'fighter';
   return 'fighter';
 }
 export const modeInfo = id => MODES.find(m => m.id === id) ?? MODES[0];
@@ -68,7 +69,7 @@ class SectorMode extends Mode {
   onKill(p, k) { this.b.score[k ? k.team : 1 - p.team]++; }
   update(dt) {
     const b = this.b; b.updateSectors(dt);
-    if (b.clock <= 0 || b.score[0] >= 70 || b.score[1] >= 70) b.finish();
+    if (b.clock <= 0 || b.score[0] >= SECTOR_WIN || b.score[1] >= SECTOR_WIN) b.finish();
   }
   beacons() { return this.b.sectorOwn; }
   intro() { return 'Engage! Hold your sector'; }
@@ -91,7 +92,7 @@ class SectorMode extends Mode {
     c.fillStyle = TEAM[0]; c.fillText(b.score[0], x - 120, y);
     c.fillStyle = TEAM[1]; c.fillText(b.score[1], x + 120, y);
     c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
-    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('FIRST TO 70', x, y + 14);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText(`FIRST TO ${SECTOR_WIN}`, x, y + 14);
     for (let i = 0; i < 5; i++) {
       const o = b.sectorOwn[i], sx = x - 60 + i * 30;
       c.fillStyle = o > .99 ? TEAM[0] : o < -.99 ? TEAM[1] : NEUTRAL;
@@ -105,7 +106,8 @@ class SectorMode extends Mode {
 // One life each. A round ends when a team has no aircraft left (or at the time limit: more alive wins,
 // a tie is a draw that nobody scores). Best of 3. The combat area is a circle that shrinks over the
 // first two minutes; outside it you take damage. Dead pilots spectate a teammate.
-const KS = { rounds: 2, time: 180, r0: 12500, r1: 3200, shrink: 120, outDmg: 7, grace: 2.5, rest: 4.5 };
+const SECTOR_WIN = 110; // sector battle: first to this many points (10-minute clock)
+const KS = { rounds: 2, time: 270, r0: 12500, r1: 3200, shrink: 120, outDmg: 7, grace: 2.5, rest: 4.5 };
 class KillMode extends Mode {
   id = 'kill';
   constructor(b) {
@@ -208,7 +210,7 @@ class KillMode extends Mode {
 // aircraft inside and the other has none for ZC.hold seconds; an enemy entering pauses the count.
 // Every ZC.tick s, each zone held beyond the other side's count drains ZC.bleed enemy tickets; every death
 // costs its team one ticket. A team at zero tickets loses; at the time limit, more tickets wins.
-const ZC = { hold: 10, radius: 2800, ceil: 1100, tickets: 200, tick: 2, bleed: 2, time: 480 };
+const ZC = { hold: 10, radius: 2800, ceil: 1100, tickets: 300, tick: 2, bleed: 2, time: 720 };
 class ZoneMode extends Mode {
   id = 'zone';
   constructor(b) {
@@ -329,7 +331,7 @@ class ZoneMode extends Mode {
 
 // ---------- Ground strike ----------
 // Both teams deploy ground forces (ground.js). Destroyed units score their points value, aircraft 2.
-const GS = { win: 120, time: 480, air: 2 };
+const GS = { win: 180, time: 720, air: 2 };
 class StrikeMode extends Mode {
   id = 'strike';
   constructor(b) { super(b); b.ground.deploy(0); b.ground.deploy(1); b.clock = GS.time; }
@@ -371,66 +373,128 @@ function unitsOnRadar(b, c, map) {
   }
 }
 
-// ---------- Convoy escort ----------
-// Six trucks drive across the map for team 0. Team 1 flies strike loadouts against them and has flak and
-// SAMs along the road. Team 0 wins if 3 or more trucks reach the end; score = trucks home : trucks lost.
-const CV = { trucks: 6, need: 3, speed: 22, time: 500, gap: 70 };
+// ---------- Bomber escort (mode id 'convoy') ----------
+// The convoy is in the air: a heavy bomber carrying one special weapon flies from your side of the map to the
+// enemy's base. Your team escorts it; every enemy fighter is out to shoot it down. Win when the weapon goes off
+// over the drop zone; lose if the bomber falls or the clock runs out. The bomber does not respawn.
+const ES = { time: 780, alt: 1700, dropR: 650, blast: 1500, speed: 205 };
 class ConvoyMode extends Mode {
   id = 'convoy';
   constructor(b) {
-    super(b); b.clock = CV.time;
-    const G = b.ground, a = G.spot(-4600, -1600) ?? new THREE.Vector3(-4600, 0, -1600), e = G.spot(4600, 1200) ?? new THREE.Vector3(4600, 0, 1200);
-    const dir = e.clone().sub(a).setY(0).normalize();
-    this.trucks = [];
-    for (let i = 0; i < CV.trucks; i++) {
-      const p = a.clone().addScaledVector(dir, -i * CV.gap); p.y = Math.max(0, b.world.height(p.x, p.z));
-      this.trucks.push(G.add('truck', 0, p, { path: [e], once: true, convoy: true, speedK: CV.speed / UNIT.truck.speed, name: `Convoy truck ${i + 1}` }));
-    }
-    for (const u of this.trucks) u.maxHp = u.hp = 330; // armoured supply trucks: two direct hits
-    this.end = e;
-    // ambush: flak and SAMs along the road for team 1, their usual airbase defence; team 0 escorts with flak trucks
-    for (const f of [.25, .5, .75]) {
-      const q = a.clone().lerp(e, f), side = (f === .5 ? -1 : 1) * 900;
-      const s1 = G.spot(q.x - dir.z * side, q.z + dir.x * side, 0, f * 9); if (s1) G.add('aaa', 1, s1);
-      if (f !== .5) { const s2 = G.spot(q.x - dir.z * side * 1.6, q.z + dir.x * side * 1.6, 0, f * 5); if (s2) G.add('sam', 1, s2); }
-    }
-    const B = G.bases[1], put = (t, x, z) => { const p = G.spot(x, z); if (p) G.add(t, 1, p); };
-    put('sam', B.x - 420, B.z + 300); put('aaa', B.x + 260, B.z - 500);
-    const B0 = G.bases[0], put0 = (t, x, z) => { const p = G.spot(x, z); if (p) G.add(t, 0, p); };
+    super(b); b.clock = ES.time;
+    const G = b.ground, B0 = G.bases[0], B1 = G.bases[1];
+    this.drop = new THREE.Vector3(B1.x, 0, B1.z);
+    const start = new THREE.Vector3(B0.x, 0, B0.z), d = this.drop.clone().sub(start).setY(0), L = d.length(); d.normalize();
+    const side = new THREE.Vector3(-d.z, 0, d.x);
+    // a dog-leg route: out, a long arc round the middle (where the fight is), then the run in
+    this.route = [start.clone().addScaledVector(d, L * .2).addScaledVector(side, 1800), start.clone().addScaledVector(d, L * .55).addScaledVector(side, 2200),
+      start.clone().addScaledVector(d, L * .85).addScaledVector(side, 600), this.drop.clone()];
+    this.wp = 0;
+    const v = b.spawnSeat({ team: 0, sq: 2, m: 9, ac: 'bomber', parts: {}, name: 'Atlas 1', skill: 1 });
+    v.vip = true; v.invuln = 0;
+    const p0 = start.clone().addScaledVector(d, -600); p0.y = Math.max(ES.alt, b.world.height(p0.x, p0.z) + 700);
+    v.pos.copy(p0);
+    const dir = this.route[0].clone().sub(p0).setY(0).normalize();
+    v.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); v.vel.copy(dir).multiplyScalar(ES.speed); v.speed = ES.speed;
+    this.vip = v; this.nuke = null; this.det = null; this.flash = 0;
+    for (const p of b.planes) if (p !== v) this.spawnAt(p, true); // the escorts start in formation ahead of the bomber
+    // the target is defended: flak and SAMs round the drop zone, more on the run in
+    const put = (t, x, z) => { const q = G.spot(x, z); if (q) G.add(t, 1, q); };
+    put('sam', B1.x - 700, B1.z + 400); put('sam', B1.x + 600, B1.z - 500); put('aaa', B1.x + 300, B1.z + 600); put('aaa', B1.x - 400, B1.z - 600);
+    const r3 = this.route[2]; put('aaa', r3.x + 500, r3.z - 300);
+    const put0 = (t, x, z) => { const q = G.spot(x, z); if (q) G.add(t, 0, q); };
     put0('sam', B0.x - 420, B0.z - 300); put0('aaa', B0.x + 260, B0.z + 500);
   }
-  home(p) { const L = this.lead(); return (this._h ??= new THREE.Vector3()).set(L.x + (p.sq - 2) * 900, 0, L.z + (p.team ? 1 : -1) * 600); }
-  lead() { return this.trucks.find(u => u.alive && !u.arrived)?.pos ?? this.end; }
-  targetWeight(u) { return u.convoy ? .35 : 1; } // strikers go for the trucks first
-  won() { return this.count()[0] >= CV.need; }
-  strikeReady(p) { return this.b.time > 20 + p.sq * 55; } // enemy strike flights come in waves, one squadron at a time
-  count() { let ok = 0, lost = 0; for (const u of this.trucks) { if (u.arrived) ok++; else if (!u.alive) lost++; } return [ok, lost]; }
-  update() {
-    const b = this.b, [ok, lost] = this.count(); b.score[0] = ok; b.score[1] = lost;
-    if (ok >= CV.need || lost > CV.trucks - CV.need || ok + lost === CV.trucks || b.clock <= 0) { if (b.clock <= 0) b.score[1] = Math.max(b.score[1], CV.trucks); b.finish(); }
+  respawns(p) { return !p.vip; }
+  // escorts (re)join ahead of the bomber, on its heading and a little above it; the enemy uses its normal spawns
+  spawnAt(p, initial = false) {
+    const v = this.vip;
+    if (!v?.alive || p.vip || p.team !== v.team) return false;
+    const f = new THREE.Vector3(v.vel.x, 0, v.vel.z); if (f.lengthSq() < 1) f.set(0, 0, 1); f.normalize();
+    const s = new THREE.Vector3(-f.z, 0, f.x), k = p.sq * 4 + p.m;
+    const ahead = (initial ? 700 : 1100) + (k % 5) * 160 + Math.random() * (initial ? 0 : 300), lat = ((k % 7) - 3) * 260;
+    p.pos.copy(v.pos).addScaledVector(f, ahead).addScaledVector(s, lat);
+    p.pos.y = Math.max(v.pos.y + 120 + (k % 4) * 45, this.b.world.obstacle(p.pos.x, p.pos.z) + 450);
+    p.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), f);
+    p.speed = Math.max(ES.speed * 1.15, p.stats.speed * .55); p.vel.copy(f).multiplyScalar(p.speed);
+    return true;
+  }
+  // always-on HUD marker for the bomber (battle.js drawObjective)
+  objective() { const v = this.vip; return v?.alive && !this.det ? { pos: v.pos, label: v.name.toUpperCase(), sub: `${Math.round(100 * v.hp / v.stats.hp)}%`, hp: v.hp / v.stats.hp, ally: true } : null; }
+  vipWeight = .25; // enemy fighters pick the bomber over anything else nearby
+  home(p) { // everyone fights round the bomber: escorts on station beside it, interceptors coming at it
+    const V = this.vip.alive ? this.vip.pos : this.drop, o = (p.sq - 2) * 700;
+    return (this._h ??= new THREE.Vector3()).set(V.x + o, 0, V.z + (p.team ? 900 : -500));
+  }
+  // the bomber's autopilot: fly the route level at cruise height, then the bomb run
+  flyVip(p, dt) {
+    const b = this.b, c = p.ctl, W = this.route[Math.min(this.wp, this.route.length - 1)];
+    const flat = Math.hypot(W.x - p.pos.x, W.z - p.pos.z);
+    if (this.wp < this.route.length - 1 && flat < 900) this.wp++;
+    const want = Math.max(ES.alt, b.world.obstacle(p.pos.x, p.pos.z) + 600, b.world.obstacle(p.pos.x + p.vel.x * 6, p.pos.z + p.vel.z * 6) + 600);
+    const dir = new THREE.Vector3(W.x - p.pos.x, clamp((want - p.pos.y) * .5, -flat * .15, flat * .25), W.z - p.pos.z).normalize();
+    b.steer(p, dir, .5);
+    c.r = clamp(c.r, -.5, .5); c.fire = false; c.boost = p.speed < ES.speed * .9; c.brake = p.speed > ES.speed * 1.15;
+    if (!this.nuke && this.wp === this.route.length - 1 && Math.hypot(this.drop.x - p.pos.x, this.drop.z - p.pos.z) < ES.dropR + p.speed * 4) this.release(p);
+  }
+  release(p) {
+    const b = this.b, K = { ...AGK.bomb, name: 'SPECIAL WEAPON', blast: ES.blast };
+    const m = { isMissile: true, kind: K, pos: p.pos.clone().add(new THREE.Vector3(0, -3, 0)), vel: p.vel.clone().multiplyScalar(.9), owner: p, team: p.team, t: 0, target: null,
+      life: 60, arm: 3, dmg: 6000, fuse: 0, decoy: null, lost: false, search: 0, slot: 0, alt0: p.pos.y, wid: K.wid, nuke: true };
+    b.missiles.push(m); this.nuke = m;
+    b.toast('WEAPON RELEASED · the bomber turns for home', 'sub'); sfx('warn');
+    this.route.push(this.route[0]); this.wp = this.route.length - 1;
+  }
+  detonate(pos) {
+    const b = this.b; this.det = { t: 0, pos: pos.clone() }; this.flash = 1.6;
+    for (let i = 0; i < 6; i++) b.fx.explosion(pos.clone().add(new THREE.Vector3((Math.random() - .5) * 300, i * 120, (Math.random() - .5) * 300)), new THREE.Vector3(0, 40 + i * 25, 0), 4);
+    sfx('nukeFlash'); setTimeout(() => sfx('impact', 1), 400);
+    b.camShake = Math.max(b.camShake, 2.5);
+    if (b.isHost !== false) for (const u of b.ground.blast(pos, ES.blast, 9000, 0)) b.unitKilled(u, this.vip);
+    for (const e of b.planes) if (e.alive && e.team === 1 && e.pos.distanceTo(pos) < ES.blast * 1.4) b.damage(e, 9000, this.vip, e.pos.clone(), 'ag');
+  }
+  won() { return !!this.det; }
+  update(dt) {
+    const b = this.b;
+    this.flash = Math.max(0, this.flash - dt * .7);
+    if (this.nuke && !this.det && this.nuke.life <= 0) this.detonate(this.nuke.pos);
+    if (this.det) { // the mushroom cloud: a rising stem and a spreading cap
+      const D = this.det, h = Math.min(D.t, 5) * 260, P = D.pos, sm = b.fx.smoke, V3 = THREE.Vector3;
+      for (let i = 0; i < 6; i++) {
+        sm.emit(new V3(P.x + (Math.random() - .5) * 120, P.y + Math.random() * h, P.z + (Math.random() - .5) * 120), new V3(0, 60, 0), { life: 6, size: 90, grow: 40, drag: .5, c0: [.55, .42, .32, .9], c1: [.6, .58, .56, 0] });
+        const a = Math.random() * 6.28, r = Math.random() * h * .35;
+        sm.emit(new V3(P.x + Math.cos(a) * r, P.y + h, P.z + Math.sin(a) * r), new V3(Math.cos(a) * 60, 30, Math.sin(a) * 60), { life: 7, size: 160, grow: 60, drag: .4, c0: [.9, .55, .3, .9], c1: [.55, .52, .5, 0] });
+      }
+      D.t += dt; b.score[0] = 1; if (this.det.t > 7) b.finish(); return; }
+    if (!this.vip.alive) { b.score[1] = 1; if (!this._lost) { this._lost = true; b.toast('THE BOMBER IS DOWN', 'bad'); } if (this.vip.dying <= 0 || (this._lt = (this._lt || 0) + dt) > 4) b.finish(); return; }
+    if (b.clock <= 0) b.finish();
+  }
+  playerHUD(c, W, H) { // the detonation's white-out
+    if (this.flash > 0) { c.save(); c.globalAlpha = Math.min(1, this.flash); c.fillStyle = '#fff8ec'; c.fillRect(0, 0, W, H); c.restore(); }
   }
   showBeacon() { return false; }
-  intro() { return 'Escort the convoy!'; }
-  introLine() { return `${this.b.world.stage.name} · Convoy escort · keep ${CV.need} of ${CV.trucks} trucks alive`; }
-  squadLine() { const [ok, lost] = this.count(); return `Convoy: ${CV.trucks - ok - lost} driving · ${ok} home · ${lost} lost`; }
+  intro() { return 'Escort the bomber!'; }
+  introLine() { return `${this.b.world.stage.name} · Bomber escort · get Atlas 1 to the drop zone`; }
+  squadLine() { const v = this.vip; return v.alive ? `Bomber ${Math.round(100 * v.hp / v.stats.hp)}% · ${(this.distLeft() / 1000).toFixed(1)} km to target` : 'Bomber lost'; }
+  distLeft() { const v = this.vip; let d = 0, a = v.pos; for (let i = this.wp; i < Math.min(this.route.length, 4); i++) { d += Math.hypot(this.route[i].x - a.x, this.route[i].z - a.z); a = this.route[i]; } return this.nuke ? 0 : d; }
   drawRadar(c, map) {
     unitsOnRadar(this.b, c, map);
-    const [x, y] = map(this.end.x, this.end.z); c.strokeStyle = 'rgba(125,255,176,.9)'; c.strokeRect(x - 4, y - 4, 8, 8);
+    const [x, y] = map(this.drop.x, this.drop.z); c.strokeStyle = 'rgba(255,211,77,.95)'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 6, 0, 7); c.stroke(); c.beginPath(); c.moveTo(x - 9, y); c.lineTo(x + 9, y); c.moveTo(x, y - 9); c.lineTo(x, y + 9); c.stroke();
+    if (this.vip.alive) { const [vx, vy] = map(this.vip.pos.x, this.vip.pos.z); c.fillStyle = '#7dffb0'; c.beginPath(); c.arc(vx, vy, 4.5, 0, 7); c.fill(); c.strokeStyle = '#fff'; c.stroke(); }
   }
-  topKey() { const b = this.b; return `${Math.floor(Math.max(0, b.clock))}|${this.count()}|${Math.round(this.lead().distanceTo(this.end) / 100)}`; }
+  topKey() { const v = this.vip; return `${Math.floor(Math.max(0, this.b.clock))}|${Math.round(v.hp)}|${Math.round(this.distLeft() / 100)}|${!!this.nuke}|${!!this.det}`; }
   drawTop(c, W) {
-    const b = this.b, x = W / 2, y = 86, [ok, lost] = this.count();
+    const b = this.b, x = W / 2, y = 86, v = this.vip, hp = v.alive ? clamp(v.hp / v.stats.hp, 0, 1) : 0;
     c.save(); c.textAlign = 'center';
     c.fillStyle = 'rgba(4,10,18,.55)'; c.fillRect(x - 170, y - 16, 340, 50);
-    c.font = '700 20px "Chakra Petch",system-ui';
-    c.fillStyle = TEAM[0]; c.fillText(`${ok} home`, x - 110, y);
-    c.fillStyle = TEAM[1]; c.fillText(`${lost} lost`, x + 110, y);
-    c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
-    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)';
-    c.fillText(`KEEP ${CV.need} OF ${CV.trucks} · lead truck ${(this.lead().distanceTo(this.end) / 1000).toFixed(1)} km out`, x, y + 14);
+    c.font = '700 20px "Chakra Petch",system-ui'; c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
+    c.fillStyle = 'rgba(255,255,255,.15)'; c.fillRect(x - 150, y + 8, 300, 6);
+    c.fillStyle = hp > .5 ? '#7dffb0' : hp > .25 ? '#ffd34d' : '#ff4d5e'; c.fillRect(x - 150, y + 8, 300 * hp, 6);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.7)';
+    c.fillText(this.det ? 'TARGET DESTROYED' : this.nuke ? 'WEAPON FALLING' : v.alive ? `BOMBER ${Math.round(hp * 100)}% · ${(this.distLeft() / 1000).toFixed(1)} KM TO THE DROP ZONE` : 'BOMBER LOST', x, y + 26);
     c.restore();
   }
-  resultLine() { const [ok, lost] = this.count(); return `Trucks home ${ok} · lost ${lost}`; }
+  resultLine() { return this.det ? 'Weapon delivered on target' : this.vip.alive ? 'Out of time before the drop' : 'The bomber was shot down'; }
 }
 
 // ---------- Campaign mission ----------

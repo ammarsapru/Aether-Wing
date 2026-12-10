@@ -9,13 +9,14 @@
 // p.ev event queue the game logic fills), so a remote (networked) plane animates the same way.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { taper, both, box, cyl, missileGeo } from './geo.js?v=38';
-import { inkMaterial } from './materials.js?v=38';
-import { BAY_T } from './data.js?v=38';
+import { taper, both, box, cyl, missileGeo } from './geo.js?v=85';
+import { inkMaterial } from './materials.js?v=85';
+import { BAY_T } from './data.js?v=85';
 
-export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29 };
+export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29, GEAR: 30, GEARC: 31 };
 // MSL..MSL+7: per-slot missile collapse (hidden = 1); EJ..EJ+7: per-slot bay ejector / trapeze travel;
-// SDOOR, SDOOR+1: F-22 side-bay doors (+x / -x side); SWEEP: F-14 variable-sweep wings (both sides)
+// SDOOR, SDOOR+1: F-22 side-bay doors (+x / -x side); SWEEP: F-14 variable-sweep wings (both sides);
+// GEAR: landing-gear fold angle (0 = down and locked), GEARC: legs pulled into their wells (0..1)
 const NV = 8; // vec4 slots = 32 parts
 const D = Math.PI / 180;
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -35,7 +36,9 @@ vec3 rigN(vec3 n){
   return n;
 }
 `;
-const newRigU = () => ({ value: Array.from({ length: NV }, () => new THREE.Vector4()) });
+// (all parts start at rest: a bare Vector4() has w = 1, which used to swing parts 3, 7, 11, ... out of place,
+// e.g. the right stabilator tilted 57 deg in the hangar and the first missile on its rail hidden)
+const newRigU = () => ({ value: Array.from({ length: NV }, () => new THREE.Vector4(0, 0, 0, 0)) });
 
 // The rig is drawn with the aircraft's own skin material (toon patch, panel lines) plus vertex colours
 // that tint each piece to its intended material (metal petals, chrome seeker heads, ...).
@@ -123,7 +126,7 @@ export function rigInstance(proto, skin, inkColor) {
 
 // ---------- model-side helpers (called from buildJet) ----------
 // Per-jet animation constants: thrust-vectoring limit (deg) and speedbrake kind.
-const VEC = { wraith: 15, borei: 5, f35: 5, j35: 5, su57: 12 };
+const VEC = { wraith: 15, borei: 5, f35: 5, j35: 5, su57: 12, su30: 15, su35: 15 };
 const TOE = new Set(['wraith', 'f35', 'j35', 'j20', 'su57']); // no dorsal brake: rudders toe in as the speedbrake
 
 // Round convergent/divergent nozzle: a ring of overlapping petals hinged at the shroud lip. Built closed
@@ -164,9 +167,9 @@ export function rigCanards(R, K, trim) {
 // Trailing-edge flaperon strip (spanwise hinge along its leading edge).
 export function rigFlaperons(R, spec, sweep = null) {
   const g = both(taper(spec));
-  const a = V3(spec.s0, spec.y, spec.le0), b = V3(spec.s1, spec.y, spec.le1), ax = b.clone().sub(a).normalize();
+  const a = V3(spec.s0, spec.y, spec.le0), b = V3(spec.s1, spec.y + (spec.s1 - spec.s0) * Math.tan(spec.dihedral || 0), spec.le1), ax = b.clone().sub(a).normalize();
   R.add('metal', g[0], [RIG.AIL_L, a, ax], sweep?.[0]);
-  R.add('metal', g[1], [RIG.AIL_R, V3(-a.x, a.y, a.z), V3(ax.x, ax.y, -ax.z)], sweep?.[1]);
+  R.add('metal', g[1], [RIG.AIL_R, V3(-a.x, a.y, a.z), V3(ax.x, -ax.y, -ax.z)], sweep?.[1]);
 }
 // Variable-sweep outer wing panels: each side pivots about a vertical axis at the glove (the hinge pair
 // returned here is also given to the flaperons as their second rotation, so they sweep with the wing).
@@ -192,14 +195,14 @@ export function rigBrakes(R, id, C, top, bot) {
     }
     return 55 * D;
   }
-  const DORSAL = { borei: [3.55, 2.05, .6], f15: [.7, -1.7, .9], typhoon: [1.5, -.2, .8], mig29: [-4.6, -5.6, .55], f14: [-7.0, -8.2, .75], f18: [-3.9, -5.2, .7] };
+  const DORSAL = { borei: [3.55, 2.05, .6], su30: [1.9, .4, .6], f15: [.7, -1.7, .9], typhoon: [1.5, -.2, .8], mig29: [-4.6, -5.6, .55], f14: [-7.0, -8.2, .75], f18: [-3.9, -5.2, .7] };
   if (DORSAL[id]) { // Su-27, F-15, Typhoon, MiG-29: dorsal panel behind the canopy (MiG: between the fins)
     const [z0, z1, bw] = DORSAL[id], y0 = top(z0) - .05, y1 = top(z1) - .05, L = z0 - z1;
     const p = box(bw, .03, L); p.translate(0, 0, -L / 2); p.rotateX(Math.atan2(y1 - y0, L)); p.translate(0, y0, z0);
     R.add('skin', p, [RIG.BRAKE, V3(0, y0, z0), V3(1, 0, 0)]);
     return 48 * D;
   }
-  const SIDE = { thunder: [-4.3, -5.1, -.12], gripen: [-5.3, -6.0, .62] };
+  const SIDE = { thunder: [-4.3, -5.1, -.12], gripen: [-5.3, -6.0, .62], j10: [-5.6, -6.6, .05] };
   if (SIDE[id]) { // JF-17, Gripen: side panels on the rear fuselage
     const [z0, z1, py] = SIDE[id], wAt = z => { const a = C.fus.find((s, i) => C.fus[i + 1] && z <= s.z && z >= C.fus[i + 1].z), b = C.fus[C.fus.indexOf(a) + 1]; return a.w + (b.w - a.w) * (a.z - z) / (a.z - b.z); };
     for (const sx of [1, -1]) {
@@ -214,6 +217,9 @@ export function rigBrakes(R, id, C, top, bot) {
 // Weapon-bay doors. Jets with internal bays (C.bayAt: [x, y|null, z, 'main'|'side', nx, ny, depth]) get main
 // doors spanning the main-bay stations and, for 'side' stations, a door on the lower intake side hinged
 // at its upper edge. Doors sit just inside the skin when closed. Older configs: doors over 'bay' pylons.
+// A piece built in its open-door place, folded back by -a about the door hinge (point h, axis ax): the door's
+// rotation by +a then carries it to where it was built, so it lies hidden inside the airframe while shut.
+const preFold = (g, h, ax, a) => g.applyMatrix4(new THREE.Matrix4().makeTranslation(h.x, h.y, h.z).multiply(new THREE.Matrix4().makeRotationAxis(ax, -a)).multiply(new THREE.Matrix4().makeTranslation(-h.x, -h.y, -h.z)));
 export function rigBayDoors(R, C, bot) {
   const bayAt = C.bayAt ?? C.pylonsAt.filter(p => p[3] === 'bay').map(p => [p[0], p[1], p[2], 'main']);
   const main = bayAt.filter(p => p[3] === 'main'), side = bayAt.filter(p => p[3] === 'side');
@@ -223,14 +229,40 @@ export function rigBayDoors(R, C, bot) {
     const hy = bot(zc) + .14, xi = .04, xo = C.bayAt ? Math.max(...main.map(p => Math.abs(p[0]))) + .26 : .74, w = xo - xi;
     for (const sx of [1, -1]) {
       const p = box(w, .025, L); p.translate(sx * (xi + w / 2), hy, zc);
-      R.add('skin', p, [RIG.BAY, V3(sx * xo, hy, zc), V3(0, 0, sx)]);
+      const A = [RIG.BAY, V3(sx * xo, hy, zc), V3(0, 0, sx)];
+      R.add('skin', p, A);
+      // inside of the door: frames across it and a flange round the edge (inside the skin while closed)
+      const yi = hy + .03, ribs = [box(w * .92, .04, .05).translate(sx * (xi + w / 2), yi, zf - .05), box(w * .92, .04, .05).translate(sx * (xi + w / 2), yi, za + .05),
+        box(.05, .04, L).translate(sx * (xi + .04), yi, zc), box(.05, .04, L).translate(sx * (xo - .04), yi, zc)];
+      for (let z = za + .7; z < zf - .4; z += .7) ribs.push(box(w * .85, .035, .04).translate(sx * (xi + w / 2), yi, z));
+      R.add('metal', ribs, A);
+      // the bay itself, seen once the door is open: a recessed roof with frames and a stringer, drawn just
+      // outside the belly skin. It is built folded up inside the fuselage about the door hinge (-BAY_OPEN) so
+      // the door's own rotation swings it into place as the door opens: no extra rig channel needed.
+      const roof = [], fr = [], edge = [], n = Math.max(3, Math.round(L / 1.1)), dz = L / n;
+      for (let j = 0; j < n; j++) {
+        const zm = za + dz * (j + .5), y = bot(zm) - (C.bayDrop ?? .1);
+        roof.push(box(w, .02, dz + .01).translate(sx * (xi + w / 2), y, zm));
+        fr.push(box(w * .96, .03, .05).translate(sx * (xi + w / 2), y - .02, za + dz * j + (j ? 0 : .04)));
+        fr.push(box(.04, .03, dz).translate(sx * (xi + w * .55), y - .02, zm));
+        edge.push(box(.06, .035, dz + .01).translate(sx * (xo - .03), y - .015, zm), box(.03, .035, dz + .01).translate(sx * (xi + .015), y - .015, zm));
+      }
+      fr.push(box(w * .96, .03, .05).translate(sx * (xi + w / 2), bot(zf) - (C.bayDrop ?? .1) - .02, zf - .04));
+      const fold = g => preFold(g, A[1], A[2], BAY_OPEN);
+      R.add('radomeD', roof.map(fold), A); R.add('fin', fr.map(fold), A); R.add('dark', edge.map(fold), A);
     }
   }
   for (const q of side) for (const sx of [1, -1]) {
     const { S, n, u } = sideFrame(q, sx), w = .5, Ls = 3.1;
     const P0 = S.clone().addScaledVector(n, q[6] - .05);
     const p = box(w, .025, Ls); p.rotateZ(Math.atan2(u.y, u.x)); p.translate(P0.x, P0.y, P0.z);
-    R.add('skin', p, [RIG.SDOOR + (sx > 0 ? 0 : 1), P0.clone().addScaledVector(u, w / 2), V3(0, 0, Math.sign(n.x))]);
+    const A = [RIG.SDOOR + (sx > 0 ? 0 : 1), P0.clone().addScaledVector(u, w / 2), V3(0, 0, Math.sign(n.x))];
+    R.add('skin', p, A);
+    // the side bay's wall, folded in about the door hinge like the main bay roof above
+    const P1 = S.clone().addScaledVector(n, q[6] + .015), ang = Math.atan2(u.y, u.x), fold = g => preFold(g.rotateZ(ang).translate(P1.x, P1.y, P1.z), A[1], A[2], SD_OPEN);
+    R.add('radomeD', fold(box(w, .02, Ls)), A);
+    R.add('fin', [-1.1, 0, 1.1].map(dz => fold(box(w * .95, .03, .05).translate(0, 0, dz))), A);
+    R.add('dark', [-1, 1].map(e => fold(box(.04, .035, Ls).translate(e * (w / 2 - .02), 0, 0))), A);
   }
   return { main: main.length > 0, side: side.length > 0 };
 }
@@ -242,11 +274,11 @@ function sideFrame(q, sx) {
 // A missile stored in a bay: hidden (collapsed) except during its own launch, then moved out along n by
 // dist (main bay: ejector stroke straight down; side bay: trapeze rail, which is drawn too). The travel is a
 // tiny rotation about a hinge 30 m away, i.e. a near-pure translation. Returns the release point.
-export function rigBayMissile(R, i, q, sx, len, r, bot) {
+export function rigBayMissile(R, i, q, sx, len, r, bot, drop = .1) {
   const kind = q[3], side = kind === 'side';
   let S, n;
   if (side) ({ S, n } = sideFrame(q, sx));
-  else { S = V3(sx * Math.abs(q[0]), q[1] ?? bot(q[2]) + r * .2, q[2]); n = V3(0, -1, 0); }
+  else { S = V3(sx * Math.abs(q[0]), q[1] ?? bot(q[2]) - drop - r * 1.15, q[2]); n = V3(0, -1, 0); } // on its ejector rack just under the bay roof (hidden while the doors are shut)
   const dist = side ? q[6] + .2 : .38, Lh = 30, a = 2 * Math.asin(dist / (2 * Lh));
   const H = S.clone().addScaledVector(V3(-n.y, n.x, 0), Lh), ax = V3(0, 0, 1);
   // tangent t = z x (-n): rotating S about H by +a moves it along +n
@@ -256,6 +288,7 @@ export function rigBayMissile(R, i, q, sx, len, r, bot) {
   const m = missileGeo(len, r).map(g => g.translate(S.x, S.y, S.z));
   R.add('chrome', m[0], hide, mv); R.add('metal', m.slice(1), hide, mv);
   R.add('accent', cyl(r * 1.01, r * 1.01, .12, 10).translate(S.x, S.y, S.z + len * .2), hide, mv);
+  if (!side) R.add('metal', box(.07, drop * .5 + .06, len * .4).translate(S.x, S.y + r + drop * .25 + .02, S.z), hide, mv); // ejector rack (LAU-142 style)
   if (side) { // LAU-141-style trapeze: launch rail on the missile's back plus two struts reaching into the bay
     const ang = Math.atan2(-n.x, n.y), rc = S.clone().addScaledVector(n, -(r + .035));
     R.add('metal', box(.06, .06, len * .55).rotateZ(ang).translate(rc.x, rc.y, rc.z + len * .05), mv);
@@ -263,6 +296,41 @@ export function rigBayMissile(R, i, q, sx, len, r, bot) {
     for (const dz of [-.45, .55]) R.add('metal', box(.05, sl, .08).rotateZ(ang).translate(ac.x, ac.y, ac.z + dz), mv);
   }
   return { pos: out, t: kind, a };
+}
+// Landing gear. spec = { gy: ground y under the wheels, legs: [{ x, y (top of the leg), z, r (wheel), w (tyre
+// width), fold: unit axis the leg swings about as it retracts, twin (two wheels), side (main leg: wheel
+// outboard, door inboard), brace (drag-brace rake, m), gy (own ground y) }], doors: [{ x, y, z, h, l }] }. Built down and locked; GEAR
+// swings every leg up about its top, then GEARC pulls it into the well (collapse toward the hinge), so a leg
+// never shows through the skin whatever the airframe.
+export const GEAR_FOLD = 92 * D;
+export function rigGear(R, spec) {
+  for (const L of spec.legs) {
+    const top = V3(L.x, L.y, L.z), axleY = (L.gy ?? spec.gy) + L.r, len = L.y - axleY;
+    if (len < .15) continue;
+    const A = [RIG.GEAR, top, L.fold], B = [RIG.GEARC, top, null], add = (m, g) => R.add(m, g, A, B);
+    const sr = L.r > .3 ? .075 : .06;
+    add('metal', cyl(sr, sr, len * .6, 8).rotateX(Math.PI / 2).translate(L.x, L.y - len * .3, L.z));       // strut
+    add('chrome', cyl(sr * .7, sr * .7, len * .48, 8).rotateX(Math.PI / 2).translate(L.x, axleY + len * .24, L.z)); // oleo
+    add('dark', box(.05, len * .22, .14).translate(L.x, axleY + len * .25, L.z + (L.z > 0 ? -.1 : .1)));       // torque link
+    // drag brace: from the middle of the strut to the well, raked fore or aft
+    const bz = L.brace ?? (L.z > 0 ? .55 : -.5), bl = Math.hypot(len * .45, bz);
+    add('metal', cyl(.035, .035, bl, 6).rotateX(Math.atan2(-len * .45, bz)).translate(L.x, L.y - len * .225, L.z + bz / 2));
+    const wheels = L.twin ? [-1, 1] : L.side ? [L.side] : [0];
+    for (const k of wheels) {
+      const wx = L.x + k * (L.w / 2 + sr + .01);
+      add('dark', cyl(L.r, L.r, L.w, 18).rotateY(Math.PI / 2).translate(wx, axleY, L.z));
+      add('metal', cyl(L.r * .55, L.r * .55, L.w + .02, 12).rotateY(Math.PI / 2).translate(wx, axleY, L.z));
+    }
+    if (L.side) add('metal', cyl(.04, .04, L.w / 2 + sr + .02, 6).rotateY(Math.PI / 2).translate(L.x + L.side * (L.w / 4 + sr / 2), axleY, L.z)); // axle
+    if (L.side) { // leg door: a skin panel on the inboard face of the main leg
+      const dh = len * .75;
+      add('skin', box(.025, dh, Math.min(.9, L.r * 2.4)).translate(L.x - L.side * (sr + .03), L.y - dh / 2, L.z));
+    }
+  }
+  for (const D0 of spec.doors ?? []) { // well doors standing open beside the bay; they close with the legs
+    const h = V3(D0.x, D0.y, D0.z), p = box(.025, D0.h, D0.l).translate(D0.x, D0.y - D0.h / 2, D0.z);
+    R.add('skin', p, [RIG.GEARC, h, null]);
+  }
 }
 export function rigConsts(id) { return { vec: (VEC[id] ?? 0) * D, toe: TOE.has(id) }; }
 
@@ -288,6 +356,11 @@ export function animateRig(p, dt, full) {
   if (!r || !A) return;
   const u = r.u, s = r.st, c = p.ctl;
   const set = (k, v) => u[k >> 2].setComponent(k & 3, v);
+  if (A.gear) { // p.gearT: 1 = down and locked, 0 = up (plain logic state, also sent over the net)
+    const up = 1 - clamp(p.gearT ?? 0, 0, 1);
+    set(RIG.GEAR, smooth(up / .7) * GEAR_FOLD); set(RIG.GEARC, smooth((up - .55) / .45));
+  }
+  if (A.propOnly) return;
   const nP = Math.min(8, p.info.pylons.length), slots = A.slots;
   // rails: jets fire SRMs from slots 0-1 and MRMs from 2+ (battle.js fireOrdnance), props in order
   const jet = p.mr != null && p.ac?.era === 'jet', sr = p.ord - (p.mr || 0);

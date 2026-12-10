@@ -1,11 +1,12 @@
-import { view, pt, local } from './view.js?v=38';
+import { view, pt, local } from './view.js?v=85';
 // In-flight effects: particles, tracers, flames, explosions.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { softTexture, toonOn } from './materials.js?v=38';
-import { missileGeo, lathe, box, cyl } from './geo.js?v=38';
-import { animateRig, rigBayStart } from './anim.js?v=38';
-import { Q } from './quality.js?v=38';
+import { softTexture, toonOn } from './materials.js?v=85';
+import { missileGeo } from './geo.js?v=85';
+import { storeParts, STORE_COLORS } from './storegeo.js?v=85';
+import { animateRig, rigBayStart } from './anim.js?v=85';
+import { Q } from './quality.js?v=85';
 // missile motor ignition (all styles): flash size/grow (m, m/s) and life (s), smoke puff count and size (m)
 const XAX = new THREE.Vector3(1, 0, 0);
 const IGN = { size: 1.6, grow: 5, life: .1, puffs: 3, puff: .8 }, TRAIL_RAMP = 1.6; // trail: thin at launch, full after (1 - .1) / RAMP s
@@ -128,6 +129,7 @@ class Particles {
   }
 }
 
+const clamp01 = x => Math.max(0, Math.min(1, x));
 // Engine exhaust: one mesh + one material per aircraft holding every plume
 // (outer cone, inner core), a camera-facing glow card and the hot turbine-face
 // disc for each nozzle. Shells: 0 outer, 1 core, 2 glow card, 3 turbine face.
@@ -157,7 +159,7 @@ const flameVert = `attribute float aShell; attribute vec3 aCtr; attribute float 
     }
     gl_Position = projectionMatrix * mv;
   }`;
-const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; uniform float uSeed; uniform vec3 uCol; uniform vec3 uCore;
+const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; uniform float uSeed; uniform vec3 uCol; uniform vec3 uCore; uniform float uKnot;
   uniform float uHeat; uniform float uPop; uniform float uToon;
   varying vec2 vU; varying float vShell; varying float vFace;
   float band3(float x){ return x > 0.62 ? 1.0 : x > 0.32 ? 0.6 : x > 0.1 ? 0.28 : 0.0; }
@@ -191,7 +193,7 @@ const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; unif
     float flick = 0.8 + 0.2 * n;
     float fade = 1.0 - smoothstep(0.04 + 0.22 * uAB, 1.0, along);
     // standing shock diamonds (Mach discs) close to the nozzle, only in afterburner
-    float knots = pow(1.0 - abs(fract(along * 9.0 - 0.15) - 0.5) * 2.0, 8.0) * smoothstep(0.03, 0.09, along) * (1.0 - smoothstep(0.3, 0.62, along)) * pow(vFace, 3.0);
+    float knots = pow(1.0 - abs(fract(along * 9.0 - 0.15) - 0.5) * 2.0, 8.0) * smoothstep(0.03, 0.09, along) * (1.0 - smoothstep(0.3, 0.62, along)) * pow(vFace, 3.0) * uKnot;
     if (toon) { // flat banded plume: white core, burner tone, darker rim, hard white shock discs
       float S = body * fade * flick * (vShell > 0.5 ? 1.3 : 1.0) + uPop * 0.35 * (1.0 - along);
       float K = clamp((0.22 + 0.78 * uAB) * (0.4 + 0.6 * uThr) + uPop * 0.6, 0.0, 1.0);
@@ -220,11 +222,14 @@ const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; unif
     gl_FragColor = vec4(col * a, a * 0.9);
   }`;
 const FLAME_COLS = [[1, .55, .2], [1, .42, .35], [.55, .5, 1.1]], FLAME_CORES = [[.6, .8, 1], [.8, .85, 1], [.85, .95, 1.2]];
-function flameMaterial(tier) {
+// eng: the type's engine signature (traits.js) tints the tier colours and scales the shock diamonds
+function flameMaterial(tier, eng = null) {
+  const col = new THREE.Color(...FLAME_COLS[tier] ?? FLAME_COLS[0]), core = new THREE.Color(...FLAME_CORES[tier] ?? FLAME_CORES[0]);
+  if (eng) { col.lerp(new THREE.Color(...eng.tint), tier === 2 ? .35 : .7); core.lerp(new THREE.Color(...eng.core), tier === 2 ? .3 : .6); }
   return new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 0 }, uThr: { value: .5 }, uAB: { value: 0 }, uLen: { value: .5 }, uSeed: { value: Math.random() * 6.28 },
+    uniforms: { uKnot: { value: eng?.knots ?? 1 }, uT: { value: 0 }, uThr: { value: .5 }, uAB: { value: 0 }, uLen: { value: .5 }, uSeed: { value: Math.random() * 6.28 },
       uOpen: { value: 0 }, uHeat: { value: .3 }, uPop: { value: 0 }, uToon: toonOn,
-      uCol: { value: new THREE.Color(...FLAME_COLS[tier] ?? FLAME_COLS[0]) }, uCore: { value: new THREE.Color(...FLAME_CORES[tier] ?? FLAME_CORES[0]) } },
+      uCol: { value: col }, uCore: { value: core } },
     vertexShader: flameVert, fragmentShader: flameFrag,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -424,7 +429,7 @@ export class FX {
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3();
   }
 
-  flameFor(nozzles, tier = 0) {
+  flameFor(nozzles, tier = 0, eng = null) {
     const geos = [];
     for (const nz of nozzles) {
       const len = nz.r * 10;
@@ -435,11 +440,11 @@ export class FX {
       if (nz.face && !nz.flat) geos.push(liner(nz));
     }
     for (const g of geos) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'aShell', 'aCtr', 'aR'].includes(k)) g.deleteAttribute(k);
-    const mat = flameMaterial(tier);
+    const mat = flameMaterial(tier, eng);
     const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
     mesh.frustumCulled = false; mesh.renderOrder = 4;
     const g = new THREE.Group(); g.add(mesh);
-    g.userData = { mats: [mat], nozzles, thr: .5, ab: 0, trail: 0, jet: true, heat: .3, pop: 0, abOn: 0, lit: false };
+    g.userData = { mats: [mat], nozzles, thr: .5, ab: 0, trail: 0, jet: true, heat: .3, pop: 0, abOn: 0, lit: false, eng, smk: 0 };
     return g;
   }
 
@@ -467,17 +472,18 @@ export class FX {
       // Staged afterburner: the nozzle starts opening at once (anim.js), ~80 ms later the burner lights
       // with a pop, the plume grows over ~0.3 s with a slight overshoot and flickers; on release it
       // shrinks over ~0.45 s while the nozzle liner / turbine face stay hot and fade over a few seconds.
-      if (boost) { u.abOn += dt; if (u.abOn >= .08 && !u.lit) { u.lit = true; u.pop = 1; this.abPop(p); } }
+      const noAB = u.eng?.noAB;
+      if (boost) { u.abOn += dt; if (u.abOn >= .08 && !u.lit) { u.lit = true; if (!noAB) { u.pop = 1; this.abPop(p); } } }
       else { u.abOn = 0; u.lit = false; }
       u.ab = u.lit ? Math.min(1, u.ab + dt / .3) : Math.max(0, u.ab - dt / .45);
       u.pop = Math.max(0, u.pop - dt / .18);
       const hT = .25 + u.thr * .4 + u.ab * .85;
       u.heat += (hT - u.heat) * Math.min(1, dt * (hT > u.heat ? 5 : .55));
       const x = u.ab - 1, abL = u.lit ? 1 + 2.70158 * x * x * x + 1.70158 * x * x : u.ab * u.ab * (3 - 2 * u.ab);
-      U.uAB.value = u.ab * u.ab * (3 - 2 * u.ab); U.uPop.value = u.pop; U.uHeat.value = u.heat;
+      U.uAB.value = u.ab * u.ab * (3 - 2 * u.ab) * (noAB ? .3 : 1); U.uPop.value = u.pop; U.uHeat.value = u.heat;
       U.uOpen.value = p.mesh.userData.rig?.st.open ?? U.uAB.value;
       const sd = U.uSeed.value;
-      len = .3 + .3 * u.thr + .8 * abL + .3 * u.pop + .04 * Math.sin(time * 23 + sd) + u.ab * (.05 * Math.sin(time * 31 + sd * 2) + .03 * Math.sin(time * 57 + sd));
+      len = (.3 + .3 * u.thr + (noAB ? .25 : .8) * abL + .3 * u.pop + .04 * Math.sin(time * 23 + sd) + u.ab * (.05 * Math.sin(time * 31 + sd * 2) + .03 * Math.sin(time * 57 + sd))) * (u.eng?.len ?? 1);
     } else {
       u.ab += ((boost ? 1 : 0) - u.ab) * Math.min(1, dt * (boost ? 6 : 3.5));
       U.uAB.value = u.ab;
@@ -500,6 +506,18 @@ export class FX {
           }
         }
       } else u.trail = 0;
+      // the engine's own smoke at dry power (J79, RD-33, early turbojets); the burner burns it off
+      const smoke = (u.eng?.smoke ?? 0) * clamp01((u.thr - .45) / .4) * (1 - (u.eng?.noAB ? 0 : u.ab));
+      if (smoke > .03 && this.near(P, 3500)) {
+        u.smk += dt * (p.isPlayer ? 16 : 7);
+        while (u.smk >= 1) {
+          u.smk -= 1;
+          for (const nz of u.nozzles) {
+            V.copy(nz.pos).applyQuaternion(q).add(P);
+            this.smoke.emit(V, this._s.copy(p.vel).multiplyScalar(.1), { life: 2.2 + smoke * 1.6, size: nz.r * 1.7, grow: 3 + smoke * 3, drag: .8, c0: [.22, .21, .2, .3 * smoke], c1: [.42, .42, .43, 0] });
+          }
+        }
+      } else u.smk = 0;
     } else {
       // piston engine: occasional dark puffs, more under boost
       u.trail += dt * (boost ? 14 : 4);
@@ -658,34 +676,30 @@ export class FX {
   //   Guided bombs: the same drop, then the canards bite: tracks its path with small steering corrections.
   missileFx(missiles, dt) {
     if (!this.wpnMesh) {
-      const strip = parts => mergeGeometries(parts.map(x => { x = x.index ? x.toNonIndexed() : x; for (const k of Object.keys(x.attributes)) if (k !== 'position' && k !== 'normal') x.deleteAttribute(k); if (!x.attributes.normal) x.computeVertexNormals(); return x; }));
-      const fins = (r, len, z, h = 2.6, l = .16, rot = Math.PI / 4) => [0, 1, 2, 3].map(k => box(.015, r * h, len * l).translate(0, r * h * .42, z).rotateZ(k * Math.PI / 2 + rot));
-      const bombBody = (len, r) => lathe([[.001, len * .5], [r * .55, len * .4], [r, len * .2], [r, -len * .2], [r * .45, -len * .42], [r * .4, -len * .5]], 12);
-      const G = {
-        ir: [missileGeo(2.9, .08), 0xe4e7ea],
-        radar: [missileGeo(3.6, .11), 0xf0f1f2],
-        lr: [[...missileGeo(3.9, .17), ...fins(.17, 3.9, -.2, 1.8, .3, 0)], 0xd4d8dc],
-        rkt: [missileGeo(1.7, .04), 0xa4a9ae],
-        bomb: [[bombBody(2.3, .17), ...fins(.17, 2.3, -2.3 * .4), cyl(.172, .172, .1, 12).translate(0, 0, 2.3 * .25)], 0x76825a],
-        gbu: [[bombBody(2.9, .17), ...fins(.17, 2.9, -2.9 * .4), new THREE.SphereGeometry(.085, 10, 8).translate(0, 0, 1.45), ...fins(.17, 2.9, 2.9 * .33, 1.8, .08, 0)], 0x85896a],
-        agm: [[...missileGeo(2.5, .15), ...fins(.15, 2.5, -.12, 2.6, .32)], 0xb9bdc1],
-      };
-      this.wpnMesh = {};
-      for (const [k, [parts, col]] of Object.entries(G)) {
-        const m = new THREE.InstancedMesh(strip(parts), new THREE.MeshStandardMaterial({ color: col, metalness: .3, roughness: .5 }), k === 'rkt' ? 96 : 48);
-        m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0;
-        this.scene.add(m); this.wpnMesh[k] = m;
-      }
-      this._mr = new WeakMap(); this._mq = new THREE.Quaternion(); this._mq2 = new THREE.Quaternion(); this._mq3 = new THREE.Quaternion(); this._me = new THREE.Euler();
+      this.wpnMesh = {}; this._mr = new WeakMap(); this._mq = new THREE.Quaternion(); this._mq2 = new THREE.Quaternion(); this._mq3 = new THREE.Quaternion(); this._me = new THREE.Euler();
+      this.wpnMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .3, roughness: .5 });
     }
+    // one instanced mesh per real store (storegeo.js), built the first time one flies; vertex-coloured parts
+    const meshFor = (key, wid, type) => {
+      let mesh = this.wpnMesh[key]; if (mesh) return mesh;
+      const C = new THREE.Color(), parts = storeParts(wid, type).map(([mat, g]) => {
+        g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); if (!g.attributes.normal) g.computeVertexNormals();
+        C.set(STORE_COLORS[mat] ?? 0xcccccc); const n = g.attributes.position.count, col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { col[i * 3] = C.r; col[i * 3 + 1] = C.g; col[i * 3 + 2] = C.b; }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
+      });
+      mesh = new THREE.InstancedMesh(mergeGeometries(parts), this.wpnMat, type === 'rkt' ? 64 : 32);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.frustumCulled = false; mesh.count = 0; mesh.userData.cap = type === 'rkt' ? 64 : 32;
+      this.scene.add(mesh); return this.wpnMesh[key] = mesh;
+    };
     const V = this._v, S = this._s, Q = this._mq, Q2 = this._mq2, Q3 = this._mq3, E = this._me, M = this._m, R = Math.random, FWD = this._fwd ??= new THREE.Vector3(0, 0, 1);
     const cnt = {}; for (const k in this.wpnMesh) cnt[k] = 0;
     for (const m of missiles) {
       const K = m.kind;
       let r = this._mr.get(m);
       if (!r) {
-        const type = m.rocket ? 'rkt' : K?.ag ? K.ag : K?.cls === 'SR' ? 'ir' : K?.cls === 'LR' || K?.name === 'SAM' ? 'lr' : 'radar';
-        r = { q: (m.owner?.q && !m.owner.isUnit ? m.owner.q : null)?.clone() ?? null, lit: false, type, ph: R() * 6.28 };
+        const type = m.rocket ? 'rkt' : K?.ag ? K.ag : K?.cls === 'SR' ? 'ir' : K?.cls === 'LR' || K?.name === 'SAM' ? 'lr' : 'radar', wid = m.wid ?? K?.wid;
+        r = { key: wid ?? type, wid, q: (m.owner?.q && !m.owner.isUnit ? m.owner.q : null)?.clone() ?? null, lit: false, type, ph: R() * 6.28 };
         this._mr.set(m, r);
       }
       const motor = m.motor ?? (m.rocket ? m.t < .45 : K && m.t >= K.drop && m.t < K.drop + K.burn);
@@ -697,8 +711,9 @@ export class FX {
           for (let i = 0; i < IGN.puffs; i++) { S.randomDirection().multiplyScalar(2.5).addScaledVector(m.vel, .7); this.ink(B.copy(m.pos).addScaledVector(S, -dt), S, { life: .45 + R() * .3, size: IGN.puff, grow: 1.6, drag: 1.5, c0: [.95, .95, .97, .5], c1: [.88, .9, .93, 0] }); }
         }
       }
-      const mesh = this.wpnMesh[r.type];
-      if (cnt[r.type] >= mesh.instanceMatrix.count || !this.near(m.pos, r.type === 'rkt' ? 900 : 1800)) continue;
+      if (!this.near(m.pos, r.type === 'rkt' ? 900 : 1800)) continue;
+      const mesh = meshFor(r.key, r.wid, r.type); cnt[r.key] ??= 0;
+      if (cnt[r.key] >= mesh.userData.cap) continue;
       const sp = m.vel.length(), t = m.t;
       if (sp > 1) Q2.setFromUnitVectors(FWD, V.copy(m.vel).divideScalar(sp)); else Q2.copy(r.q ?? Q.identity());
       const q0 = r.q ?? Q2;
@@ -723,9 +738,9 @@ export class FX {
         }
       }
       M.compose(m.pos, Q, S.set(1, 1, 1));
-      mesh.setMatrixAt(cnt[r.type]++, M);
+      mesh.setMatrixAt(cnt[r.key]++, M);
     }
-    for (const k in this.wpnMesh) { const mesh = this.wpnMesh[k]; mesh.count = cnt[k]; mesh.visible = cnt[k] > 0; if (cnt[k]) mesh.instanceMatrix.needsUpdate = true; }
+    for (const k in this.wpnMesh) { const mesh = this.wpnMesh[k], c = cnt[k] || 0; mesh.count = c; mesh.visible = c > 0; if (c) mesh.instanceMatrix.needsUpdate = true; }
   }
 
   tracers(bullets, camPos) {

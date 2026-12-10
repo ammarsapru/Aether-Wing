@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 
-const AW = 1024, AH = 512;
+const AW = 1024, AH = 1536; // rows below 1024: grey low-visibility copies of the national marks
 const GLYPHS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-/.';
 const cells = {};
 let _atlas;
@@ -84,6 +84,131 @@ function drawAtlas() {
     for (let k = 0; k < 9; k++) { const o = x + 14 + k * 56; g.beginPath(); g.moveTo(o, y + 22); g.lineTo(o + 22, y + 22); g.lineTo(o + 36, y + 32); g.lineTo(o + 22, y + 42); g.lineTo(o, y + 42); g.lineTo(o + 14, y + 32); g.closePath(); g.fill(); }
     cell('band', x + 2, y + 4, 508, 56); }
   { const x = 512, y = 330; g.fillRect(x, y, 256, 24); cell('bar', x + 4, y + 4, 248, 16); }
+  // Row 5: livery insignia (livery.js), 128 x 128, all original designs
+  const sym5 = (name, i, fn) => { const x = i * 128, y = 384; g.save(); g.translate(x, y); fn(); g.restore(); cell(name, x + 2, y + 2, 124, 124); };
+  sym5('star4', 0, () => { // four-point compass star in a ring
+    g.lineWidth = 8; g.beginPath(); g.arc(64, 64, 50, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 - Math.PI / 2, r = k % 2 ? 14 : 44; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } g.closePath(); g.fill();
+  });
+  sym5('trident', 1, () => { // trident over a wave
+    g.fillRect(58, 30, 12, 66);
+    for (const x of [30, 64, 98]) { g.beginPath(); g.moveTo(x, 10); g.lineTo(x + 10, 32); g.lineTo(x - 10, 32); g.closePath(); g.fill(); }
+    g.fillRect(26, 30, 10, 26); g.fillRect(92, 30, 10, 26); g.fillRect(26, 50, 76, 10);
+    g.lineWidth = 9; g.beginPath(); g.moveTo(8, 110); for (let k = 0; k <= 8; k++) g.quadraticCurveTo(8 + k * 14 + 7, k % 2 ? 98 : 122, 8 + (k + 1) * 14, 110); g.stroke();
+  });
+  sym5('skull', 2, () => { // skull on swept wings
+    for (const d of [1, -1]) { g.beginPath(); g.moveTo(64 + d * 22, 62); g.lineTo(64 + d * 62, 40); g.lineTo(64 + d * 58, 56); g.lineTo(64 + d * 62, 62); g.lineTo(64 + d * 56, 74); g.lineTo(64 + d * 26, 80); g.closePath(); g.fill(); }
+    g.beginPath(); g.arc(64, 54, 28, Math.PI, 0); g.lineTo(92, 74); g.lineTo(80, 80); g.lineTo(80, 100); g.lineTo(48, 100); g.lineTo(48, 80); g.lineTo(36, 74); g.closePath(); g.fill();
+    g.save(); g.globalCompositeOperation = 'destination-out';
+    for (const x of [52, 76]) { g.beginPath(); g.arc(x, 62, 8, 0, Math.PI * 2); g.fill(); }
+    g.beginPath(); g.moveTo(64, 72); g.lineTo(70, 82); g.lineTo(58, 82); g.closePath(); g.fill();
+    for (const x of [56, 64, 72]) g.fillRect(x - 1.5, 88, 3, 12);
+    g.restore();
+  });
+  sym5('firebird', 3, () => { // rising bird of flame
+    g.beginPath(); g.moveTo(64, 8); g.quadraticCurveTo(74, 34, 70, 52); g.quadraticCurveTo(96, 30, 122, 24); g.quadraticCurveTo(100, 50, 84, 64);
+    g.quadraticCurveTo(104, 66, 116, 58); g.quadraticCurveTo(102, 84, 74, 84); g.lineTo(84, 120); g.lineTo(64, 98); g.lineTo(44, 120); g.lineTo(54, 84);
+    g.quadraticCurveTo(26, 84, 12, 58); g.quadraticCurveTo(24, 66, 44, 64); g.quadraticCurveTo(28, 50, 6, 24); g.quadraticCurveTo(32, 30, 58, 52); g.quadraticCurveTo(54, 34, 64, 8); g.closePath(); g.fill();
+  });
+  { // nose art: shark mouth (open end to the right (+u), the corner of the mouth to the left) and its teeth
+    const x = 640, y = 384, W = 192, H = 96;
+    const mouth = () => { g.beginPath(); g.moveTo(x + 6, y + 50); g.quadraticCurveTo(x + 70, y - 6, x + 188, y + 10); g.quadraticCurveTo(x + 150, y + 48, x + 188, y + 88); g.quadraticCurveTo(x + 70, y + 104, x + 6, y + 50); g.closePath(); };
+    mouth(); g.fill(); cell('shark', x + 2, y + 2, W - 4, H - 4);
+    const qb = (p0, c, p1, t) => [(1 - t) * (1 - t) * p0[0] + 2 * (1 - t) * t * c[0] + t * t * p1[0], (1 - t) * (1 - t) * p0[1] + 2 * (1 - t) * t * c[1] + t * t * p1[1]];
+    const ox = x + 192; g.beginPath();
+    for (let k = 1; k < 10; k++) { // upper jaw teeth point down, lower jaw teeth point up
+      const t = k / 10, [ux, uy] = qb([6, 50], [70, -6], [188, 10], t), [lx, ly] = qb([188, 88], [70, 104], [6, 50], 1 - t), s = 4 + 5 * t;
+      g.moveTo(ox + ux - s, y + uy - 1); g.lineTo(ox + ux + s, y + uy - 1); g.lineTo(ox + ux, y + uy + s * 2.2); g.closePath();
+      g.moveTo(ox + lx - s, y + ly + 1); g.lineTo(ox + lx + s, y + ly + 1); g.lineTo(ox + lx, y + ly - s * 2.2); g.closePath();
+    }
+    g.fill(); cell('teeth', ox + 2, y + 2, W - 4, H - 4);
+  }
+  // Row 6: national markings, drawn in their own colours (stamped with a white tint so the texture shows)
+  const nat = (name, i, fn) => { const x = i * 128, y = 512; g.save(); g.translate(x, y); fn(); g.restore(); cell(name, x + 2, y + 2, 124, 124); };
+  const disc = (r, col) => { g.fillStyle = col; g.beginPath(); g.arc(64, 64, r, 0, Math.PI * 2); g.fill(); };
+  const star = (cx, cy, R, r, col, rot = -Math.PI / 2) => { g.fillStyle = col; g.beginPath(); for (let k = 0; k < 10; k++) { const a = rot + k * Math.PI / 5, q = k % 2 ? r : R; g.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); } g.closePath(); g.fill(); };
+  const rings = cols => cols.forEach(([r, c]) => disc(r, c));
+  nat('nat_us', 0, () => { // star and bar
+    g.fillStyle = '#fff'; g.fillRect(4, 44, 120, 40); g.fillStyle = '#1c2f6b'; g.fillRect(2, 42, 124, 4); g.fillRect(2, 82, 124, 4); g.fillRect(2, 42, 4, 44); g.fillRect(122, 42, 4, 44);
+    g.fillStyle = '#b22234'; g.fillRect(6, 59, 116, 10);
+    disc(36, '#1c2f6b'); star(64, 64, 33, 13, '#fff'); });
+  nat('nat_ru', 1, () => { star(64, 66, 62, 25, '#d52b1e'); star(64, 66, 58, 23, '#1d3f9a'); star(64, 66, 52, 21, '#fff'); star(64, 66, 44, 17, '#d52b1e'); });
+  nat('nat_cn', 2, () => { // PLAAF: star and side bars, both edged in yellow, with 八一 in the star
+    g.fillStyle = '#ffd400'; g.fillRect(2, 60, 124, 22); g.fillStyle = '#d52b1e'; g.fillRect(5, 63, 118, 16);
+    star(64, 68, 46, 18.4, '#ffd400'); star(64, 68, 40, 16, '#d52b1e');
+    g.fillStyle = '#ffd400'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('\u516b\u4e00', 64, 72); });
+  nat('nat_fr', 3, () => rings([[60, '#d52b1e'], [40, '#fff'], [20, '#1d3f9a']]));
+  nat('nat_uk', 4, () => rings([[60, '#1d3f9a'], [40, '#fff'], [20, '#d52b1e']]));
+  nat('nat_in', 5, () => rings([[60, '#ff9933'], [40, '#fff'], [20, '#138808']]));
+  nat('nat_jp', 6, () => rings([[60, '#fff'], [48, '#bc002d']]));
+  nat('nat_se', 7, () => { // three crowns on blue
+    disc(60, '#fecc02'); disc(53, '#1d3f9a');
+    const crown = (cx, cy, w) => { g.fillStyle = '#fecc02'; g.beginPath(); g.moveTo(cx - w, cy + w * .5); g.lineTo(cx - w, cy - w * .3); g.lineTo(cx - w * .5, cy); g.lineTo(cx, cy - w * .6); g.lineTo(cx + w * .5, cy); g.lineTo(cx + w, cy - w * .3); g.lineTo(cx + w, cy + w * .5); g.closePath(); g.fill(); };
+    crown(45, 48, 14); crown(83, 48, 14); crown(64, 84, 14); });
+  // Pakistan roundel in the free row-5 cell
+  { g.save(); g.translate(512, 384); rings([[60, '#01411c'], [30, '#fff']]); g.restore(); cell('nat_pk', 514, 386, 124, 124); }
+  // Row 7: national flags for the fin, 112 x 76 each
+  const flag = (name, i, fn) => { const x = i * 112 + 4, y = 644, W = 104, H = 70; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, W, H); g.clip(); fn(W, H); g.restore(); cell(name, x + 1, y + 1, W - 2, H - 2); };
+  const hband = (cols) => (W, H) => cols.forEach((c, k) => { g.fillStyle = c; g.fillRect(0, k * H / cols.length, W, H / cols.length + .5); });
+  const vband = (cols) => (W, H) => cols.forEach((c, k) => { g.fillStyle = c; g.fillRect(k * W / cols.length, 0, W / cols.length + .5, H); });
+  flag('flag_us', 0, (W, H) => { g.translate(W, 0); g.scale(-1, 1); // canton toward the leading edge for (let k = 0; k < 13; k++) { g.fillStyle = k % 2 ? '#fff' : '#b22234'; g.fillRect(0, k * H / 13, W, H / 13 + .5); }
+    g.fillStyle = '#3c3b6e'; g.fillRect(0, 0, W * .42, H * 7 / 13); g.fillStyle = '#fff';
+    for (let r = 0; r < 5; r++) for (let c2 = 0; c2 < 6; c2++) { g.beginPath(); g.arc(4 + c2 * 7, 4 + r * 7, 1.6, 0, Math.PI * 2); g.fill(); } });
+  flag('flag_ru', 1, hband(['#fff', '#0039a6', '#d52b1e']));
+  flag('flag_cn', 2, (W, H) => { // PLAAF fins carry the star, not the flag
+    star(W / 2, H / 2 + 3, 34, 13.6, '#ffd400'); star(W / 2, H / 2 + 3, 29, 11.6, '#d52b1e');
+    g.fillStyle = '#ffd400'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('\u516b\u4e00', W / 2, H / 2 + 5); });
+  flag('flag_fr', 3, vband(['#ef4135', '#fff', '#0055a4'])); // cell x=0 is the fin's trailing edge: blue leads
+  flag('flag_uk', 4, vband(['#1d3f9a', '#fff', '#c8102e'])); // RAF fin flash, red leading
+  { const x = 4 * 112 + 4, y = 644; g.clearRect(x, y, 104, 70); // the RAF flash is a narrow upright block, not a flag
+    ['#1d3f9a', '#fff', '#c8102e'].forEach((c2, k) => { g.fillStyle = c2; g.fillRect(x + k * 14, y, 14.5, 70); }); cell('flag_uk', x + 1, y + 1, 40, 68); }
+  flag('flag_se', 5, (W, H) => { g.fillStyle = '#006aa7'; g.fillRect(0, 0, W, H); g.fillStyle = '#fecc02'; g.fillRect(W * .31, 0, W * .12, H); g.fillRect(0, H * .41, W, H * .18); });
+  flag('flag_in', 6, vband(['#ff9933', '#fff', '#138808'])); // IAF fin flash, green leading
+  flag('flag_jp', 7, (W, H) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#bc002d'; g.beginPath(); g.arc(W / 2, H / 2, H * .3, 0, Math.PI * 2); g.fill(); });
+  flag('flag_pk', 8, (W, H) => { // PAF fin flash: green with the white crescent and star
+    g.fillStyle = '#01411c'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(W * .46, H * .5, H * .34, 0, Math.PI * 2); g.fill(); g.fillStyle = '#01411c'; g.beginPath(); g.arc(W * .52, H * .43, H * .29, 0, Math.PI * 2); g.fill();
+    star(W * .6, H * .34, 8, 3.2, '#fff', -.6); });
+  // Row 8: more national markings (y 768); row 9: their flags (y 904)
+  const nat2 = (name, i, fn) => { const x = i * 128, y = 768; g.save(); g.translate(x, y); fn(); g.restore(); cell(name, x + 2, y + 2, 124, 124); };
+  nat2('nat_de', 0, () => { // Luftwaffe Eisernes Kreuz: flared black cross edged in white
+    const pate = (r0, w0, w1, R, col) => { g.fillStyle = col; g.beginPath();
+      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, c = Math.cos(a), sn = Math.sin(a), P = (u, v) => g.lineTo(64 + c * u - sn * v, 64 + sn * u + c * v);
+        P(r0, -w0); P(R, -w1); P(R, w1); P(r0, w0); }
+      g.closePath(); g.fill(); };
+    pate(0, 14, 30, 61, '#fff'); pate(0, 9, 24, 55, '#111'); });
+  nat2('nat_tr', 1, () => { disc(60, '#e30a17'); disc(42, '#fff'); disc(26, '#e30a17'); });
+  const flag2 = (name, i, fn) => { const x = i * 112 + 4, y = 904, W = 104, H = 70; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, W, H); g.clip(); fn(W, H); g.restore(); cell(name, x + 1, y + 1, W - 2, H - 2); };
+  nat2('nat_su', 2, () => { star(64, 66, 62, 25, '#d52b1e'); star(64, 66, 56, 22.4, '#fff'); star(64, 66, 48, 19.2, '#d52b1e'); }); // Soviet star
+  nat2('nat_dew', 3, () => { // WWII Balkenkreuz: straight black cross with white flanks
+    g.fillStyle = '#fff'; g.fillRect(44, 4, 40, 120); g.fillRect(4, 44, 120, 40);
+    g.fillStyle = '#111'; g.fillRect(54, 4, 20, 120); g.fillRect(4, 54, 120, 20); });
+  nat2('nat_usw', 4, () => { // 1943 star and bar, no red stripe
+    g.fillStyle = '#1c2f6b'; g.fillRect(2, 44, 124, 40); g.fillStyle = '#fff'; g.fillRect(6, 48, 116, 32);
+    disc(38, '#1c2f6b'); star(64, 64, 35, 14, '#fff'); });
+  nat2('nat_ukw', 5, () => rings([[60, '#fecc02'], [54, '#1d3f9a'], [27, '#fff'], [21, '#c8102e']])); // RAF Type C1
+  flag2('flag_de', 0, hband(['#111', '#dd0000', '#ffce00']));
+  flag2('flag_tr', 1, (W, H) => { g.fillStyle = '#e30a17'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.beginPath(); g.arc(W * .38, H * .5, H * .25, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#e30a17'; g.beginPath(); g.arc(W * .42, H * .5, H * .2, 0, Math.PI * 2); g.fill(); star(W * .6, H * .5, H * .12, H * .05, '#fff', 0); });
+  flag2('flag_su', 2, (W, H) => { star(W / 2, H / 2 + 3, 34, 13.6, '#d52b1e'); star(W / 2, H / 2 + 3, 30, 12, '#fff'); star(W / 2, H / 2 + 3, 25, 10, '#d52b1e'); });
+  flag2('flag_dew', 3, () => {}); // WWII German fins stay plain here
+  flag2('flag_usw', 4, () => {});
+  flag2('flag_ukw', 5, (W, H) => { g.fillStyle = '#1d3f9a'; g.fillRect(0, 0, W * 11 / 24, H); g.fillStyle = '#fff'; g.fillRect(W * 11 / 24, 0, W * 2 / 24, H); g.fillStyle = '#c8102e'; g.fillRect(W * 13 / 24, 0, W, H); });
+  // Rows from y 1024: low-visibility copies of every national mark and flag, one grey that is light where
+  // the original is light. Stamped tinted with a darker shade of the skin they read tone-on-tone, like
+  // the grey insignia real air forces use on combat jets.
+  { let x = 0, y = 1024, rowH = 0;
+    for (const n of Object.keys(cells).filter(k => /^(nat_|flag_)/.test(k))) {
+      const C = cells[n], sx = Math.round(C.u0 * AW) - 2, sy = Math.round((1 - C.v1) * AH) - 2, w = Math.round((C.u1 - C.u0) * AW) + 4, h = Math.round((C.v1 - C.v0) * AH) + 4;
+      if (x + w > AW) { x = 0; y += rowH; rowH = 0; }
+      if (y + h > AH) break;
+      const img = g.getImageData(sx, sy, w, h), d = img.data;
+      for (let i = 0; i < d.length; i += 4) { const l = (.3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]) / 255, v = Math.round(255 * (.42 + .58 * l)); d[i] = d[i + 1] = d[i + 2] = v; }
+      g.putImageData(img, x, y); cell('lv_' + n, x + 2, y + 2, w - 4, h - 4);
+      x += w; rowH = Math.max(rowH, h);
+    }
+  }
+  g.fillStyle = '#fff';
   _atlas = new THREE.CanvasTexture(c);
   _atlas.colorSpace = THREE.SRGBColorSpace;
   _atlas.anisotropy = 4;
@@ -144,7 +269,7 @@ export class Stamper {
     if (!m) { if (!geo.boundingSphere) geo.computeBoundingSphere(); m = new THREE.Mesh(geo, _dummyMat); this.targets.set(geo, m); }
     return m;
   }
-  stamp(geo, name, origin, dir, up, h, color, { w, depth = 0.35, rot = 0 } = {}) {
+  stamp(geo, name, origin, dir, up, h, color, { w, depth = 0.35, rot = 0, flip = false } = {}) {
     const c = cells[name] ?? (decalAtlas(), cells[name]);
     if (!c) return null;
     const mesh = this.mesh(geo);
@@ -161,7 +286,7 @@ export class Stamper {
     const col = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
       pos.setXYZ(i, pos.getX(i) + nor.getX(i) * .012, pos.getY(i) + nor.getY(i) * .012, pos.getZ(i) + nor.getZ(i) * .012);
-      uv.setXY(i, c.u0 + uv.getX(i) * (c.u1 - c.u0), c.v0 + uv.getY(i) * (c.v1 - c.v0));
+      uv.setXY(i, c.u0 + (flip ? 1 - uv.getX(i) : uv.getX(i)) * (c.u1 - c.u0), c.v0 + uv.getY(i) * (c.v1 - c.v0));
       col[i * 3] = color.r; col[i * 3 + 1] = color.g; col[i * 3 + 2] = color.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));

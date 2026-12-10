@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=38';
+import { decalMaterial } from './decals.js?v=85';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -47,23 +47,55 @@ function toonUniforms() { return { uToon: toonOn, uShadeTint: { value: TOON_SHAD
 export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim = 0x9fd8ff, rimStr = 0.35 } = {}) {
   const m = new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
   m.userData.rim = new THREE.Color(rim);
-  m.userData.uniforms = { uRim: { value: m.userData.rim }, uRimStr: { value: rimStr }, uPanel: { value: panel }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color(0x4fd2ff) }, ...toonUniforms() };
+  m.userData.uniforms = { uRim: { value: m.userData.rim }, uRimStr: { value: rimStr }, uPanel: { value: panel }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color(0x4fd2ff) },
+    uSoot: { value: 0 }, uCamo: { value: 0 }, uC2: { value: new THREE.Color(color) }, uBelly: { value: new THREE.Color(color) }, uBellyOn: { value: 0 }, uBox: { value: new THREE.Vector4(-8, 8, 3, 6) }, ...toonUniforms() };
   m.onBeforeCompile = sh => {
     toonPatch(sh, m.userData.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj; varying vec3 vObjN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position; vObjN = objectNormal;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec3 vObj; uniform vec3 uRim; uniform float uRimStr; uniform float uPanel; uniform float uGlow; uniform vec3 uGlowCol;
+varying vec3 vObj; varying vec3 vObjN; uniform vec3 uRim; uniform float uRimStr; uniform float uPanel; uniform float uGlow; uniform vec3 uGlowCol;
+uniform float uSoot; uniform float uCamo; uniform vec3 uC2; uniform vec3 uBelly; uniform float uBellyOn; uniform vec4 uBox; // box: tail z, nose z, top y, half-span
 float hsh(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
 float vnoise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(mix(hsh(i),hsh(i+vec3(1,0,0)),f.x),mix(hsh(i+vec3(0,1,0)),hsh(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(hsh(i+vec3(0,0,1)),hsh(i+vec3(1,0,1)),f.x),mix(hsh(i+vec3(0,1,1)),hsh(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+// livery (livery.js): camouflage pattern in the model's own space, then a lighter or darker belly
+if (uCamo > .5 || uBellyOn > .5) {
+  float own = 1.0;
+#ifdef USE_COLOR
+  own = step(length(vColor.rgb - vec3(1.0)), .02); // rig pieces tinted to another material keep their colour
+#endif
+  vec3 q = vObj; float cm = 0.0;
+  float L = max(1.0, uBox.y - uBox.x), t = (q.z - uBox.x) / L, ax = abs(q.x), hi = step(uBox.z * .62, q.y);
+  if (uCamo > 12.5) cm = step(.3, normalize(vObjN).y) * step(ax, uBox.w * .15);                                        // dark spine (fuselage top)
+  else if (uCamo > 11.5) cm = mod(floor(q.x * 1.4) + floor(q.y * 1.4) + floor(q.z * 1.4), 2.0) * max(step(t, .17), hi);      // checkered tail
+  else if (uCamo > 10.5) { float v = (t - .5) * L + ax * 1.1; cm = max(step(abs(v), L * .045), step(abs(v + L * .13), L * .025)); } // chevrons
+  else if (uCamo > 9.5) cm = step(normalize(vObjN).y, -.12);                                                          // two-tone split
+  else if (uCamo > 8.5) cm = step(uBox.w * .3, ax) * step(.55, fract(ax / max(.5, uBox.w * .22)));                    // wing stripes
+  else if (uCamo > 7.5) cm = step(.86, t);                                                                            // nose band
+  else if (uCamo > 6.5) cm = max(step(t, .16), hi);                                                                   // tail band
+  else if (uCamo > 5.5) cm = step(.62, fract((t * L + ax * .9) / (L * .2)));                                          // diagonal display stripes
+  else if (uCamo > 4.5) cm = smoothstep(.55, .62, sin(q.z * 1.9 + abs(q.x) * .6 + vnoise(q * .5) * 6.0));                // tiger stripes
+  else if (uCamo > 3.5) cm = smoothstep(.2, .28, sin(q.z * .55 + abs(q.x) * .35 + vnoise(q * .25) * 5.0));           // wave
+  else if (uCamo > 2.5) { vec3 d = floor(q * 3.0) / 3.0; cm = step(.53, vnoise(d * .4) * .65 + vnoise(d * 1.1) * .35); } // digital
+  else if (uCamo > 1.5) cm = smoothstep(.52, .55, vnoise(q * .38) * .65 + vnoise(q * .95) * .35);                     // woodland blotches
+  else if (uCamo > .5) {                                                                                               // splinter
+    vec3 a = vec3(q.x * .8 + q.z * .6, q.y, q.z * .8 - q.x * .6), b = vec3(q.x * .45 - q.z * .9, q.y * 1.3, q.z * .45 + q.x * .9);
+    cm = step(.5, fract(hsh(floor(a * .32)) + hsh(floor(b * .42 + 3.1))));
+  }
+  vec3 col = mix(diffuseColor.rgb, uC2 * (diffuseColor.rgb / max(diffuse, vec3(.02))), cm * own);
+  float bl = smoothstep(-.2, -.6, normalize(vObjN).y) * uBellyOn * own;
+  diffuseColor.rgb = mix(col, uBelly * (diffuseColor.rgb / max(diffuse, vec3(.02))), bl);
+}
 {
   vec3 q = vObj;
-  float lz = abs(fract(q.z * 0.62 + 0.13) - 0.5);
+  // panels: rows of skin panels staggered from one lengthwise band to the next, like a real airframe
+  float bandX = floor(q.x * 0.55 + 0.31), zoff = hsh(vec3(bandX, 3.1, 0.0)) * 0.5;
+  float lz = abs(fract(q.z * 0.62 + 0.13 + zoff) - 0.5);
   float lx = abs(fract(q.x * 0.55 + 0.31) - 0.5);
   float ly = abs(fract(q.y * 0.9 + 0.2) - 0.5);
   float w = 0.012;
@@ -75,6 +107,18 @@ float vnoise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   // anime: crisper, darker ink-like panel seams and a much cleaner surface
   float seamT = mix(clamp(seam, 0.0, 1.0), step(0.5, seam), uToon);
   float shade = 1.0 - uPanel * ((0.32 + 0.12 * uToon) * seamT + 0.06 * riv * (1.0 - 0.5 * uToon) + 0.12 * grime * (1.0 - 0.7 * uToon));
+  // each panel a slightly different shade (touch-up paint, sun-faded panels), a few clearly fresher
+  vec3 cellId = vec3(bandX, floor(q.y * 0.9 + 0.2), floor(q.z * 0.62 + 0.13 + zoff));
+  float tone = (hsh(cellId) - 0.5) * 0.1 + (step(0.9, hsh(cellId + 7.3)) - step(hsh(cellId + 2.1), 0.06)) * 0.045;
+  // fastener rows: dotted lines running beside the panel seams
+  float fz = step(0.5 - w * 5.5, lz) * (1.0 - step(0.5 - w * 3.0, lz)) * step(0.55, fract(q.x * 11.0 + q.y * 11.0));
+  float fx = step(0.5 - w * 5.5, lx) * (1.0 - step(0.5 - w * 3.0, lx)) * step(0.55, fract(q.z * 11.0)) * step(0.6, abs(q.x));
+  // exhaust soot toward the tail, streaked lengthwise
+  float tz = (q.z - uBox.x) / max(1.0, uBox.y - uBox.x);
+  float soot = uSoot * smoothstep(0.2, 0.0, tz) * (0.55 + 0.45 * vnoise(vec3(q.x * 6.0, q.y * 6.0, q.z * 0.6)));
+  shade *= 1.0 + uPanel * tone * (1.0 - 0.6 * uToon);
+  shade -= uPanel * 0.07 * max(fz, fx) * (1.0 - 0.6 * uToon);
+  shade *= 1.0 - 0.3 * soot * (1.0 - 0.5 * uToon);
   diffuseColor.rgb *= shade;
 }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -104,25 +148,47 @@ export function makeMaterials(paint, teamColor) {
     trim: skinMaterial(trim, { metal: 0.3, rough: 0.45 }),
     accent: skinMaterial(paint.accent, { metal: 0.3, rough: 0.4, panel: 0.4 }),
     metal: skinMaterial(0x3a3f45, { metal: 0.9, rough: 0.35, panel: 0.5 }),
-    radome: skinMaterial(new THREE.Color(paint.base).multiplyScalar(0.86), { metal: 0.15, rough: 0.6, panel: 0 }),
+    radome: skinMaterial(new THREE.Color(paint.base).multiplyScalar(0.94), { metal: 0.1, rough: 0.62, panel: 0 }),
     radomeD: skinMaterial(0x3b4148, { metal: 0.2, rough: 0.55, panel: 0 }),
     chrome: new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 1, roughness: 0.15 }),
+    // weapon stores (storegeo.js)
+    store: skinMaterial(0xe2e4e6, { metal: 0.25, rough: 0.45, panel: 0 }),
+    fin: skinMaterial(0xb8bcc1, { metal: 0.35, rough: 0.45, panel: 0 }),
+    dome: new THREE.MeshStandardMaterial({ color: 0x2a2f38, metalness: 0.9, roughness: 0.1 }),
+    bandY: skinMaterial(0xd9a514, { metal: 0.2, rough: 0.5, panel: 0 }),
+    bandB: skinMaterial(0x6e4b2a, { metal: 0.2, rough: 0.5, panel: 0 }),
+    olive: skinMaterial(0x6b7454, { metal: 0.25, rough: 0.6, panel: 0 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x0d0f12, metalness: 0.2, roughness: 0.8 }),
     glass: new THREE.MeshStandardMaterial({ color: paint.glass ?? 0x1a2a38, metalness: 0.95, roughness: 0.04, transparent: true, opacity: 0.72, envMapIntensity: 2.2 }),
-    hot: new THREE.MeshStandardMaterial({ color: 0x220800, emissive: 0xff6a1a, emissiveIntensity: 2.2, roughness: 0.6 }),
+    hot: new THREE.MeshStandardMaterial({ color: 0x1a0904, emissive: 0xc0401a, emissiveIntensity: .45, roughness: 0.6 }), // turbine face: a dull ember, the plume fx carries the afterburner
     navR: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.3, 0.3) }),
     navG: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 4, 0.6) }),
     navW: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 4) }),
-    team: new THREE.MeshBasicMaterial({ color: new THREE.Color(teamColor ?? paint.accent).multiplyScalar(2.2) }),
+    team: new THREE.MeshBasicMaterial({ color: new THREE.Color(teamColor ?? paint.glow ?? paint.accent).multiplyScalar(2.2) }),
     decal: toonDecal(decalMaterial()),
     propDisc: new THREE.MeshBasicMaterial({ map: propDiscTexture(), transparent: true, depthWrite: false, opacity: 0.0, side: THREE.DoubleSide }),
   };
   for (const k in mats) mats[k].name = k;
+  applyCamo(mats, paint);
   // marking palette (baked into decal vertex colours at build time)
-  mats.decal.userData.team = new THREE.Color(teamColor ?? paint.accent);
+  mats.decal.userData.team = new THREE.Color(teamColor ?? paint.glow ?? paint.accent);
   mats.decal.userData.skin = new THREE.Color(paint.base);
   mats.decal.userData.teamGiven = teamColor != null;
   return mats;
+}
+
+// Livery camouflage and belly on the skin material (colours from livery.js resolveLivery).
+export function applyCamo(mats, paint) {
+  const u = mats.skin.userData.uniforms;
+  u.uCamo.value = paint.camo ?? 0; u.uC2.value.set(paint.c2 ?? paint.base);
+  u.uBellyOn.value = paint.belly != null && paint.camo !== 10 ? 1 : 0; u.uBelly.value.set(paint.belly ?? paint.base);
+}
+// Live repaint in the hangar (no rebuild): skin, radome, trim and accent colours plus the camo uniforms.
+export function repaint(mats, paint) {
+  mats.skin.color.set(paint.base); mats.radome.color.set(paint.base).multiplyScalar(.94);
+  mats.trim.color.set(paint.trim); mats.accent.color.set(paint.accent);
+  if (mats.rig) mats.rig.color.copy(mats.skin.color);
+  applyCamo(mats, paint);
 }
 
 // Painted markings get the same banded light as the skin underneath them.
