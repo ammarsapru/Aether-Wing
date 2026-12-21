@@ -76,8 +76,8 @@ function gable(W, x, y, z, len, wid, rh, rot, color, mat = 'stone') {
   const g = prism.clone(); g.scale(len, rh, wid); g.rotateY(rot); g.translate(x, y, z); W.geo(g, mat, color);
 }
 function searchlights(W, list, col = 0xfff2c8) {
-  const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
-  const geo = new THREE.ConeGeometry(55, 2600, 16, 1, true); geo.translate(0, -1300, 0); geo.rotateX(Math.PI);
+  const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .04, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const geo = new THREE.ConeGeometry(38, 2600, 16, 1, true); geo.translate(0, -1300, 0); geo.rotateX(Math.PI);
   list.forEach(([x, y, z], i) => {
     const piv = new THREE.Group(); piv.position.set(x, y, z);
     piv.add(new THREE.Mesh(geo, mat)); W.scene.add(piv);
@@ -126,20 +126,25 @@ function bridge(W, f, x, z, o = {}) {
 // smoke columns and ground fires (Blitz fires, burning compounds)
 function fires(W, list, o = {}) {
   if (!list.length) return;
-  const m = new THREE.MeshBasicMaterial({ color: 0xff7a20, fog: true });
-  const im = new THREE.InstancedMesh(new THREE.ConeGeometry(.5, 1, 7), m, list.length), M4 = new THREE.Matrix4();
-  list.forEach(([x, y, z, s], i) => im.setMatrixAt(i, M4.makeScale(s, s * 1.6, s).setPosition(x, y + s * .7, z)));
+  // glowing flame clusters (additive, flickering) with a dark smoke column leaning downwind
+  const m = new THREE.MeshBasicMaterial({ color: 0xff7a20, transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
+  const n = list.length * 4, im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.5, 1), m, n), M4 = new THREE.Matrix4(), r = rng(list.length * 7 + 1), base = [];
+  list.forEach(([x, y, z, s]) => { for (let k = 0; k < 4; k++) base.push([x + (r() - .5) * s * 1.6, y + r() * s * .3, z + (r() - .5) * s * 1.6, s * (.6 + r() * .6), r() * 6]); });
   W.scene.add(im);
-  W.animate((dt, t) => { const k = .8 + .2 * Math.sin(t * 9) * Math.sin(t * 13.7); m.color.setRGB(1.6 * k, .55 * k, .14 * k); });
+  W.animate((dt, t) => {
+    base.forEach(([x, y, z, s, ph], i) => { const k = .75 + .25 * Math.sin(t * 7 + ph) * Math.sin(t * 11.3 + ph * 2); im.setMatrixAt(i, M4.makeScale(s * k, s * 1.5 * k, s * k).setPosition(x, y + s * .5 * k, z)); });
+    im.instanceMatrix.needsUpdate = true;
+    const g = .85 + .15 * Math.sin(t * 9); m.color.setRGB(1.4 * g, .5 * g, .12 * g);
+  });
   const smoke = [];
-  for (const [x, y, z, s] of list) for (let k = 0; k < (o.puffs ?? 5); k++) smoke.push([x + k * 18, y + s * 2 + k * s * 1.6, z - k * 12, s * (2.2 + k * .9), s * (2 + k * .8), .55 - k * .06]);
-  W.mist(smoke, { lit: o.lit ?? 0x6a5a52, shade: o.shade ?? 0x1e1a1a, pulse: .1, rate: .5, drift: .15 });
+  for (const [x, y, z, s] of list) for (let k = 0; k < (o.puffs ?? 6); k++) smoke.push([x + k * k * 6, y + s + k * s * 2.4, z - k * k * 4, s * (2.4 + k * 1.3), s * (2.2 + k * 1.1), .6 - k * .05]);
+  W.mist(smoke, { lit: o.lit ?? 0x6a5a52, shade: o.shade ?? 0x1e1a1a, pulse: .1, rate: .5, drift: .12 });
 }
 
 // ====================================================================================
 // KASHMIR · Jhelum valley and the Line of Control
 // ====================================================================================
-const KS = { paddy: H(0x7fae3e), paddy2: H(0xa5b84a), mustard: H(0xd4c040), chinar: H(0xb8642a), meadow: H(0x6f9a46), forest: H(0x2c4a2c), forest2: H(0x3a5a34),
+const KS = { paddy: H(0x6f9a3a), paddy2: H(0x8aa446), mustard: H(0xb8b048), chinar: H(0x9a6a3a), meadow: H(0x6f9a46), forest: H(0x2c4a2c), forest2: H(0x3a5a34),
   rock: H(0x7a7468), rock2: H(0x9a948a), snow: H(0xf4f7fb), scree: H(0x8a8478), town: H(0x8e8276), road: H(0x5a5550) };
 const kashmir = {
   pal: {
@@ -147,12 +152,12 @@ const kashmir = {
     zen: 0x1d4fa8, mid: 0x5d8fd6, hor: 0xcfe0f2, horSun: 0xffe6c4, fog: 0xc4d4e6, fogD: .000016,
     water: { deep: 0x1c5a6a, shallow: 0x4fa0a0, sky: 0xa9cbe8 }, cloud: { n: 26, alt: 2600, lit: 0xffffff, shade: 0xa4b4c8, mist: 14 }, night: 0, exposure: .98,
   },
-  base: { style: 'modern', names: ['Srinagar Air Force Station', 'Muzaffarabad'] },
+  base: { style: 'modern', names: ['Srinagar Air Force Station', 'Muzaffarabad'] }, landRim: true,
   height(x, z) {
     const f = field('kashmir');
     let h = f.h(x, z);
     const rough = smooth(40, 400, h);
-    h += (ridged(x * .0016, z * .0016, 4) - .45) * 70 * rough + (fbm(x * .006, z * .006, 3) - .5) * 14 * rough;
+    h += (ridged(x * .0014, z * .0014, 5) - .42) * 150 * rough * smooth(150, 900, h) + (fbm(x * .006, z * .006, 3) - .5) * 18 * rough;
     return carve(f, x, z, h, { bank: 220 });
   },
   color(x, z, h, s, c) {
@@ -160,20 +165,21 @@ const kashmir = {
     const f = field('kashmir'), u = f.urban(x, z);
     if (h < 90 && s < .14) { // valley floor: paddies, mustard and saffron strips, chinar groves
       const k = hash(Math.floor(x / 95 + z / 260), Math.floor(z / 70 - x / 300));
-      c.copy(k < .45 ? KS.paddy : k < .7 ? KS.paddy2 : k < .82 ? KS.mustard : k < .9 ? KS.meadow : KS.chinar);
+      c.copy(k < .5 ? KS.paddy : k < .8 ? KS.paddy2 : k < .9 ? KS.meadow : k < .96 ? KS.mustard : KS.chinar);
+      mix(c, c, KS.paddy2, fbm(x * .0015, z * .0015) - .3);
       if (u > .25) mix(c, c, KS.town, smooth(.25, .6, u) * .85);
       return mix(c, c, KS.forest2, smooth(60, 90, h));
     }
-    const snowLine = 980 + fbm(x * .0007, z * .0007) * 260;
+    const snowLine = 860 + fbm(x * .0007, z * .0007) * 240;
     mix(c, KS.forest, KS.forest2, fbm(x * .004, z * .004));
     if (h > 650) mix(c, c, KS.meadow, smooth(650, 820, h));
-    if (s > .55) mix(c, c, KS.rock, smooth(.55, .85, s));
-    if (h > 880) mix(c, c, KS.rock2, smooth(880, 980, h));
+    if (s > .45) mix(c, c, KS.rock, smooth(.45, .8, s));
+    if (h > 700) mix(c, c, KS.rock2, smooth(700, 900, h) * .8);
     if (h > snowLine - 120) mix(c, c, KS.snow, smooth(snowLine - 120, snowLine, h) * (1 - smooth(.9, 1.3, s)));
     return c;
   },
   tree(x, z, h, s, r) {
-    if (h > 120 && h < 860 && s < .75 && r() < .75) return { type: 'cone', s: 13 + r() * 8, c: r() < .5 ? 0x24402a : 0x2e4c30 };
+    if (h > 120 && h < 760 && s < .7 && r() < .75) return { type: 'cone', s: 13 + r() * 8, c: r() < .5 ? 0x24402a : 0x2e4c30 };
     if (h > 4 && h < 60 && s < .12 && r() < .12) return { type: 'blob', s: 16 + r() * 10, c: r() < .6 ? 0xb0521e : 0x6a8a32 }; // chinar and poplar groves
     return null;
   },
@@ -247,7 +253,6 @@ const kashmir = {
     }
     // artillery and radar on the ridges behind each side, and a mosque dome in each big town
     for (const k of ['srinagar', 'baramulla', 'muzaffarabad']) { const [x, z] = P[k], g = W.height(x + 120, z + 80); W.add('box', 'stone', x + 120, g + 8, z + 80, 30, 16, 30, E, 0xe8e4dc); W.add('sphere', 'stone', x + 120, g + 20, z + 80, 22, 20, 22, 0, 0xeaeaea); W.add('cylLo', 'stone', x + 140, g + 24, z + 100, 4, 48, 4, 0, 0xeaeaea); }
-    W.mist(Array.from({ length: 40 }, (_, k) => { const x = (r() - .5) * 26000, z = (r() - .5) * 26000; return [x, Math.max(0, W.height(x, z)) + 120 + r() * 80, z, 1400 + r() * 900, 160, .35]; }), { flat: true, lit: 0xf0f4f8, shade: 0xc0c8d4 });
     riverBoats(W, f.G.rivers[0], 10, 33, 'skiff');
   },
 };
@@ -255,7 +260,7 @@ const kashmir = {
 // ====================================================================================
 // KANDAHAR · the city, the Arghandab green zone and the airfield
 // ====================================================================================
-const KD = { sand: H(0xd2b88c), sand2: H(0xc4a274), dust: H(0xe0cba0), rock: H(0x8a6e56), rock2: H(0x6a5444), green: H(0x5f8a34), green2: H(0x7a9a3a), vine: H(0x8aa050),
+const KD = { sand: H(0xd2b88c), sand2: H(0xc4a274), dust: H(0xe0cba0), rock: H(0x8a6e56), rock2: H(0x6a5444), green: H(0x5a7a32), green2: H(0x8a8a48), vine: H(0x748a46),
   mud: H(0xb89a70), city: H(0xb49870), road: H(0x55504a), wadi: H(0xc8b490) };
 const kandahar = {
   pal: {
@@ -263,7 +268,7 @@ const kandahar = {
     zen: 0x2a62b8, mid: 0x6a9ad6, hor: 0xe0d8c8, horSun: 0xfff0d8, fog: 0xd8cdb8, fogD: .000019,
     water: { deep: 0x4a5a48, shallow: 0x7a8a68, sky: 0xb8c8d8 }, cloud: { n: 5, alt: 3200, lit: 0xffffff, shade: 0xc8c0b0 }, night: 0, exposure: .97,
   },
-  base: { style: 'fob', names: ['Kandahar Airfield', 'Arghandab strip'] },
+  base: { style: 'fob', names: ['Kandahar Airfield', 'Arghandab strip'] }, landRim: true,
   height(x, z) {
     const f = field('kandahar');
     let h = f.h(x, z);
@@ -346,8 +351,7 @@ const kandahar = {
     // the Arghandab bridge and the Dahla dam
     bridge(W, f, P.arghandab[0], P.arghandab[1], { deck: 10, ramp: 40, width: 14, piers: 4, color: 0x9a8a72 });
     { const [x, z] = P.dahla; bridge(W, f, x, z, { deck: 30, ramp: 10, width: 40, piers: 8, color: 0xa09a8a }); }
-    // dust haze over the desert, a few burning compounds and cooking fires
-    W.mist(Array.from({ length: 30 }, () => { const x = (r() - .5) * 28000, z = (r() - .5) * 28000; return [x, Math.max(0, W.height(x, z)) + 60, z, 1800 + r() * 1200, 140, .3]; }), { flat: true, lit: 0xe8dcc4, shade: 0xc8b898 });
+    // a few burning compounds
     fires(W, Array.from({ length: 6 }, () => { const x = P.city[0] + (r() - .5) * 6000, z = P.city[1] + (r() - .5) * 6000; return [x, W.height(x, z) + 2, z, 6 + r() * 4]; }), { puffs: 6, lit: 0x5a5048, shade: 0x2a2624 });
     riverBoats(W, f.G.rivers[0], 4, 34, 'skiff');
   },
@@ -422,7 +426,7 @@ const london = {
       const rot = (fbm(x * .0007, z * .0007) - .5) * 2.4 + E;
       if (dock && r() < .6) { // riverside warehouse
         const hh = 14 + r() * 14; W.add('box', 'building', x, g + hh / 2 - 2, z, 60, hh + 4, 30, rot, 0x6a4a3a, hh > 22); gable(W, x, g + hh, z, 60, 30, 5, rot, 0x3a3a3e);
-        if (r() < .12) burning.push([x, g + hh, z, 8 + r() * 6]);
+        if (r() < .16) burning.push([x, g + hh, z, 12 + r() * 10]);
       } else if (city > .2 && r() < city) { // City offices and churches
         const hh = 16 + r() * 18 + city * 10; W.add('box', 'building', x, g + hh / 2 - 2, z, 30 + r() * 20, hh + 4, 24 + r() * 14, rot, [0xb8ab94, 0xa89a84, 0x8a7e70][Math.floor(r() * 3)], hh > 22);
         if (r() < .06) { W.add('box', 'stone', x + 14, g + 28, z, 7, 56, 7, rot, 0xc8bca4); W.add('pyr', 'stone', x + 14, g + 62, z, 7, 14, 7, rot, 0x6a6a68, false); }
@@ -431,7 +435,7 @@ const london = {
         W.add('box', 'building', x, g + hh / 2 - 2, z, len, hh + 4, 11, rot, [0x7a5444, 0x8a6250, 0x6a4a3e, 0x9a8a78][Math.floor(r() * 4)], false);
         gable(W, x, g + hh, z, len, 12, 3.2, rot, 0x3e4048);
       }
-      if (r() < .004 * u) burning.push([x, g + 10, z, 6 + r() * 6]);
+      if (r() < .006 * u) burning.push([x, g + 10, z, 9 + r() * 8]);
       if (++n > 11000) break;
     }
     // St Paul's Cathedral: nave and transepts, drum, dome, lantern and the two west towers
@@ -525,11 +529,11 @@ const BL = { street: H(0x5a5c60), roofW: H(0x8a6a5a), roofE: H(0x7a7a7a), park: 
   strip: H(0xd8ccaa), mud: H(0x5a6058) };
 const berlin = {
   pal: {
-    sun: [-.4, .42, .8], sunCol: 0xfff0e0, sunInt: 2.1, hemiSky: 0xa8b8cc, hemiGround: 0x4a4e48, hemiInt: 1.05,
-    zen: 0x34507a, mid: 0x7088a8, hor: 0xc8d0d8, horSun: 0xffe0c0, fog: 0xa8b0ba, fogD: .000024,
-    water: { deep: 0x23384a, shallow: 0x4a6a70, sky: 0x9aaabc }, cloud: { n: 40, alt: 2100, lit: 0xe8ecf0, shade: 0x6a7280 }, night: .15, exposure: 1,
+    sun: [-.45, .38, .8], sunCol: 0xffe6cc, sunInt: 1.9, hemiSky: 0x8a9ab0, hemiGround: 0x3e423c, hemiInt: .9,
+    zen: 0x2c4268, mid: 0x5a6e8e, hor: 0xaab2bc, horSun: 0xf0d0b0, fog: 0x8e96a2, fogD: .000026,
+    water: { deep: 0x1e3040, shallow: 0x3e5a62, sky: 0x8a98a8 }, cloud: { n: 46, alt: 2000, lit: 0xd8dce2, shade: 0x5a6270 }, night: .1, exposure: .9,
   },
-  base: { style: 'modern', names: ['Schönefeld', 'Tegel'] },
+  base: { style: 'modern', names: ['Schönefeld', 'Tegel'] }, landRim: 160,
   height(x, z) {
     const f = field('berlin');
     return carve(f, x, z, f.h(x, z) + (fbm(x * .003, z * .003, 3) - .5) * 5, { bank: 60, quay: 3 });
@@ -560,7 +564,7 @@ const berlin = {
     const f = field('berlin'), P = f.P, E = f.east, NS = E + Math.PI / 2, r = rng(931), wall = f.G.wall;
     // the city: Altbau blocks round courtyards in the west, Plattenbau slabs in the east, kept off the strip
     let n = 0;
-    const blk = 130, ca = Math.cos(E), sa = Math.sin(E);
+    const blk = 112, ca = Math.cos(E), sa = Math.sin(E);
     for (let a = -15600; a <= 15600; a += blk) for (let b = -15600; b <= 15600; b += blk) {
       const x = a * ca + b * sa, z = -a * sa + b * ca, u = f.urban(x, z);
       if (Math.abs(x) > 15200 || Math.abs(z) > 15200 || r() > u * 1.05) continue;
@@ -569,12 +573,12 @@ const berlin = {
       const [wd, side] = f.lineD(wall, x, z); if (wd < 90) continue;
       if (side > 0 && r() < .45) { // east: prefabricated slabs
         const hh = 30 + r() * 36, rot = E + (r() < .5 ? 0 : Math.PI / 2);
-        W.add('box', 'building', x, g + hh / 2 - 2, z, 90, hh + 4, 14, rot, [0xc8c4b8, 0xd8d0c0, 0xb8bcc0][Math.floor(r() * 3)], true);
+        W.add('box', 'building', x, g + hh / 2 - 2, z, 90, hh + 4, 14, rot, [0xa8a49a, 0xb8b0a0, 0x9a9ca0][Math.floor(r() * 3)], true);
       } else { // a perimeter block: four wings round a courtyard
-        const hh = 18 + r() * 5, q = blk - 26, col = side > 0 ? [0x9a8e80, 0x8a8278][Math.floor(r() * 2)] : [0xc8b8a0, 0xb8a890, 0xd0c4b0, 0xa89880][Math.floor(r() * 4)];
-        for (let e = 0; e < 4; e++) { if (r() < .12) continue; const ang = E + e * Math.PI / 2, wx = x + Math.sin(ang) * (q / 2 - 7), wz = z + Math.cos(ang) * (q / 2 - 7); W.add('box', 'building', wx, g + hh / 2 - 2, wz, q, hh + 4, 14, ang, col, false); gable(W, wx, g + hh, wz, q, 15, 5, ang, side > 0 ? 0x6a6a6a : 0x8a5a48); }
+        const hh = 18 + r() * 5, q = blk - 16, col = side > 0 ? [0x8a8074, 0x7a746c][Math.floor(r() * 2)] : [0xa8987e, 0x988a74, 0xb0a28a, 0x8a7c6a][Math.floor(r() * 4)];
+        for (let e = 0; e < 4; e++) { if (r() < .05) continue; const ang = E + e * Math.PI / 2, wx = x + Math.sin(ang) * (q / 2 - 10), wz = z + Math.cos(ang) * (q / 2 - 10); W.add('box', 'building', wx, g + hh / 2 - 2, wz, q, hh + 4, 20, ang, col, false); gable(W, wx, g + hh, wz, q, 21, 6, ang, side > 0 ? 0x5a5a5c : 0x7a4a3c); }
       }
-      if (++n > 5200) break;
+      if (++n > 7000) break;
     }
     // the Wall: concrete segments, the inner wall, lamp posts and watchtowers along the strip
     for (let k = 0; k + 1 < wall.length; k++) {

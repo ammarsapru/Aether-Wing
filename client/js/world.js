@@ -282,7 +282,8 @@ export class World {
       const x = -EXT + i * GS, z = -EXT + j * GS;
       let h = D.height(x, z);
       const e = Math.max(Math.abs(x), Math.abs(z));
-      h = lerp(h, Math.min(h, -60), smooth(EXT - 1800, EXT - 200, e));
+      if (D.landRim) { const R = D.landRim === true ? 1300 : D.landRim; h = lerp(h, Math.max(h, R * .38 + ridged(x * .0005, z * .0005, 4) * R), smooth(EXT - 2600, EXT - 300, e)); } // inland: ringed by hills, not sea
+      else h = lerp(h, Math.min(h, -60), smooth(EXT - 1800, EXT - 200, e));
       for (const P of this.pads) { // airbase: level ground at the pad height, blended into the terrain round it
         P.h ??= Math.max(25, D.height(P.x, P.z));
         const dx = Math.max(0, Math.abs(x - P.x) - P.hx), dz = Math.max(0, Math.abs(z - P.z) - P.hz);
@@ -617,7 +618,8 @@ export class World {
         }`,
     });
     mat.uniforms.uDepth.value = tex;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(120000, 120000, 1, 1), mat);
+    const sz = this.def.landRim ? 2 * EXT : 120000; // inland stages: water only inside the map (rivers and lakes)
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz, 1, 1), mat);
     m.rotation.x = -Math.PI / 2;
     this.oceanMat = mat; this.scene.add(m);
   }

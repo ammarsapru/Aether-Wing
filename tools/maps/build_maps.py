@@ -16,7 +16,7 @@ MAPS = {
     # axis, the Line of Control at Uri and the Haji Pir pass of 1965. Horizontal 1:5.7, relief x0.42.
     'kashmir': dict(
         A=(33.987, 74.774), B=(34.339, 73.5085), zoom=10,
-        relief=dict(mode='floor', k=.5, floorR=26, blur=10, base=16),
+        relief=dict(mode='floor', k=.62, floorR=26, blur=10, base=16),
         rivers=[
             dict(name='Jhelum', w0=120, w1=170, pts=[(34.02, 74.93), (34.075, 74.80), (34.23, 74.66), (34.36, 74.60), (34.29, 74.47), (34.198, 74.35), (34.11, 74.15), (34.08, 74.03), (34.10, 73.90), (34.17, 73.74), (34.23, 73.62), (34.36, 73.48), (34.30, 73.40)]),
             dict(name='Neelum', w0=80, w1=130, pts=[(34.60, 73.93), (34.45, 73.62), (34.37, 73.47)]),
@@ -41,7 +41,7 @@ MAPS = {
         lakes=[dict(name='Dahla reservoir', c=(31.87, 65.92), rx=2400, rz=5200, rot=30)],
         pts=dict(city=(31.615, 65.71), kherqa=(31.6198, 65.7145), arg=(31.6145, 65.7062), chehelzina=(31.6005, 65.6355), kaf=(31.5058, 65.8478),
                  arghandab=(31.68, 65.66), panjwai=(31.55, 65.47), babawali=(31.66, 65.66), dahla=(31.86, 65.92), hwy_w=(31.60, 65.40), hwy_e=(31.45, 66.10)),
-        urban=[('city', 3600, 1), ('arghandab', 1400, .55), ('panjwai', 1100, .45)],
+        urban=[('city', 5200, 1), ('arghandab', 1400, .55), ('panjwai', 1100, .45)],
     ),
     # Battle of Britain sector stations: RAF Biggin Hill (team 0) and RAF North Weald (team 1), with the
     # Blitz-era docks, the City and Westminster on the Thames between them. Horizontal 1:2, relief x2.2.
