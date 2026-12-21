@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=86';
+import { decalMaterial } from './decals.js?v=87';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -72,8 +72,10 @@ if (uCamo > .5 || uBellyOn > .5) {
   vec3 q = vObj; float cm = 0.0;
   float L = max(1.0, uBox.y - uBox.x), t = (q.z - uBox.x) / L, ax = abs(q.x), hi = step(uBox.z * .62, q.y);
   if (uCamo > 13.5) { // cockpit wrap (PAF JF-17): a darker grey spine, sweeping down the nose sides below the cockpit
-    float yb = mix(.3, -.34, smoothstep(.5, .7, t)) + vnoise(q * 1.3) * .04;
-    cm = max(step(yb, q.y) * step(.47, t) * step(ax, uBox.w * .16), step(.3, normalize(vObjN).y) * step(ax, uBox.w * .12));
+    // the band runs from just behind the radome back past the cockpit, everything below the canopy sill;
+    // its rear edge sweeps down and back toward the intake lip, so it reads as a dark grey "chin" under the pilot
+    float sill = uBox.z * .12, rearT = .58 - clamp(sill - q.y, 0.0, 1.5) * .05;
+    cm = step(q.y, sill) * smoothstep(rearT - .01, rearT + .01, t) * step(t, .93) * step(ax, uBox.w * .2);
   }
   else if (uCamo > 12.5) cm = step(.3, normalize(vObjN).y) * step(ax, uBox.w * .15);                                        // dark spine (fuselage top)
   else if (uCamo > 11.5) cm = mod(floor(q.x * 1.4) + floor(q.y * 1.4) + floor(q.z * 1.4), 2.0) * max(step(t, .17), hi);      // checkered tail

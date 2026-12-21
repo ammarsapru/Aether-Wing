@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=86';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=86';
-import { resolveLivery, liveryKey } from './livery.js?v=86';
-import { Stamper } from './decals.js?v=86';
-import { byId, defaultParts } from './data.js?v=86';
-import { storeParts, storeDims } from './storegeo.js?v=86';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=86';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=87';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=87';
+import { resolveLivery, liveryKey } from './livery.js?v=87';
+import { Stamper } from './decals.js?v=87';
+import { byId, defaultParts } from './data.js?v=87';
+import { storeParts, storeDims } from './storegeo.js?v=87';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=87';
 
 const D = Math.PI / 180;
 
@@ -2167,6 +2167,93 @@ const MARKS = {
   su57: { modex: '57', code: 'FN', serial: '0157', fin: 'bolt', bigNose: true },
   j20: { modex: '2021', code: 'MD', serial: '78-021', fin: 'bar' },
 };
+
+// Real-world markings per jet, researched type by type (not one rule per air force). Fields:
+//   nose: nose number ('' none), bigNose (+ tint) for Russian-style bort numbers in colour,
+//   code: big tail code on the fin, serial: small fin serial (or big under the flag where r.tail = 'serial'),
+//   rear: text on the rear fuselage (USAF buzz number, RAF / Luftwaffe serial, French code, NAVY),
+//   fin: 'auto' national fin marking, 'band' squadron fin-top band in tint, 'none';
+//   r: overrides of the air force's rules (fus / wing roundel sizes in m, 0 = none; under, split).
+const R_RED = 0xc8321f, R_BLUE = 0x2d5f9e, R_YEL = 0xe8b923;
+Object.assign(MARKS, {
+  // ---- USAF: two-letter base code big on the fin, "AF 88 401" serial under it, star on the intake/rear fuselage,
+  //      upper left and lower right wing; no nose number. Korea/Vietnam-era types carry the big buzz number.
+  f86: { nose: '', code: '', serial: '12878', rear: 'FU-178', rearH: .42, fin: 'none' },
+  f100: { nose: '', code: '', serial: '63275', rear: 'FW-275', rearH: .4, fin: 'band', tint: R_RED },
+  f104: { nose: '', code: '', serial: '60751', rear: 'FG-751', rearH: .36, fin: 'none' },
+  f4e: { nose: '', code: 'JJ', serial: 'AF 68 303', fin: 'none' },
+  f5e: { nose: '01', code: 'WA', serial: 'AF 74 1501', fin: 'none' }, // 64th Aggressors, Nellis: big nose number
+  a10: { nose: '', code: 'FT', serial: 'AF 80 210', fin: 'band', tint: 0x6b746a, lowvis: true },
+  lance: { nose: '', code: 'HL', serial: 'AF 88 401', fin: 'band', tint: 0x4f565c, lowvis: true },
+  f15: { nose: '', code: 'LN', serial: 'AF 86 147', fin: 'band', tint: 0x4e5a68, lowvis: true },
+  f35: { nose: '', code: 'HL', serial: 'AF 11 5023', fin: 'none', lowvis: true },
+  wraith: { nose: '', code: 'TY', serial: 'AF 09 4022', fin: 'band', tint: 0x4c5156, lowvis: true },
+  // ---- US Navy: air wing code on the fin, three-digit modex on the nose, NAVY on the rear fuselage, low-vis
+  f14: { modex: '100', code: 'AJ', serial: '161605', rear: 'NAVY', rearH: .3, fin: 'none', lowvis: true },
+  f18: { modex: '300', code: 'NH', serial: '168493', rear: 'NAVY', rearH: .28, fin: 'none', lowvis: true },
+  // ---- RAF: fin flash, serial on the rear fuselage, roundels on the intakes and wings; squadron letters on the fin
+  meteor: { nose: '', code: '', serial: '', rear: 'WK654', rearH: .34, fin: 'auto' },
+  hunter: { nose: '', code: '', serial: '', rear: 'XG194', rearH: .3, fin: 'auto' },
+  lightning: { nose: '', code: 'A', serial: '', rear: 'XM169', rearH: .3, fin: 'auto' },
+  harrier: { nose: '', code: '', serial: '', rear: 'ZD461', rearH: .24, fin: 'auto' },
+  jaguar: { nose: '', code: 'EB', serial: '', rear: 'XZ107', rearH: .24, fin: 'auto' },
+  gr4: { nose: '', code: 'TN', serial: '', rear: 'ZA461', rearH: .26, fin: 'auto', lowvis: true },
+  typhoon: { nose: '', code: 'FB', serial: '', rear: 'ZK315', rearH: .26, fin: 'auto', lowvis: true },
+  f35b: { nose: '', code: '617', serial: '', rear: 'ZM148', rearH: .22, fin: 'auto', lowvis: true },
+  // ---- Armée de l'Air: small fin flag, the escadron code on the rear fuselage (Rafale: on the fin), serial small on the fin
+  mystere: { nose: '', code: '', serial: '101', rear: '8-NA', rearH: .42, fin: 'auto' },
+  mirage3: { nose: '', code: '', serial: '10', rear: '13-QA', rearH: .38, fin: 'auto' },
+  mirage5: { nose: '', code: '', serial: '11', rear: '13-SE', rearH: .36, fin: 'auto' },
+  mf1: { nose: '', code: '', serial: '226', rear: '30-FA', rearH: .38, fin: 'auto' },
+  m2k: { nose: '', code: '', serial: '38', rear: '2-EJ', rearH: .38, fin: 'auto' },
+  rafale: { nose: '', code: '30-GE', serial: 'C 133', fin: 'auto' },
+  // ---- Luftwaffe (modern): Iron Cross on the intakes and wings, "45+25" serial on the rear fuselage
+  tornado: { nose: '', code: '', serial: '', rear: '45+25', rearH: .32, fin: 'none' },
+  // ---- Flygvapnet: three-crowns roundels, the big two-digit number on the forward fuselage (in the wing's colour), no fin marking
+  draken: { modex: '51', code: '', serial: '35511', fin: 'none', bigNose: true, tint: R_RED },
+  ja37: { modex: '41', code: '', serial: '37301', fin: 'none', bigNose: true, tint: R_YEL },
+  gripen: { modex: '64', code: '', serial: '39208', fin: 'none', bigNose: true, tint: 0x2b2f33 },
+  // ---- Soviet / Russian VVS-VKS: red stars on the fins and under the wings, big two-digit bort number on the nose
+  //      (red or blue), no serial or tail code painted
+  mig15: { modex: '21', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_RED },
+  mig17: { modex: '17', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_RED },
+  su7: { modex: '07', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_RED },
+  mig21: { modex: '14', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_RED },
+  mig23: { modex: '23', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_RED },
+  mig25: { modex: '45', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_RED },
+  mig27: { modex: '27', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_BLUE },
+  su25: { modex: '25', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_RED },
+  borei: { modex: '27', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_BLUE },
+  mig29: { modex: '20', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_BLUE },
+  mig31: { modex: '31', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_BLUE },
+  mig35: { modex: '35', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_BLUE },
+  su35: { modex: '01', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_RED },
+  su57: { modex: '52', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_BLUE },
+  su75: { modex: '75', code: '', serial: '', fin: 'auto', bigNose: true, tint: R_BLUE },
+  // ---- PLAAF: red star with the Ba Yi bar on the fins and wings, five-digit unit number on the nose (red on the
+  //      older types, dark grey on the modern ones)
+  mig15cn: { modex: '2058', code: '', serial: '', fin: 'auto', noseCol: 'team', tint: R_RED },
+  j7g: { modex: '30172', code: '', serial: '', fin: 'auto', noseCol: 'team', tint: R_RED },
+  j8: { modex: '81192', code: '', serial: '', fin: 'auto', noseCol: 'team', tint: R_RED },
+  j10: { modex: '50474', code: '', serial: '', fin: 'auto' },
+  j11b: { modex: '20325', code: '', serial: '', fin: 'auto' },
+  j20: { modex: '78271', code: '', serial: '', fin: 'auto' },
+  j20s: { modex: '78051', code: '', serial: '', fin: 'auto' },
+  j35: { modex: '35001', code: '', serial: '', fin: 'auto' },
+  // ---- Türk Hava Kuvvetleri: flag high on the fin, serial painted under it, roundels on the intakes and wings
+  f4tr: { modex: '', nose: '', code: '', serial: '73-1023', fin: 'auto' },
+  nf5: { modex: '', nose: '', code: '', serial: '70-3020', fin: 'auto' },
+  f16tr: { modex: '', nose: '', code: '', serial: '07-1013', fin: 'auto' },
+  kaan: { modex: '', nose: '', code: '', serial: '28-001', fin: 'auto', lowvis: true },
+  // ---- PAF (see the rule): flag and big serial on the fin, nose number = last three digits
+  f86pk: { modex: '', code: '', serial: '53-1010', fin: 'auto' },
+  f7pg: { modex: '', code: '', serial: '01-601', fin: 'auto' },
+  m5pa: { modex: '', code: '', serial: '91-127', fin: 'auto' },
+  f16pk: { modex: '', code: '', serial: '10801', fin: 'auto' },
+  pfx: { modex: '', code: '', serial: 'AZM-01', fin: 'auto', lowvis: true },
+  // ---- IAF
+  amca: { modex: '', nose: '', code: '', serial: 'AM 001', fin: 'auto', lowvis: true },
+});
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // Fuselage (+spine) skin height at station z
 function fusAt(C, z, which) {
@@ -2193,7 +2280,7 @@ const NAT_RULE = {
   cn: { fin: 'star', fus: 0, wing: 1.05, finCell: 'flag_cn', finH: .95 },
   // tail: 'serial' = flag high on the fin with the serial painted large under it, no tail code (PAF, TurAF);
   // nose3: the nose number is the serial's last three digits. PAF jets carry no fuselage roundel and small wing roundels.
-  in: { fin: 'flag', fus: .8, wing: .95 }, pk: { fin: 'flag', fus: 0, wing: .62, tail: 'serial', nose3: true, both: true }, tr: { fin: 'flag', fus: .8, wing: .95, tail: 'serial' },
+  in: { fin: 'flag', fus: .8, wing: .95 }, pk: { fin: 'flag', fus: 0, wing: .62, tail: 'serial', nose3: true }, tr: { fin: 'flag', fus: .8, wing: .95, tail: 'serial' },
   se: { fin: 'none', fus: .75, wing: .95 }, jp: { fin: 'none', fus: .85, wing: 1.1 },
 };
 const natRule = n => NAT_RULE[n] ?? NAT_RULE.us;
@@ -2202,7 +2289,7 @@ function palette(id, mats) {
   const ud = mats.decal.userData, skin = ud.skin.clone();
   const mk = { ...(MARKS[id] ?? MARKS[JET_CFG[id]?.rigId] ?? { modex: '100', code: 'AW', serial: '100', fin: 'band' }), ...(ud.mk ?? {}) }; // livery overrides (livery.js)
   mk.emblem ??= 'emblem'; mk.nat = mk.emblem.startsWith('nat_'); // national markings carry their own colours
-  const rule = natRule(mk.nation ?? 'us');
+  const rule = { ...natRule(mk.nation ?? 'us'), ...(MARKS[id]?.r ?? MARKS[JET_CFG[id]?.rigId]?.r ?? {}) }; // per-jet overrides of the air force's rules
   if (!mk.fin || mk.fin === 'auto') mk.fin = rule.fin === 'none' ? (['bar', 'band'].includes(MARKS[id]?.fin) ? MARKS[id].fin : 'none') : 'flag';
   const team = !ud.teamGiven && mk.tint != null ? new THREE.Color(mk.tint) : ud.team.clone();
   if (mk.lowvis) { // tone-on-tone greys with a hint of team hue; national marks from their grey copies (decals.js lv_)
@@ -2316,7 +2403,7 @@ function buildJet(ac, parts, mats) {
       const zN = Math.min(cz.z0 + .8 + (mk.bigNose ? .6 : 0), C.fus[2].z + .3 - half - .08, sh ? sh.z - sh.h - half - .15 : 99);
       for (const sx of [1, -1]) {
         const side = V3(-sx, 0, 0);
-        if (noseNo) S.text(fusG, noseNo, V3(sx * 6, mk.bigNose ? .0 : .06, zN), side, up, h, mk.bigNose ? P.team : P.ink);
+        if (noseNo) S.text(fusG, noseNo, V3(sx * 6, mk.bigNose ? .0 : .06, zN), side, up, h, mk.bigNose || mk.noseCol === 'team' ? P.team : P.ink);
         if (!mk.lowvis) S.stamp(fusG, 'RESCUE', V3(sx * 6, cz.y - .16, cz.z1 + .6), side, up, .14, P.red);
         S.stamp(fusG, 'eject', V3(sx * 6, cz.y - .14, cz.z0 - .35), side, up, .2, mk.lowvis ? P.ink : P.red);
         if (sh) { // nose art: the dark mouth, then its teeth over it
@@ -2329,6 +2416,11 @@ function buildJet(ac, parts, mats) {
         if (side.length) for (const it of side) S.stamp(it.geo, em, V3(it.x + it.sx * 6, it.y + .05, it.z - 1.6), V3(-it.sx, 0, 0), up, P.rule.fus, P.natTint);
         else for (const sx of [1, -1]) { const zf = cz.z1 - .9, hb = fusAt(C, zf, 'bot'), ht = fusAt(C, zf, 'top');
           S.stamp(fusG, em, V3(sx * 6, hb + (ht - hb) * .5, zf), V3(-sx, 0, 0), up, Math.min(P.rule.fus, (ht - hb) * .5), P.natTint); }
+      }
+      if (mk.rear) { // rear-fuselage text: USAF buzz number, RAF / Luftwaffe / French serial or code, NAVY, Swedish number
+        const zt = C.wing.le0 - C.wing.c0, zf = C.tails?.[0] ? C.tails[0].le0 : zt - 2, zR = mk.rearZ ?? (zt * .55 + zf * .45);
+        const hb = fusAt(C, zR, 'bot'), ht = fusAt(C, zR, 'top'), rh = Math.min(mk.rearH ?? .32, (ht - hb) * .42);
+        for (const sx of [1, -1]) S.text(fusG, mk.rear, V3(sx * 6, hb + (ht - hb) * (mk.rearY ?? .45), zR), V3(-sx, 0, 0), up, rh, mk.rearCol === 'team' ? P.team : P.ink, { spacing: .64 });
       }
       for (const it of intakeG) S.stamp(it.geo, 'chevron', V3(it.x + it.sx * 6, it.y, it.z), V3(-it.sx, 0, 0), V3(0, 0, -1), .3, P.red);
     }
@@ -2354,7 +2446,7 @@ function buildJet(ac, parts, mats) {
         N.add('metal', at(box(e.r * 2.4, e.r * 1.4, len), e.x, e.y, e.z - len / 2 + .1));
         B.add('hot', at(box(e.r * 2.0, e.r * 1.0, .02), e.x, e.y, e.z - len + .3));
         if (t >= 1) B.add('accent', at(box(e.r * 2.45, .05, .2), e.x, e.y + e.r * .72, e.z + .2));
-        if (t >= 2) B.add('team', at(box(e.r * 1.9, .03, .03), e.x, e.y, e.z - len + .28));
+        if (t >= 2) B.add('trim', at(box(e.r * 1.9, .03, .03), e.x, e.y, e.z - len + .28));
         for (const sy of [1, -1]) {
           let p;
           if (e.saw) { // flap with a serrated (sawtooth) trailing edge
@@ -2386,7 +2478,7 @@ function buildJet(ac, parts, mats) {
         B.add('dark', lathe([[e.r * .2, -.62], [e.r * .1, -.82], [.01, -.9]], 10).translate(e.x, e.y, e.z));
         B.add('dark', lathe([[e.r * .8, -.62], [e.r * .78, -len * .8]], 20).translate(e.x, e.y, e.z));
         if (t >= 1) B.add('accent', lathe([[e.r * 1.03, -.15], [e.r * 1.03, -.35]], 24).translate(e.x, e.y, e.z));
-        if (t >= 2) B.add('team', at(new THREE.TorusGeometry(e.r * .6, .025, 6, 24).rotateY(Math.PI), e.x, e.y, e.z - .58));
+        if (t >= 2) B.add('trim', at(new THREE.TorusGeometry(e.r * .6, .025, 6, 24).rotateY(Math.PI), e.x, e.y, e.z - .58));
         info.nozzles.push({ pos: new THREE.Vector3(e.x, e.y, e.z - len), r: e.r * .8, face: new THREE.Vector3(e.x, e.y, e.z - .62), fr: e.r * .78 });
       }
     }
@@ -2432,9 +2524,9 @@ function buildJet(ac, parts, mats) {
     if (t >= 2 && !SW) {
       for (const sx of [1, -1]) for (const f of [.45, .7]) {
         const s = W.s0 + (W.s1 - W.s0) * f;
-        B.add('team', at(box(.015, .08, ch(s) * .5), sx * s, wy(s) + .08, fr(s) - ch(s) * .3));
+        B.add('trim', at(box(.015, .08, ch(s) * .5), sx * s, wy(s) + .08, fr(s) - ch(s) * .3));
       }
-      if (C.lerx) B.add('team', both(taper({ s0: C.lerx.s0 + .1, s1: C.lerx.s1 - .1, le0: C.lerx.le0 - .5, le1: C.lerx.le1 - .3, c0: .06, c1: .06, t0: .5, t1: .5, y: W.y + .1, n: 1 })));
+      if (C.lerx) B.add('trim', both(taper({ s0: C.lerx.s0 + .1, s1: C.lerx.s1 - .1, le0: C.lerx.le0 - .5, le1: C.lerx.le1 - .3, c0: .06, c1: .06, t0: .5, t1: .5, y: W.y + .1, n: 1 })));
     }
     // wing markings: team emblem on the upper surfaces, NO STEP on the flaps (not on swinging wings)
     if (!SW) {
@@ -2652,7 +2744,7 @@ function buildJet(ac, parts, mats) {
       B.add('dark', at(lathe([[.16, 0], [.1, .3], [.01, .4]], 12), 0, py, pz + 1.1));
       B.add('dark', at(lathe([[.01, -.4], [.1, -.3], [.16, 0]], 12), 0, py, pz - 1.1));
       B.add('metal', at(box(.06, .3, 1.0), 0, py + .25, pz));
-      B.add('team', at(box(.34, .02, .5), 0, py + .02, pz));
+      B.add('trim', at(box(.34, .02, .5), 0, py + .02, pz));
     }
     groups.cm = B.build('cm');
   }
