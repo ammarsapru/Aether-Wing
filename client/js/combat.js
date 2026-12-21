@@ -93,7 +93,7 @@ export const COMBAT = {
   j20s: { base: 0x5b6167, belly: 0x6b7178, pattern: 'none' },
   j35: { base: 0x6f787f, pattern: 'none' },
   // ---- Pakistan ----
-  thunder: { base: 0xa9b1b6, c2: 0x525a60, belly: 0xb4bbc0, pattern: 'wrap' }, // PAF light grey, Thunder dark grey wrapping under the cockpit
+  thunder: { base: 0xadb5ba, c2: 0x6f777d, belly: 0xb4bbc0, pattern: 'wrap' }, // PAF light grey with the grey Thunder bolt along the nose
   jf17b: { base: 0x8f989d, c2: 0x5a6268, belly: 0x9ea6ab, pattern: 'wrap' },
   jf17b2: { base: 0x868f95, c2: 0x545c62, belly: 0x9aa2a7, pattern: 'wrap' }, // Block II: the darker all-over Thunder grey
   jf17b3: { base: 0x848d93, c2: 0x50585e, belly: 0x959da2, pattern: 'wrap' },
