@@ -1,7 +1,7 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=89';
-import { COMBAT } from './combat.js?v=89';
+import { traitsOf } from './traits.js?v=90';
+import { COMBAT } from './combat.js?v=90';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.
@@ -542,6 +542,9 @@ const VARIANTS = [
   { id: 'jf17b', variantOf: 'thunder', name: 'JF-17B two-seat', price: 7800,
     inspired: 'Two-seat JF-17B: a stretched canopy over the instructor\'s cockpit, a bigger dorsal spine and a taller fin. Trainer and strike jet with full combat capability, a little heavier.',
     real: { speed: 'Mach 1.6', ceiling: '16,900 m', guns: '1 × 23 mm GSh-23-2' }, paint: { base: 0x949ea4, trim: 0x6e7b6a, accent: 0x01411c }, stats: { turn: 1.46, hp: 140, radar: 4300 } },
+  { id: 'j10pk', variantOf: 'j10', name: 'J-10CE (PAF)', price: 16800,
+    inspired: 'Pakistan Air Force J-10C (J-10CE export type), flown by No. 15 Squadron "Cobras" from Minhas, Kamra since 2022: AESA radar, helmet sight, PL-15E long-range and PL-10E dogfight missiles. Serials from 22-101.',
+    real: { speed: 'Mach 1.8', ceiling: '18,000 m', guns: '1 × 23 mm twin-barrel' }, paint: { base: 0x939da3, trim: 0x6c767d, accent: 0x01411c }, stats: { radar: 5400, lock: 1.15 } },
   { id: 'f35b', variantOf: 'f35', name: 'F-35B Lightning II (UK)', price: 13200,
     inspired: 'Short take-off and vertical landing F-35 (F-35B type) flown by the RAF and Royal Navy: lift fan behind the cockpit, swivelling rear nozzle, smaller bays and less fuel. No internal gun.',
     real: { speed: 'Mach 1.6', ceiling: '15,240 m', guns: 'none internal (25 mm pod)' }, paint: { base: 0x5f6468, trim: 0x4a4f53, accent: 0x1d3f9a }, stats: { turn: 1.4, accel: 64, hp: 150 } },

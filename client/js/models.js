@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=89';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=89';
-import { resolveLivery, liveryKey } from './livery.js?v=89';
-import { Stamper } from './decals.js?v=89';
-import { byId, defaultParts } from './data.js?v=89';
-import { storeParts, storeDims } from './storegeo.js?v=89';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=89';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=90';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=90';
+import { resolveLivery, liveryKey } from './livery.js?v=90';
+import { Stamper } from './decals.js?v=90';
+import { byId, defaultParts } from './data.js?v=90';
+import { storeParts, storeDims } from './storegeo.js?v=90';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=90';
 
 const D = Math.PI / 180;
 
@@ -2080,6 +2080,7 @@ JET_CFG.f16tr = variantCfg('lance', C => ({ ...C, ...humpSpine(C, 1.6, -3.8, .12
 JET_CFG.f16pk = variantCfg('lance', C => ({ ...C, ...humpSpine(C, 1.6, -3.8, .16), extra: [...(C.extra ?? []), cfts(C, .5, 1.0, -3.4, .26)] }));
 // JF-17: Block II and III carry the fixed refuelling probe on the right of the nose; the B is the two-seater
 JET_CFG.jf17b2 = variantCfg('thunder', C => ({ ...C, probe: [.34, .42, 6.3, 4.7] }));
+JET_CFG.j10pk = variantCfg('j10');
 JET_CFG.jf17b3 = variantCfg('thunder', C => ({ ...C, probe: [.34, .42, 6.3, 4.7] }));
 JET_CFG.jf17b = variantCfg('thunder', C => ({ ...C, canopy: { ...C.canopy, z1: C.canopy.z1 - 1.25, frames: [.14, .5, .86] }, ...humpSpine(C, 1.2, -3.5, .12),
   tails: C.tails.map(t => ({ ...t, s1: t.s1 * 1.06, le1: t.le0 - (t.le0 - t.le1) * 1.06 })) }));
@@ -2236,6 +2237,7 @@ Object.assign(MARKS, {
   j7g: { modex: '30172', code: '', serial: '', fin: 'auto', noseCol: 'team', tint: R_RED },
   j8: { modex: '81192', code: '', serial: '', fin: 'auto', noseCol: 'team', tint: R_RED },
   j10: { modex: '50474', code: '', serial: '', fin: 'auto' },
+  j10pk: { modex: '101', code: '', serial: '22-101', fin: 'auto' }, // PAF: flag high on the fin, 22-101 under it, 101 on the nose
   j11b: { modex: '20325', code: '', serial: '', fin: 'auto' },
   j20: { modex: '78271', code: '', serial: '', fin: 'auto' },
   j20s: { modex: '78051', code: '', serial: '', fin: 'auto' },

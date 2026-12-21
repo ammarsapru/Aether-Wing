@@ -48,7 +48,7 @@ export const TRAITS = {
   tejas: { eng: 'f404', delta: true, fbw: true }, thunder: { eng: 'rd93', fbw: true },
   borei: { eng: 'al31', fbw: true }, su30: { eng: 'al31', tvc: true, heavy: true }, j11b: { eng: 'ws10', fbw: true },
   rafale: { eng: 'm88', delta: true, fbw: true }, m2k: { eng: 'm53', delta: true, fbw: true }, typhoon: { eng: 'ej200', delta: true, fbw: true }, gripen: { eng: 'f404', delta: true, fbw: true },
-  j10: { eng: 'al31', delta: true, fbw: true }, f15: { eng: 'f100', heavy: true }, f14: { eng: 'f110', swing: true, heavy: true }, f18: { eng: 'f404', fbw: true },
+  j10: { eng: 'al31', delta: true, fbw: true }, j10pk: { eng: 'al31', delta: true, fbw: true }, f15: { eng: 'f100', heavy: true }, f14: { eng: 'f110', swing: true, heavy: true }, f18: { eng: 'f404', fbw: true },
   mig29: { eng: 'rd33' }, mig35: { eng: 'rd33', tvc: true, fbw: true },
   f35: { eng: 'f119', fbw: true }, f35b: { eng: 'f119', fbw: true, vtol: true }, wraith: { eng: 'f119', tvc: true, fbw: true }, j20: { eng: 'ws10', fbw: true }, j35: { eng: 'ws10', fbw: true },
   su35: { eng: 'al41', tvc: true, fbw: true }, su57: { eng: 'al41', tvc: true, fbw: true }, su75: { eng: 'al41', fbw: true },

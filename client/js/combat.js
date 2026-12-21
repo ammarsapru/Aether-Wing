@@ -89,6 +89,7 @@ export const COMBAT = {
   j8: { base: 0x8f9aa2, belly: 0xadb6bd, pattern: 'none' },
   j11b: { base: 0x9fb0c0, c2: 0x6f8399, belly: 0xc3ced8, pattern: 'blotch' },
   j10: { base: 0x8e9aa4, c2: 0x6f7b86, belly: 0xb0bac2, pattern: 'wave' },
+  j10pk: { base: 0x9aa4aa, c2: 0x737e86, belly: 0xb6bec4, pattern: 'wave' }, // PAF two-tone grey
   j20: { base: 0x5b6167, belly: 0x6b7178, pattern: 'none' },
   j20s: { base: 0x5b6167, belly: 0x6b7178, pattern: 'none' },
   j35: { base: 0x6f787f, pattern: 'none' },
