@@ -1,28 +1,29 @@
-import { view, pt, local } from './view.js?v=90';
+import { view, pt, local } from './view.js?v=91';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=90';
-import { registerCustom, cleanCustom } from './custom.js?v=90';
+import { battleModel, useCustomModel } from './models.js?v=91';
+import { registerCustom, cleanCustom } from './custom.js?v=91';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=90';
-import { FX } from './fx.js?v=90';
-import { PlaneLOD } from './lod.js?v=90';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=90';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=90';
-import { callout, hush } from './voice.js?v=90';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=90';
-import { makeMode, botRole, seatUsed } from './modes.js?v=90';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=90';
-import { ARSENAL } from './arsenal.js?v=90';
-import { GroundForce, GroundView, PADS } from './ground.js?v=90';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=90';
-import { Landing } from './landing.js?v=90';
-import { NetSync } from './netsync.js?v=90';
-import { cmProgram, cmLength } from './cm.js?v=90';
-import { hudStyle } from './hudstyle.js?v=90';
-import { engineOf } from './traits.js?v=90';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=90';
+import { World, SECTORS, SUN_DIR } from './world.js?v=91';
+import { FX } from './fx.js?v=91';
+import { PlaneLOD } from './lod.js?v=91';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=91';
+import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=91';
+import { callout, hush } from './voice.js?v=91';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=91';
+import { makeMode, botRole, seatUsed } from './modes.js?v=91';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=91';
+import { ARSENAL } from './arsenal.js?v=91';
+import { GroundForce, GroundView, PADS } from './ground.js?v=91';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=91';
+import { Landing } from './landing.js?v=91';
+import { NetSync } from './netsync.js?v=91';
+import { cmProgram, cmLength } from './cm.js?v=91';
+import { hudStyle } from './hudstyle.js?v=91';
+import { engineOf } from './traits.js?v=91';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=91';
+import { MedalTracker, drawMedal } from './medals.js?v=91';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -147,6 +148,7 @@ export class Battle {
     this.post = { impact: null, speed: 0 }; this.stopT = 0; this.stopCool = 0; this.flashTimes = []; this.bump = null; this.focus = null;
     this.feed = []; this.popups = [];
     this.stats = { kills: 0, assists: 0, deaths: 0 };
+    this.medalPops = []; this.medals = new MedalTracker(m => { this.medalPops.push({ m, t: 2.4 }); });
     this.hud = document.getElementById('hudc');
     this.ctx = this.hud.getContext('2d');
     this.spawnAll();
@@ -979,7 +981,7 @@ export class Battle {
     p.hp -= dmg * (p.stats.armor ?? 1);
     if (p.isPlayer && p.hp > 0) { const f = p.hp / p.stats.hp; if (hp0 >= .25 && f < .25) this.say('critical'); else if (hp0 >= .55 && f < .55) this.say('damage'); }
     p.sc.dmgTaken += dmg;
-    if (by) { p.dmgBy.set(by, this.time); p.lastW = wpn ?? p.lastW; }
+    if (by) { p.dmgBy.set(by, this.time); p.lastW = wpn ?? p.lastW; by.hitOn = p; by.hitAt = this.time; } // (hitOn: Guardian Angel medal)
     if (pos && this.camDist(pos) < 2000) this.fx.hit(pos, p.vel);
     if (p.isPlayer) { this.hitFlash = .5; this.camShake = Math.max(this.camShake, .3); sfx('hit', 1); if (this.anime && by) this.camBump(V().subVectors(p.pos, by.pos), .5); }
     if (by?.isPlayer) { this.hitMarker = .2; sfx('hit', .5); }
@@ -1006,6 +1008,10 @@ export class Battle {
     }
     const k = by && by.team !== p.team ? by : null;
     if (k) { k.kills++; if (k.sc) { const kw = { gun: 'kGun', aam: 'kAam', rkt: 'kRkt', ag: 'kAg' }[p.lastW]; if (kw) k.sc[kw]++; } if (k.isPlayer) { this.stats.kills++; this.say('splash'); this.popup(`TARGET DOWN`, `+${XP_RULES.kill} XP`); sfx('kill'); if (this.anime) this.killMoment(p); } }
+    const firstKill = k ? this.medals.anyKillHappened() : false;
+    if (k?.isPlayer) this.medals.playerKill(p, { first: firstKill, t: this.time, wpn: p.lastW, dist: k.pos.distanceTo(p.pos), hpFrac: k.hp / k.stats.hp,
+      guardian: !!p.hitOn && p.hitOn !== k && p.hitOn.team === k.team && this.time - (p.hitAt ?? -99) < 5 });
+    if (p.isPlayer) this.medals.playerDown(k);
     for (const [e, t] of p.dmgBy) {
       if (e === k || e.team === p.team || this.time - t > 15) continue;
       e.assists++;
@@ -1205,7 +1211,7 @@ export class Battle {
     }
     if (m.life > 0 && (m.pos.y < this.world.height(m.pos.x, m.pos.z) || this.world.collide(m.pos))) m.life = 0;
     if (m.life <= 0) {
-      if (!m.hit && !m.ghost && m.tgt0?.alive && m.tgt0.sc) m.tgt0.sc.evaded++; // a missile aimed at it died without a hit
+      if (!m.hit && !m.ghost && m.tgt0?.alive && m.tgt0.sc) { m.tgt0.sc.evaded++; if (m.tgt0.isPlayer && m.owner?.team !== m.tgt0.team) this.medals.missileDefeated(); } // a missile aimed at it died without a hit
       if (gnd && !m.hit) this.agBlast(m, cd);
       else { this.fx.explosion(m.pos, mv5.set(0, 0, 0), .35); if (cd < 3000) sfx('boom', .3); }
     }
@@ -1609,6 +1615,7 @@ export class Battle {
     if (this.state === 'over') return;
     this.state = 'over'; this.overT = 4.5;
     const t = this.player.team; this.win = this.mode.won?.() ?? (this.score[t] > this.score[1 - t] || (this.score[t] === this.score[1 - t] && this.stats.kills > 0));
+    this.medals.final({ win: this.win, kills: this.stats.kills, deaths: this.stats.deaths, topKills: Math.max(0, ...this.planes.filter(q => q !== this.player).map(q => q.kills || 0)) });
     engineSound(false);
     if (document.pointerLockElement) document.exitPointerLock();
   }
@@ -1619,7 +1626,8 @@ export class Battle {
     const base = this.win ? MONEY_BASE.win : MONEY_BASE.loss;
     if (this.stats.caps) { xp.caps = this.stats.caps * 50; xp.total += xp.caps; }
     if (this.stats.ground) { xp.ground = this.stats.ground * XP_GROUND; xp.total += xp.ground; }
-    return { win: !!this.win, abandoned, mode: this.mode.id, modeLine: this.mode.resultLine(), score: [...this.score], ...this.stats, board: { rows: boardRows(this.planes), mine: detail(this.player) }, xp, base, money: Math.round(base * xp.total / 100) };
+    const md = this.medals.summary(); if (md.xp) { xp.medals = md.xp; xp.total += md.xp; }
+    return { medals: md.list, win: !!this.win, abandoned, mode: this.mode.id, modeLine: this.mode.resultLine(), score: [...this.score], ...this.stats, board: { rows: boardRows(this.planes), mine: detail(this.player) }, xp, base, money: Math.round(base * xp.total / 100) };
   }
 
   // ---------- HUD ----------
@@ -1738,6 +1746,26 @@ export class Battle {
       c.restore(); py += 64;
     }
     this.popups = this.popups.filter(p => p.t > 0);
+    // medal pop-up: one at a time, top centre under the score panel (medals.js)
+    const mp = this.medalPops[0];
+    if (mp) {
+      if (!mp.played) { mp.played = true; sfx('medal'); }
+      mp.t -= dt * (this.medalPops.length > 2 ? 1.6 : 1); // a burst of medals moves along faster
+      const a = clamp(mp.t / .35, 0, 1) * clamp((2.4 - mp.t) * 5, 0, 1), sc = 1 + .25 * clamp(1 - (2.4 - mp.t) * 4, 0, 1), s = 54;
+      c.save(); c.globalAlpha = a; c.translate(W / 2, Math.max(150, H * .24)); c.scale(sc, sc);
+      c.font = '800 24px "Chakra Petch",system-ui'; const tw = c.measureText(mp.m.name.toUpperCase()).width;
+      c.font = '600 13px "Chakra Petch",system-ui'; const dw = c.measureText(mp.m.desc).width;
+      const bw = s + 26 + Math.max(tw, dw, 90), x0 = -bw / 2;
+      c.fillStyle = 'rgba(8,12,22,.72)'; c.strokeStyle = { gold: '#f2b81c', silver: '#c9d3dc', bronze: '#d08a4a' }[mp.m.tier]; c.lineWidth = 1.5;
+      c.beginPath(); c.roundRect(x0 - 10, -12, bw + 20, s * 1.35 + 14, 10); c.fill(); c.stroke();
+      drawMedal(c, mp.m, x0, -6, s);
+      c.textAlign = 'left'; c.fillStyle = '#fff'; c.font = '800 24px "Chakra Petch",system-ui'; c.shadowColor = c.strokeStyle; c.shadowBlur = 12;
+      c.fillText(mp.m.name.toUpperCase(), x0 + s + 14, 22); c.shadowBlur = 0;
+      c.font = '600 13px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(220,230,240,.85)'; c.fillText(mp.m.desc, x0 + s + 14, 42);
+      c.font = '800 16px "Chakra Petch",system-ui'; c.fillStyle = Y; c.fillText(`MEDAL · +${mp.m.xp} XP`, x0 + s + 14, 64);
+      c.restore();
+      if (mp.t <= 0) this.medalPops.shift();
+    }
     if (this.toastMsg && this.toastMsg.t > 0) {
       this.toastMsg.t -= dt;
       c.save(); c.globalAlpha = clamp(this.toastMsg.t, 0, 1); c.font = '700 20px "Chakra Petch",system-ui'; c.textAlign = 'center';

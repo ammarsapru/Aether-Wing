@@ -58,6 +58,7 @@ export function sfx(name, vol = 1) {
     case 'warn': tone(740, .12, { type: 'sawtooth', vol: .09 }); break;
     case 'flare': noise(.4, { f: 3000, q: 1, type: 'highpass', vol: .2, decay: .35 }); break;
     case 'xp': tone(1200 + Math.random() * 400, .08, { type: 'triangle', vol: .06 }); break;
+    case 'medal': [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => tone(f, i === 3 ? .45 : .12, { type: 'triangle', vol: .08 }), i * 90)); break; // rising arpeggio and a held top note
     // ---- combat cues ----
     case 'flareOut': noise(.12, { f: 600, q: .8, vol: .35 * vol, decay: .1 }); noise(.6, { f: 4200, q: .7, type: 'highpass', vol: .18 * vol, attack: .02, decay: .55 }); break; // dispenser pop + burning hiss
     case 'chaff': for (let i = 0; i < 4; i++) setTimeout(() => noise(.09, { f: 6500 + Math.random() * 2500, q: 4, type: 'bandpass', vol: .16 * vol, decay: .08 }), i * 35); tone(95, .12, { type: 'square', vol: .06 * vol, slide: -30 }); break; // cartridge thump + foil crackle

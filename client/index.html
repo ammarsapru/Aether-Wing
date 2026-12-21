@@ -164,6 +164,13 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 #results h1{margin:0;font-size:52px;font-style:italic}
 .rrow{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:16px;opacity:0;transform:translateX(-12px);transition:.35s}
 .rrow.in{opacity:1;transform:none}
+.rmedal{height:24px;vertical-align:middle;margin:-4px 8px -4px 0}.rrow.med{padding:5px 0;font-size:15px}
+.medchip{cursor:pointer;font:inherit;color:inherit}.medchip img{height:26px}.medchip:hover{border-color:var(--am)}
+html.w760 .medchip span{display:none}
+.medgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;max-height:64vh;overflow:auto}
+.medcard{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.03)}
+.medcard img{height:52px}.medcard.no img{filter:grayscale(1) brightness(.55)}.medcard.no b{color:var(--mute)}
+.medcard b{display:block;font-size:14px}.medcard small{display:block;font-size:11px;color:var(--mute);line-height:1.35}.medcard i{font-style:normal;font-size:12px;color:var(--am);font-weight:700}
 .rrow b{font-variant-numeric:tabular-nums}
 .rrow.tot{font-size:20px;color:var(--cy)}
 .rrow.money{font-size:20px;color:var(--am);border:0}
@@ -478,6 +485,7 @@ html.land #onlineBtn,html.land #freeBtn,html.land #statsBtn{height:36px;font-siz
     <div id="logo" class="title">AETHERWING</div>
     <div class="grow"></div>
     <div class="chip panel"><span>Pilot <b id="lvl">1</b></span><div class="xpbar"><i id="xpfill" style="width:0"></i></div><span id="xptext" style="font-size:12px;color:var(--mute)"></span></div>
+    <button class="chip panel medchip" id="medalBtn" title="Medal case: every medal you can earn and how many you have"><img id="medalIco" alt=""><span>Medals</span><b id="medalN">0</b></button>
     <div class="chip panel cred"><span>Credits</span><b id="credits">0</b></div>
     <button class="iconbtn panel" id="muteBtn" aria-label="Toggle sound">♪</button>
     <button class="iconbtn panel" id="setBtn" aria-label="Settings">⚙</button>
@@ -619,6 +627,6 @@ html.land #onlineBtn,html.land #freeBtn,html.land #statsBtn{height:36px;font-siz
   setTimeout(function () { show(errs.length ? 'Something stopped the game from starting: <b>' + errs.join(' · ') + '</b>' : 'This is taking longer than usual. The 3D engine loads from cdn.jsdelivr.net, so a slow or blocked connection to it will hold the hangar here.'); }, 25000);
 })();
 </script>
-<script type="module" src="./js/main.js?v=90"></script>
+<script type="module" src="./js/main.js?v=91"></script>
 </body>
 </html>

@@ -2,11 +2,11 @@
 // air-to-ground missiles, SAM launches, ground lock, CCIP and the airbase rearm. Game logic only (plain data
 // on planes, units and projectiles); installed onto Battle.prototype by battle.js.
 import * as THREE from 'three';
-import { WEAPONS, AG, ammoFor } from './weapons.js?v=90';
-import { ARSENAL } from './arsenal.js?v=90';
-import { UNIT } from './ground.js?v=90';
-import { BAY_T } from './data.js?v=90';
-import { sfx } from './audio.js?v=90';
+import { WEAPONS, AG, ammoFor } from './weapons.js?v=91';
+import { ARSENAL } from './arsenal.js?v=91';
+import { UNIT } from './ground.js?v=91';
+import { BAY_T } from './data.js?v=91';
+import { sfx } from './audio.js?v=91';
 
 const V = () => new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
@@ -174,7 +174,7 @@ export const Arms = {
     const U = UNIT[u.type];
     if (this.net && this.isHost) this.netEvent({ t: 'ukill', u: u.id, by: this.ref(by) });
     if (by && !by.isUnit) by.gKills = (by.gKills || 0) + 1;
-    if (by?.isPlayer) { this.stats.ground = (this.stats.ground || 0) + 1; this.popup('TARGET DESTROYED', `${U.name} · +${XP_GROUND} XP`); sfx('kill'); }
+    if (by?.isPlayer) { this.stats.ground = (this.stats.ground || 0) + 1; this.medals?.groundKill(); this.popup('TARGET DESTROYED', `${U.name} · +${XP_GROUND} XP`); sfx('kill'); }
     this.feed.unshift({ t: 6, k: by?.name ?? '—', kt: by?.team ?? 2, v: U.name, vt: u.team, kp: !!by?.isPlayer, vp: false });
     this.feed.length = Math.min(this.feed.length, 6);
     this.mode.onUnitKill?.(u, by);

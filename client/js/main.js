@@ -1,31 +1,32 @@
-import { boardHTML } from './scoreboard.js?v=90';
+import { boardHTML } from './scoreboard.js?v=91';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=90';
-import { setStyle, inkU } from './materials.js?v=90';
-import { Hangar } from './hangar.js?v=90';
-import { Battle, makeRoster } from './battle.js?v=90';
-import { Net, DEFAULT_SERVER } from './net.js?v=90';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=90';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=90';
-import { MODES, modeInfo } from './modes.js?v=90';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=90';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=90';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=90';
-import { STAGES } from './stages.js?v=90';
-import { view, updateView } from './view.js?v=90';
-import { TouchControls, isTouch } from './touch.js?v=90';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=90';
-import { Q, setQuality, probeQuality } from './quality.js?v=90';
-import { initMusic } from './music.js?v=90';
-import { setVoice } from './voice.js?v=90';
-import { Score } from './score.js?v=90';
-import { ratingOf, rankOf, notesOf } from './character.js?v=90';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=90';
-import { useCustomModel } from './models.js?v=90';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=90';
+import { GradePass, gradeU } from './grade.js?v=91';
+import { setStyle, inkU } from './materials.js?v=91';
+import { Hangar } from './hangar.js?v=91';
+import { Battle, makeRoster } from './battle.js?v=91';
+import { Net, DEFAULT_SERVER } from './net.js?v=91';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=91';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=91';
+import { MODES, modeInfo } from './modes.js?v=91';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=91';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=91';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=91';
+import { STAGES } from './stages.js?v=91';
+import { view, updateView } from './view.js?v=91';
+import { TouchControls, isTouch } from './touch.js?v=91';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=91';
+import { Q, setQuality, probeQuality } from './quality.js?v=91';
+import { initMusic } from './music.js?v=91';
+import { setVoice } from './voice.js?v=91';
+import { Score } from './score.js?v=91';
+import { MEDALS, medalById, medalImg } from './medals.js?v=91';
+import { ratingOf, rankOf, notesOf } from './character.js?v=91';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=91';
+import { useCustomModel } from './models.js?v=91';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=91';
 const score = new Score(), music = initMusic(score);
 
 const $ = id => document.getElementById(id);
@@ -38,7 +39,7 @@ const FREE = (() => { try { return new URLSearchParams(location.search).has('fre
 const SAVE_KEY = FREE ? 'aetherwing-free-v1' : 'aetherwing-save-v1';
 const fresh = () => ({
   xp: 0, credits: 0, current: 'kestrel', callsign: 'Ace', invert: false, hiq: true, style: true, gfx: 2, stageSel: 'valley', stageMax: 0, matches: 0, wins: 0, kills: 0,
-  fleet: { kestrel: newKit('kestrel') },
+  fleet: { kestrel: newKit('kestrel') }, medals: {},
 });
 function newKit(id) { const eq = defaultParts(byId(id)), own = {}; for (const k in eq) own[k] = 1; return { eq, own }; }
 // Older saves had five broad slots; spread them over the new subsystems.
@@ -176,6 +177,21 @@ function renderTop() {
   $('xptext').textContent = `${L.into} / ${L.need} XP`;
   $('credits').textContent = save.credits.toLocaleString();
   $('muteBtn').textContent = muted ? '✕' : '♪';
+  $('medalN').textContent = Object.values(save.medals ?? {}).reduce((s, n) => s + n, 0);
+  if (!$('medalIco').src) $('medalIco').src = medalImg(medalById('ace'), 20);
+}
+// ---------- medal case ----------
+function openMedals() {
+  if (document.getElementById('medalBox')) return;
+  const have = save.medals ?? {}, kinds = MEDALS.filter(m => have[m.id]).length;
+  const el = document.createElement('div'); el.id = 'medalBox'; el.className = 'pe';
+  el.style.cssText = 'position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:rgba(3,6,12,.82)';
+  el.innerHTML = `<div class="card panel" style="max-width:920px;width:94vw;padding:18px"><h2 class="title" style="margin:0 0 4px">Medal case</h2>
+    <div style="font-size:13px;color:var(--mute);margin-bottom:12px">${kinds} of ${MEDALS.length} medals earned. Each one pops up the moment you earn it in a sortie and adds its XP to the match.</div>
+    <div class="medgrid">${MEDALS.map(m => `<div class="medcard ${have[m.id] ? '' : 'no'}"><img src="${medalImg(m, 40)}" alt=""><span><b>${esc(m.name)}</b><small>${esc(m.desc)}</small><i>+${m.xp} XP${have[m.id] ? ` · earned ×${have[m.id]}` : ''}</i></span></div>`).join('')}</div>
+    <button class="b" id="medalClose" style="margin-top:12px;background:none;border-color:var(--line)">Close</button></div>`;
+  document.body.appendChild(el); sfx('click');
+  el.addEventListener('click', e => { if (e.target === el || e.target.id === 'medalClose') { el.remove(); sfx('click'); } });
 }
 
 // combat rating (stock performance against every other type) and the type's known strengths and flaws
@@ -646,6 +662,7 @@ $('tabPaint').addEventListener('click', () => { if (ui.tab === 'paint') return; 
 $('tabFleet').addEventListener('click', () => { if (ui.tab === 'fleet') return; if (ui.slot && ui.preview != null) hangar.swap(ui.slot, myAc().eq); ui.tab = 'fleet'; ui.slot = null; ui.preview = null; ui.fleetSel = save.current; sfx('click'); hangar.highlight(null); renderAll(); });
 $('favBtn').addEventListener('click', () => { const id = viewingId(); if (save.fleet[id]) toggleFav(id); });
 $('muteBtn').addEventListener('click', () => { initAudio(); setMuted(!muted); renderTop(); });
+$('medalBtn').addEventListener('click', openMedals);
 $('setBtn').addEventListener('click', () => { $('callsign').value = save.callsign; $('invert').checked = save.invert; $('quality').value = save.qSel; $('perfOn').checked = !!save.perfHud; $('styleOn').checked = save.style; $('sens').value = save.sens; $('mouseLook').checked = save.mouseLook; $('ctlMode').value = save.ctlMode; $('assist').value = save.assist; $('gAssist').checked = !!save.gAssist; $('voiceOn').checked = save.voice !== false; $('settings').classList.add('on'); });
 $('setClose').addEventListener('click', () => {
   save.callsign = ($('callsign').value.trim() || 'Ace').slice(0, 12); save.invert = $('invert').checked; save.qSel = $('quality').value; save.perfHud = $('perfOn').checked; showPerf(save.perfHud); save.style = $('styleOn').checked; save.sens = +$('sens').value || 1; if ($('ctlMode').value !== save.ctlMode) { save.ctlMode = $('ctlMode').value; save.binds = defaultBinds(save.ctlMode); }
@@ -970,6 +987,8 @@ function endBattle(res) {
   const before = levelOf(save.xp).l;
   const test = !!testId; testId = null;
   if (test) { res.xp = { complete: 0, kills: 0, assists: 0, total: 0 }; res.money = 0; }
+  if (test) res.medals = (res.medals ?? []).map(m => ({ ...m, xp: 0 }));
+  else for (const m of res.medals ?? []) save.medals[m.id] = (save.medals[m.id] || 0) + m.n;
   if (!test) save.xp += res.xp.total; save.credits += res.money; save.matches++; if (res.win) save.wins++; save.kills += res.kills;
   let unlocked = null;
   let mDone = null;
@@ -993,6 +1012,8 @@ function endBattle(res) {
     [`Kills × ${res.kills}`, '', res.xp.kills + ' XP'],
     [`Assists × ${res.assists}`, '', res.xp.assists + ' XP'],
     ...(res.xp.caps ? [[`Zones captured × ${res.caps}`, '', res.xp.caps + ' XP']] : []),
+    ...(res.xp.ground ? [[`Ground targets × ${res.ground}`, '', res.xp.ground + ' XP']] : []),
+    ...(res.medals ?? []).map(m => { const M = medalById(m.id); return [`<img class="rmedal" src="${medalImg(M, 26)}" alt="" title="${esc(M.desc)}">Medal · ${esc(M.name)}${m.n > 1 ? ` × ${m.n}` : ''}`, '', (test ? 0 : m.xp) + ' XP', 'med']; }),
     ['Total XP', '', res.xp.total + ' XP', 'tot'],
     ['Credits earned', `${res.win ? 'Win' : 'Loss'} base ${res.base} × ${res.xp.total} XP ÷ 100`, '+' + res.money.toLocaleString() + ' cr', 'money'],
   ];
