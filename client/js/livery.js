@@ -3,7 +3,7 @@
 // carried in a player's seat so other clients can paint the jet the same way. materials.js turns the
 // colours into the skin shader's uniforms; models.js stamps the markings. No rendering code here.
 
-import { AIRSHOW } from './airshow.js?v=92';
+import { AIRSHOW } from './airshow.js?v=93';
 
 export const CAMO = [
   { id: 'none', name: 'Solid' },
@@ -21,6 +21,7 @@ export const CAMO = [
   { id: 'checker', name: 'Checkered tail' },
   { id: 'dorsal', name: 'Dark spine' },
   { id: 'wrap', name: 'Thunder bolt (JF-17)' },
+  { id: 'pkflag', name: 'Pakistan flag crescent and star (JF-17)' },
 ];
 export const CAMO_ID = Object.fromEntries(CAMO.map((c, i) => [c.id, i]));
 
@@ -129,6 +130,7 @@ export function resolveLivery(ac, L) {
   if (fin) marks.fin = fin;
   if (emblem) marks.emblem = emblem;
   if (shark) marks.shark = true;
+  if (S.wingBolts) marks.wingBolts = true; // yellow lightning bolts on the upper wings (JF-17 flag scheme)
   if (L.modex) marks.modex = String(L.modex).toUpperCase().replace(/[^0-9A-Z-]/g, '').slice(0, 4);
   if (S.id !== 'factory') { marks.lowvis = false; marks.tint = null; } // repainted: full-colour marks in the livery's accent
   return { paint, marks };

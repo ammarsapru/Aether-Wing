@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=92';
+import { decalMaterial } from './decals.js?v=93';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -71,7 +71,22 @@ if (uCamo > .5 || uBellyOn > .5) {
 #endif
   vec3 q = vObj; float cm = 0.0;
   float L = max(1.0, uBox.y - uBox.x), t = (q.z - uBox.x) / L, ax = abs(q.x), hi = step(uBox.z * .62, q.y);
-  if (uCamo > 13.5) { // JF-17 "thunder": the grey lightning bolt along the nose side below the cockpit, traced from photos
+  if (uCamo > 14.5) { // Pakistan flag livery (JF-17 'Team Thunder'): a white crescent sweeping over the rear fuselage
+    // and both wing roots with its horns forward, and the five-point star on the spine behind the canopy (top view,
+    // x across, z forward, model metres). Upper surfaces only; the underside keeps the belly colour.
+    vec2 P = vec2(q.x, q.z);
+    float c1 = length(P - vec2(0.0, .55)) - 2.6, c2 = 2.4 - length(P - vec2(0.0, 1.05)); // outer disc minus the offset inner disc
+    float crs = max(c1, c2);
+    // star: iq's five-point star distance, one point toward the nose
+    vec2 sp = (P - vec2(0.0, 1.3)) * vec2(1.0, -1.0); float sr = .62, rf = .42;
+    const vec2 k1 = vec2(.809016994375, -.587785252292), k2 = vec2(-k1.x, k1.y);
+    sp.x = abs(sp.x); sp -= 2.0 * max(dot(k1, sp), 0.0) * k1; sp -= 2.0 * max(dot(k2, sp), 0.0) * k2; sp.x = abs(sp.x); sp.y -= sr;
+    vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0); float hh = clamp(dot(sp, ba) / dot(ba, ba), 0.0, sr);
+    float st = length(sp - ba * hh) * sign(sp.y * ba.x - sp.x * ba.y);
+    float sd = min(crs, st), aa = max(fwidth(sd), 1e-4);
+    cm = (1.0 - smoothstep(-aa, aa, sd)) * smoothstep(.12, .3, normalize(vObjN).y);
+  }
+  else if (uCamo > 13.5) { // JF-17 "thunder": the grey lightning bolt along the nose side below the cockpit, traced from photos
     // as one polygon in side view (z back, y up, model metres): a thin stroke from behind the radome back to a vertical
     // step under the windscreen, then a wider stroke up and back that tapers to a point at the canopy's rear. Filled by
     // signed distance with a one-pixel antialiased edge so the paint line stays crisp at every range.

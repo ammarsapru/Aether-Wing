@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=92';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=92';
-import { resolveLivery, liveryKey } from './livery.js?v=92';
-import { Stamper } from './decals.js?v=92';
-import { byId, defaultParts } from './data.js?v=92';
-import { storeParts, storeDims } from './storegeo.js?v=92';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=92';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=93';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=93';
+import { resolveLivery, liveryKey } from './livery.js?v=93';
+import { Stamper } from './decals.js?v=93';
+import { byId, defaultParts } from './data.js?v=93';
+import { storeParts, storeDims } from './storegeo.js?v=93';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=93';
 
 const D = Math.PI / 180;
 
@@ -2556,6 +2556,7 @@ function buildJet(ac, parts, mats) {
           else S.stamp(g, em, V3(sx * s, W.y + 5, z), down, fwd, h, col);
           if (!under && P.mk.nat && P.rule.both) { const s3 = W.s0 + (W.s1 - W.s0) * .3; S.stamp(g, em, V3(sx * s3, W.y - 5, fr(s3) - ch(s3) * .5), V3(0, 1, 0), fwd, h, col, { flip: true }); } // and under the wing, inboard
         }
+        if (P.mk.wingBolts) { const s4 = W.s0 + (W.s1 - W.s0) * .8; S.stamp(g, 'bolt', V3(sx * s4, W.y + 5, fr(s4) - ch(s4) * .4), down, fwd, Math.min(.7, ch(s4) * .6), new THREE.Color(0xf2c200), { w: Math.min(1.8, ch(s4) * 1.6), flip: sx < 0 }); }
         const s2 = W.s0 + .7;
         S.stamp(g, 'NOSTEP', V3(sx * s2, W.y + 5, fr(s2) - ch(s2) * .62), down, fwd, .11, P.mk.lowvis ? P.ink : P.ink);
       }

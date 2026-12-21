@@ -53,7 +53,7 @@ export const AIRSHOW = {
   su57: { name: 'Su-57 at Airshow China (Zhuhai) 2024, pixel camouflage', camo: 'digital', base: 0x8c99a6, c2: 0x5d6a77, belly: 0xb7c3ce, trim: 0x5d6a77, accent: 0xc8102e },
   f18: { name: 'US Navy Blue Angels F/A-18 legacy Hornet (final season 2020)', camo: 'wingstripes', base: 0x0b2a6f, c2: 0xfdb515, belly: 0x0b2a6f, trim: 0xfdb515, accent: 0xffffff },
   tejas: { name: 'IAF Tejas at Bahrain International Airshow 2016 (first overseas display)', camo: 'none', base: 0x8e99a4, c2: 0x8e99a4, belly: 0xb6c0c9, trim: 0xb6c0c9, accent: 0xff9933 },
-  thunder: { name: 'PAF JF-17C \'Team Thunder\' special scheme, RIAT 2025 (23-323)', camo: 'finband', base: 0x01411c, c2: 0xffffff, belly: 0x8a949c, trim: 0xffffff, accent: 0x8a949c },
+  thunder: { name: 'PAF JF-17 \'Team Thunder\' flag scheme: green, white crescent and star, yellow wing bolts', camo: 'pkflag', base: 0x0f5a2a, c2: 0xf4f4ef, belly: 0x8a949c, trim: 0xf4f4ef, accent: 0x0f5a2a, wingBolts: true, fin: 'none' },
   rafale: { name: 'Rafale Solo Display (Rafale C \'146\') display livery', camo: 'stripes', base: 0x5c646c, c2: 0x0055a4, belly: 0x5c646c, trim: 0x0055a4, accent: 0xef4135 },
   typhoon: { name: 'RAF Typhoon Display Team \'Moggy\' (ZJ913) D-Day 80 scheme, 2024', camo: 'wingstripes', base: 0x4a5a3c, c2: 0xffffff, belly: 0xa7aeb0, trim: 0xffffff, accent: 0x111111 },
   gripen: { name: 'Hungarian AF Gripen NATO Tiger Meet 2026 \'puma\' livery', camo: 'tiger', base: 0xc99a5a, c2: 0x3a2a1a, belly: 0xd9c7a5, trim: 0x3a2a1a, accent: 0x8a929a },
@@ -69,3 +69,4 @@ export const AIRSHOW = {
   f14: { name: 'VF-31 \'Tomcatters\' final F-14 cruise, 2006 (Felix 101 CAG jet)', camo: 'finband', base: 0x9aa3ab, c2: 0x111111, belly: 0xc4cbd1, trim: 0x111111, accent: 0xf2c200 },
   m2k: { name: 'EC 1/12 \'Cambrésis\' Mirage 2000C Tiger Meet 2009', camo: 'tiger', base: 0x7f8a95, c2: 0xf0a020, belly: 0xb8c2ca, trim: 0xf0a020, accent: 0x111111 },
 };
+AIRSHOW.jf17b2 = AIRSHOW.jf17b3 = AIRSHOW.jf17b = AIRSHOW.thunder; // the flag scheme fits every JF-17 block
