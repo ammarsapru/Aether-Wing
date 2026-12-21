@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=88';
+import { decalMaterial } from './decals.js?v=89';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -71,14 +71,21 @@ if (uCamo > .5 || uBellyOn > .5) {
 #endif
   vec3 q = vObj; float cm = 0.0;
   float L = max(1.0, uBox.y - uBox.x), t = (q.z - uBox.x) / L, ax = abs(q.x), hi = step(uBox.z * .62, q.y);
-  if (uCamo > 13.5) { // JF-17 "thunder": the grey lightning bolt along the nose side below the cockpit (model metres:
-    // behind the radome, back and slightly up, one jog up under the canopy, then up and back to the wing root)
-    vec2 P = vec2(q.z, q.y), A = vec2(4.85, -.2), B2 = vec2(3.45, -.07), C2 = vec2(3.32, .17), D2 = vec2(1.15, .52);
-    vec2 ab = B2 - A, bc = C2 - B2, cd = D2 - C2;
-    float d1 = length(P - A - ab * clamp(dot(P - A, ab) / dot(ab, ab), 0.0, 1.0));
-    float d2 = length(P - B2 - bc * clamp(dot(P - B2, bc) / dot(bc, bc), 0.0, 1.0));
-    float d3 = length(P - C2 - cd * clamp(dot(P - C2, cd) / dot(cd, cd), 0.0, 1.0));
-    cm = step(min(d1, min(d2, d3)), .09) * step(.35, abs(normalize(vObjN).x)) * step(.3, ax);
+  if (uCamo > 13.5) { // JF-17 "thunder": the grey lightning bolt along the nose side below the cockpit, traced from photos
+    // as one polygon in side view (z back, y up, model metres): a thin stroke from behind the radome back to a vertical
+    // step under the windscreen, then a wider stroke up and back that tapers to a point at the canopy's rear. Filled by
+    // signed distance with a one-pixel antialiased edge so the paint line stays crisp at every range.
+    vec2 V[8] = vec2[8](vec2(5.0, .035), vec2(4.8, .07), vec2(3.36, .14), vec2(3.36, .21),
+                        vec2(1.56, .46), vec2(3.56, .33), vec2(3.56, .06), vec2(4.8, .0));
+    vec2 P = vec2(q.z, q.y); float dd = dot(P - V[0], P - V[0]), sg = 1.0;
+    for (int i = 0, k = 7; i < 8; k = i, i++) {
+      vec2 e = V[k] - V[i], w = P - V[i], b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+      dd = min(dd, dot(b, b));
+      bvec3 c = bvec3(P.y >= V[i].y, P.y < V[k].y, e.x * w.y > e.y * w.x);
+      if (all(c) || all(not(c))) sg = -sg;
+    }
+    float sd = sg * sqrt(dd), aa = max(fwidth(sd), 1e-4);
+    cm = (1.0 - smoothstep(-aa, aa, sd)) * step(.3, abs(normalize(vObjN).x)) * step(.3, ax);
   }
   else if (uCamo > 12.5) cm = step(.3, normalize(vObjN).y) * step(ax, uBox.w * .15);                                        // dark spine (fuselage top)
   else if (uCamo > 11.5) cm = mod(floor(q.x * 1.4) + floor(q.y * 1.4) + floor(q.z * 1.4), 2.0) * max(step(t, .17), hi);      // checkered tail
