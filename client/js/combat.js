@@ -93,10 +93,10 @@ export const COMBAT = {
   j20s: { base: 0x5b6167, belly: 0x6b7178, pattern: 'none' },
   j35: { base: 0x6f787f, pattern: 'none' },
   // ---- Pakistan ----
-  thunder: { base: 0x939da2, c2: 0x737e84, belly: 0xadb5ba, pattern: 'wave' },
-  jf17b: { base: 0x939da2, c2: 0x737e84, belly: 0xadb5ba, pattern: 'wave' },
-  jf17b2: { base: 0x939da2, c2: 0x737e84, belly: 0xadb5ba, pattern: 'wave' },
-  jf17b3: { base: 0x8a9499, c2: 0x6b757b, belly: 0xa7afb4, pattern: 'wave' },
+  thunder: { base: 0xa4acb1, c2: 0x7b848a, belly: 0xb4bbc0, pattern: 'wrap' }, // PAF light grey, Thunder dark grey wrapping under the cockpit
+  jf17b: { base: 0x858e94, c2: 0x687177, belly: 0x9ea6ab, pattern: 'wrap' },
+  jf17b2: { base: 0x7f888e, c2: 0x646d73, belly: 0x9aa2a7, pattern: 'wrap' }, // Block II: the darker all-over Thunder grey
+  jf17b3: { base: 0x7a8389, c2: 0x5f686e, belly: 0x959da2, pattern: 'wrap' },
   f7pg: { base: 0x9aa3a9, belly: 0xb4bbc0, pattern: 'none' },
   pfx: { base: 0x6e767d, pattern: 'none' },
   // ---- Turkey ----

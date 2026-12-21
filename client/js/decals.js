@@ -165,10 +165,11 @@ function drawAtlas() {
   flag('flag_se', 5, (W, H) => { g.fillStyle = '#006aa7'; g.fillRect(0, 0, W, H); g.fillStyle = '#fecc02'; g.fillRect(W * .31, 0, W * .12, H); g.fillRect(0, H * .41, W, H * .18); });
   flag('flag_in', 6, vband(['#ff9933', '#fff', '#138808'])); // IAF fin flash, green leading
   flag('flag_jp', 7, (W, H) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#bc002d'; g.beginPath(); g.arc(W / 2, H / 2, H * .3, 0, Math.PI * 2); g.fill(); });
-  flag('flag_pk', 8, (W, H) => { // PAF fin flash: green with the white crescent and star
-    g.fillStyle = '#01411c'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(W * .46, H * .5, H * .34, 0, Math.PI * 2); g.fill(); g.fillStyle = '#01411c'; g.beginPath(); g.arc(W * .52, H * .43, H * .29, 0, Math.PI * 2); g.fill();
-    star(W * .6, H * .34, 8, 3.2, '#fff', -.6); });
+  flag('flag_pk', 8, (W, H) => { // PAF fin flash: the national flag, white hoist band toward the leading edge
+    g.fillStyle = '#01411c'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.fillRect(0, 0, W * .25, H);
+    const cx = W * .625, cy = H * .5; // crescent and star centred in the green, horns toward the fly (trailing edge)
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(cx - H * .04, cy, H * .3, 0, Math.PI * 2); g.fill(); g.fillStyle = '#01411c'; g.beginPath(); g.arc(cx + H * .04, cy - H * .06, H * .25, 0, Math.PI * 2); g.fill();
+    star(cx + H * .14, cy - H * .2, H * .1, H * .04, '#fff', -.6); });
   // Row 8: more national markings (y 768); row 9: their flags (y 904)
   const nat2 = (name, i, fn) => { const x = i * 128, y = 768; g.save(); g.translate(x, y); fn(); g.restore(); cell(name, x + 2, y + 2, 124, 124); };
   nat2('nat_de', 0, () => { // Luftwaffe Eisernes Kreuz: flared black cross edged in white

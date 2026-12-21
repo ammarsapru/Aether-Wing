@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=85';
+import { decalMaterial } from './decals.js?v=86';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -71,7 +71,11 @@ if (uCamo > .5 || uBellyOn > .5) {
 #endif
   vec3 q = vObj; float cm = 0.0;
   float L = max(1.0, uBox.y - uBox.x), t = (q.z - uBox.x) / L, ax = abs(q.x), hi = step(uBox.z * .62, q.y);
-  if (uCamo > 12.5) cm = step(.3, normalize(vObjN).y) * step(ax, uBox.w * .15);                                        // dark spine (fuselage top)
+  if (uCamo > 13.5) { // cockpit wrap (PAF JF-17): a darker grey spine, sweeping down the nose sides below the cockpit
+    float yb = mix(.3, -.34, smoothstep(.5, .7, t)) + vnoise(q * 1.3) * .04;
+    cm = max(step(yb, q.y) * step(.47, t) * step(ax, uBox.w * .16), step(.3, normalize(vObjN).y) * step(ax, uBox.w * .12));
+  }
+  else if (uCamo > 12.5) cm = step(.3, normalize(vObjN).y) * step(ax, uBox.w * .15);                                        // dark spine (fuselage top)
   else if (uCamo > 11.5) cm = mod(floor(q.x * 1.4) + floor(q.y * 1.4) + floor(q.z * 1.4), 2.0) * max(step(t, .17), hi);      // checkered tail
   else if (uCamo > 10.5) { float v = (t - .5) * L + ax * 1.1; cm = max(step(abs(v), L * .045), step(abs(v + L * .13), L * .025)); } // chevrons
   else if (uCamo > 9.5) cm = step(normalize(vObjN).y, -.12);                                                          // two-tone split

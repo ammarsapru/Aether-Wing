@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=85';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=85';
-import { resolveLivery, liveryKey } from './livery.js?v=85';
-import { Stamper } from './decals.js?v=85';
-import { byId, defaultParts } from './data.js?v=85';
-import { storeParts, storeDims } from './storegeo.js?v=85';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=85';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=86';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=86';
+import { resolveLivery, liveryKey } from './livery.js?v=86';
+import { Stamper } from './decals.js?v=86';
+import { byId, defaultParts } from './data.js?v=86';
+import { storeParts, storeDims } from './storegeo.js?v=86';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=86';
 
 const D = Math.PI / 180;
 
@@ -2090,9 +2090,9 @@ const MARKS = {
   mig31: { modex: '31', code: 'FH', serial: '3131', fin: 'bolt', bigNose: true, tint: 0x2d5f9e },
   f16tr: { modex: '07-1013', code: '141', serial: '07-1013', fin: 'flag' },
   f16pk: { modex: '10-801', code: '801', serial: '10801', fin: 'flag' },
-  jf17b2: { modex: '17-283', code: 'TD', serial: '17-283', fin: 'stripes' },
-  jf17b3: { modex: '22-311', code: 'TD', serial: '22-311', fin: 'stripes' },
-  jf17b: { modex: '17-B04', code: 'TD', serial: '17-B04', fin: 'stripes' },
+  jf17b2: { modex: '116', code: '', serial: '10-116', fin: 'auto' },
+  jf17b3: { modex: '311', code: '', serial: '22-311', fin: 'auto' },
+  jf17b: { modex: 'B04', code: '', serial: '17-B04', fin: 'auto', nose: 'B04' },
   fw190d: { modex: '13', code: 'JV', fin: 'band' },
   zero52: { modex: '53-122', code: '53', fin: 'band' },
   f86pk: { modex: '10', code: 'PAF', serial: '53-1010', fin: 'flag' },
@@ -2114,13 +2114,13 @@ const MARKS = {
   yak3: { modex: '100', code: 'YK', fin: 'band', tint: 0xd8312b },
   reisen: { modex: '21', code: 'HY', fin: 'band', tint: 0xd8d2bc },
   lance: { modex: '401', code: 'AW', serial: '87-401', fin: 'band', lowvis: true },
-  thunder: { modex: '117', code: 'TD', serial: '17-117', fin: 'stripes' },
+  thunder: { modex: '112', code: '', serial: '09-112', fin: 'auto' },
   borei: { modex: '27', code: 'BR', serial: '0327', fin: 'bolt', bigNose: true, tint: 0x2d5f9e },
-  su30: { modex: '30', code: 'SU', serial: '0330', fin: 'bolt', bigNose: true, tint: 0x5a6e3a },
+  su30: { modex: '', nose: '', code: '', serial: 'SB 213', fin: 'auto' }, // IAF: fin flash, roundels, serial; no nose number
   su35: { modex: '35', code: 'SX', serial: '0535', fin: 'bolt', bigNose: true, tint: 0x4f7aa8 },
   f86: { modex: 'FU-178', code: 'FU', serial: '51-2878', fin: 'band' },
   mig21: { modex: '14', code: 'FS', serial: '0414', fin: 'bolt', tint: 0x8a3b3b },
-  mig21b: { modex: 'C2251', code: 'BI', serial: 'C2251', fin: 'bolt', tint: 0x4f7a4a },
+  mig21b: { modex: '', nose: '', code: '', serial: 'C2251', fin: 'auto' },
   f104: { modex: 'FG-751', code: 'FG', serial: '56-0751', fin: 'stripes' },
   mirage3: { modex: '10-LA', code: 'LA', serial: '3-10', fin: 'checker', tint: 0x3b5fa8 },
   mig25: { modex: '45', code: 'FX', serial: '2545', fin: 'bolt', bigNose: true, tint: 0x8a3b3b },
@@ -2144,7 +2144,7 @@ const MARKS = {
   mig23: { modex: '23', code: 'FG', serial: '2323', fin: 'bolt', tint: 0x8a3b3b },
   kaan: { modex: '01', code: 'KN', serial: '28-001', fin: 'bar', lowvis: true },
   su75: { modex: '75', code: 'CM', serial: '0175', fin: 'bolt' },
-  tejas: { modex: 'LA-5', code: 'LA', serial: 'LA-5025', fin: 'bolt', tint: 0x3b5fa8 },
+  tejas: { modex: '', nose: '', code: '', serial: 'KH2011', fin: 'auto' },
   amca: { modex: 'AM-1', code: 'AM', serial: 'AM-001', fin: 'bar', lowvis: true },
   pfx: { modex: '01', code: 'AZ', serial: 'AZM-01', fin: 'bar', lowvis: true },
   bomber: { modex: 'B-01', code: 'SB', serial: '60-0001', fin: 'band' },
@@ -2191,7 +2191,9 @@ const NAT_RULE = {
   fr: { fin: 'flag', fus: .8, wing: .95 }, de: { fin: 'flag', fus: .8, wing: .95 }, dew: { fin: 'none', fus: .9, wing: 1.1 },
   ru: { fin: 'star', fus: 0, wing: 1.2, under: true, finCell: 'nat_ru', finH: 1.05 }, su: { fin: 'star', fus: 0, wing: 1.2, under: true, finCell: 'nat_su', finH: 1.05 },
   cn: { fin: 'star', fus: 0, wing: 1.05, finCell: 'flag_cn', finH: .95 },
-  in: { fin: 'flag', fus: .8, wing: .95 }, pk: { fin: 'flag', fus: .8, wing: .95 }, tr: { fin: 'flag', fus: .8, wing: .95 },
+  // tail: 'serial' = flag high on the fin with the serial painted large under it, no tail code (PAF, TurAF);
+  // nose3: the nose number is the serial's last three digits. PAF jets carry no fuselage roundel and small wing roundels.
+  in: { fin: 'flag', fus: .8, wing: .95 }, pk: { fin: 'flag', fus: 0, wing: .62, tail: 'serial', nose3: true, both: true }, tr: { fin: 'flag', fus: .8, wing: .95, tail: 'serial' },
   se: { fin: 'none', fus: .75, wing: .95 }, jp: { fin: 'none', fus: .85, wing: 1.1 },
 };
 const natRule = n => NAT_RULE[n] ?? NAT_RULE.us;
@@ -2306,14 +2308,15 @@ function buildJet(ac, parts, mats) {
     // MARKINGS: nose number, rescue/ejection stencils, intake danger chevrons
     {
       const S = new Stamper(B), P = palette(ac.id, mats), up = V3(0, 1, 0), mk = P.mk;
-      const h = mk.bigNose ? .42 : .3, half = mk.modex.length * h * .62 / 2;
+      const noseNo = mk.nose ?? (P.rule.nose3 && mk.serial ? mk.serial.replace(/\D/g, '').slice(-3) : mk.modex);
+      const h = mk.bigNose ? .42 : P.rule.nose3 ? .24 : .3, half = noseNo.length * h * .62 / 2;
       // shark-mouth nose art sits just behind the radome seam (the radome is its own mesh), the nose number behind it
       const sh = mk.shark ? (() => { let z = C.fus[2].z - .05, hb = fusAt(C, z, 'bot'), ht = fusAt(C, z, 'top'); const hs = Math.min(1.1, (ht - hb) * .8); z -= hs * 1.0;
         hb = fusAt(C, z, 'bot'); ht = fusAt(C, z, 'top'); return { z, y: hb + (ht - hb) * .32, h: hs }; })() : null;
       const zN = Math.min(cz.z0 + .8 + (mk.bigNose ? .6 : 0), C.fus[2].z + .3 - half - .08, sh ? sh.z - sh.h - half - .15 : 99);
       for (const sx of [1, -1]) {
         const side = V3(-sx, 0, 0);
-        S.text(fusG, mk.modex, V3(sx * 6, mk.bigNose ? .0 : .06, zN), side, up, h, mk.bigNose ? P.team : P.ink);
+        if (noseNo) S.text(fusG, noseNo, V3(sx * 6, mk.bigNose ? .0 : .06, zN), side, up, h, mk.bigNose ? P.team : P.ink);
         if (!mk.lowvis) S.stamp(fusG, 'RESCUE', V3(sx * 6, cz.y - .16, cz.z1 + .6), side, up, .14, P.red);
         S.stamp(fusG, 'eject', V3(sx * 6, cz.y - .14, cz.z0 - .35), side, up, .2, mk.lowvis ? P.ink : P.red);
         if (sh) { // nose art: the dark mouth, then its teeth over it
@@ -2445,6 +2448,7 @@ function buildJet(ac, parts, mats) {
           const under = P.mk.nat && (P.rule.under || (P.rule.split && sx < 0));
           if (under) S.stamp(g, em, V3(sx * s, W.y - 5, z), V3(0, 1, 0), fwd, h, col, { flip: true });
           else S.stamp(g, em, V3(sx * s, W.y + 5, z), down, fwd, h, col);
+          if (!under && P.mk.nat && P.rule.both) { const s3 = W.s0 + (W.s1 - W.s0) * .3; S.stamp(g, em, V3(sx * s3, W.y - 5, fr(s3) - ch(s3) * .5), V3(0, 1, 0), fwd, h, col, { flip: true }); } // and under the wing, inboard
         }
         const s2 = W.s0 + .7;
         S.stamp(g, 'NOSTEP', V3(sx * s2, W.y + 5, fr(s2) - ch(s2) * .62), down, fwd, .11, P.mk.lowvis ? P.ink : P.ink);
@@ -2543,12 +2547,17 @@ function buildJet(ac, parts, mats) {
           const dir = nrm.clone().multiplyScalar(-sd), off = nrm.clone().multiplyScalar(sd * 4);
           const a = pt(.74, .52);
           if (mk.fin === 'none') { /* no fin flash */ } else if (mk.fin === 'flag' && P.rule.fin === 'star') S.stamp(f, P.nat(P.rule.finCell), pt(.66, .5).p.add(off), dir, span, Math.min(a.ch * .55, P.rule.finH), P.natTint);
-          else if (mk.fin === 'flag') S.stamp(f, P.nat('flag_' + (mk.nation ?? 'us')), a.p.clone().add(off), dir, span, Math.min(a.ch * .26, .5), P.natTint); else if (mk.fin === 'band' || mk.fin === 'bar') S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, mk.fin === 'bar' ? .14 : .3, P.team, { w: a.ch * .95 });
+          else if (mk.fin === 'flag') S.stamp(f, P.nat('flag_' + (mk.nation ?? 'us')), (P.rule.tail === 'serial' ? pt(.72, .5) : a).p.clone().add(off), dir, span, Math.min(a.ch * (P.rule.tail === 'serial' ? .3 : .26), P.rule.tail === 'serial' ? .58 : .5), P.natTint); else if (mk.fin === 'band' || mk.fin === 'bar') S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, mk.fin === 'bar' ? .14 : .3, P.team, { w: a.ch * .95 });
           else S.stamp(f, mk.fin, a.p.clone().add(off), dir, span, Math.min(a.ch * .5, .75), P.team);
-          const b = pt(.42, .5), hc = Math.min(b.ch * .2, .5);
-          S.text(f, mk.code, b.p.clone().add(off), dir, span, hc, P.ink, { spacing: .7 });
-          const c = pt(.2, .5);
-          S.text(f, mk.serial, c.p.clone().add(off), dir, span, .13, P.ink, { spacing: .6 });
+          if (P.rule.tail === 'serial' && mk.fin === 'flag' && mk.serial) { // PAF / TurAF: the serial big under the flag
+            const b = pt(.44, .5);
+            S.text(f, mk.serial, b.p.clone().add(off), dir, span, Math.min(b.ch * .2, .46, b.ch * 1.75 / Math.max(3, mk.serial.length)), P.ink, { spacing: .64 });
+          } else {
+            const b = pt(.42, .5), hc = Math.min(b.ch * .2, .5);
+            if (mk.code) S.text(f, mk.code, b.p.clone().add(off), dir, span, hc, P.ink, { spacing: .7 });
+            const c = pt(.2, .5);
+            if (mk.serial) S.text(f, mk.serial, c.p.clone().add(off), dir, span, .13, P.ink, { spacing: .6 });
+          }
         }
       }
       B.add('navW', at(new THREE.SphereGeometry(.06, 6, 4), tl.x - Math.sin(tl.cant) * tl.s1, tl.y + Math.cos(tl.cant) * tl.s1, tl.le1 - tl.c1));

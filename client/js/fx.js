@@ -1,12 +1,12 @@
-import { view, pt, local } from './view.js?v=85';
+import { view, pt, local } from './view.js?v=86';
 // In-flight effects: particles, tracers, flames, explosions.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { softTexture, toonOn } from './materials.js?v=85';
-import { missileGeo } from './geo.js?v=85';
-import { storeParts, STORE_COLORS } from './storegeo.js?v=85';
-import { animateRig, rigBayStart } from './anim.js?v=85';
-import { Q } from './quality.js?v=85';
+import { softTexture, toonOn } from './materials.js?v=86';
+import { missileGeo } from './geo.js?v=86';
+import { storeParts, STORE_COLORS } from './storegeo.js?v=86';
+import { animateRig, rigBayStart } from './anim.js?v=86';
+import { Q } from './quality.js?v=86';
 // missile motor ignition (all styles): flash size/grow (m, m/s) and life (s), smoke puff count and size (m)
 const XAX = new THREE.Vector3(1, 0, 0);
 const IGN = { size: 1.6, grow: 5, life: .1, puffs: 3, puff: .8 }, TRAIL_RAMP = 1.6; // trail: thin at launch, full after (1 - .1) / RAMP s
@@ -507,14 +507,15 @@ export class FX {
         }
       } else u.trail = 0;
       // the engine's own smoke at dry power (J79, RD-33, early turbojets); the burner burns it off
-      const smoke = (u.eng?.smoke ?? 0) * clamp01((u.thr - .45) / .4) * (1 - (u.eng?.noAB ? 0 : u.ab));
-      if (smoke > .03 && this.near(P, 3500)) {
-        u.smk += dt * (p.isPlayer ? 16 : 7);
+      const hv = u.eng?.heavySmoke, smoke = (u.eng?.smoke ?? 0) * clamp01((u.thr - (hv ? .25 : .45)) / .4) * (1 - (u.eng?.noAB ? 0 : u.ab * (hv ? .6 : 1)));
+      if (smoke > .03 && this.near(P, hv ? 6000 : 3500)) {
+        u.smk += dt * (p.isPlayer ? 16 : 7) * (hv ? 1.6 : 1);
         while (u.smk >= 1) {
           u.smk -= 1;
           for (const nz of u.nozzles) {
             V.copy(nz.pos).applyQuaternion(q).add(P);
-            this.smoke.emit(V, this._s.copy(p.vel).multiplyScalar(.1), { life: 2.2 + smoke * 1.6, size: nz.r * 1.7, grow: 3 + smoke * 3, drag: .8, c0: [.22, .21, .2, .3 * smoke], c1: [.42, .42, .43, 0] });
+            this.smoke.emit(V, this._s.copy(p.vel).multiplyScalar(.1), hv ? { life: 4 + smoke * 3, size: nz.r * 1.8, grow: 4 + smoke * 3, drag: .7, c0: [.16, .15, .14, .5 * smoke], c1: [.38, .38, .39, 0] }
+              : { life: 2.2 + smoke * 1.6, size: nz.r * 1.7, grow: 3 + smoke * 3, drag: .8, c0: [.22, .21, .2, .3 * smoke], c1: [.42, .42, .43, 0] });
           }
         }
       } else u.smk = 0;

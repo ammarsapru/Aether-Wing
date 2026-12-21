@@ -30,7 +30,8 @@ export const ENGINES = {
   al31: { tint: [1.05, .62, .22], core: [.9, .9, .85], len: 1.25, knots: 1.4, smoke: .05 },             // Su-27/30, J-11, J-10: long yellow-orange
   al41: { tint: [1, .6, .26], core: [.85, .9, 1], len: 1.2, knots: 1.5, smoke: 0 },                      // Su-35, Su-57, Su-75
   ws10: { tint: [1.05, .64, .26], core: [.88, .9, .95], len: 1.2, knots: 1.4, smoke: .05 },             // J-20, J-35
-  rd33: { tint: [1, .5, .2], core: [.9, .88, .85], len: 1.05, knots: 1, smoke: .6 },                     // MiG-29/35, JF-17 (RD-93): the smoke trail
+  rd33: { tint: [1, .5, .2], core: [.9, .88, .85], len: 1.05, knots: 1, smoke: .7 },                     // MiG-29/35: the smoke trail
+  rd93: { tint: [1, .5, .2], core: [.9, .88, .85], len: 1.05, knots: 1, smoke: 1, heavySmoke: true },   // JF-17 (RD-93): the Thunder's long dark smoke trail
   wp: { tint: [1, .5, .22], core: [.9, .85, .8], len: 1.15, knots: 1, smoke: .4 },                      // Chinese WP-series (J-8)
   dry: { tint: [1, .5, .25], core: [.85, .85, .8], len: .6, knots: .3, smoke: .15, noAB: true },        // A-10, Su-25, Harrier
   future: { tint: [.9, .55, .6], core: [.78, .85, 1.15], len: .9, knots: 1.5, smoke: 0 },               // AMCA, PFX
@@ -44,7 +45,7 @@ export const TRAITS = {
   mig23: { eng: 'r29', swing: true }, mig25: { eng: 'r15', heavy: true }, tornado: { eng: 'rb199', swing: true }, jaguar: { eng: 'adour' },
   a10: { eng: 'dry', heavy: true }, su25: { eng: 'dry', heavy: true }, harrier: { eng: 'dry', vtol: true },
   lance: { eng: 'f100', fbw: true }, f16tr: { eng: 'f110', fbw: true }, f16pk: { eng: 'f100', fbw: true },
-  tejas: { eng: 'f404', delta: true, fbw: true }, thunder: { eng: 'rd33', fbw: true },
+  tejas: { eng: 'f404', delta: true, fbw: true }, thunder: { eng: 'rd93', fbw: true },
   borei: { eng: 'al31', fbw: true }, su30: { eng: 'al31', tvc: true, heavy: true }, j11b: { eng: 'ws10', fbw: true },
   rafale: { eng: 'm88', delta: true, fbw: true }, m2k: { eng: 'm53', delta: true, fbw: true }, typhoon: { eng: 'ej200', delta: true, fbw: true }, gripen: { eng: 'f404', delta: true, fbw: true },
   j10: { eng: 'al31', delta: true, fbw: true }, f15: { eng: 'f100', heavy: true }, f14: { eng: 'f110', swing: true, heavy: true }, f18: { eng: 'f404', fbw: true },
