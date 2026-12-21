@@ -400,10 +400,9 @@ class ConvoyMode extends Mode {
     for (const p of b.planes) if (p !== v) this.spawnAt(p, true); // the escorts start in formation ahead of the bomber
     // the target is defended: flak and SAMs round the drop zone, more on the run in
     const put = (t, x, z) => { const q = G.spot(x, z); if (q) G.add(t, 1, q); };
-    put('sam', B1.x - 700, B1.z + 400); put('sam', B1.x + 600, B1.z - 500); put('aaa', B1.x + 300, B1.z + 600); put('aaa', B1.x - 400, B1.z - 600);
+    // (the airbase's own SAM batteries and flak, ground.js deployBase, already cover the drop zone)
+    put('aaa', B1.x + 300, B1.z + 1300); put('aaa', B1.x - 400, B1.z + 1500);
     const r3 = this.route[2]; put('aaa', r3.x + 500, r3.z - 300);
-    const put0 = (t, x, z) => { const q = G.spot(x, z); if (q) G.add(t, 0, q); };
-    put0('sam', B0.x - 420, B0.z - 300); put0('aaa', B0.x + 260, B0.z + 500);
   }
   respawns(p) { return !p.vip; }
   // escorts (re)join ahead of the bomber, on its heading and a little above it; the enemy uses its normal spawns
@@ -524,7 +523,7 @@ class MissionMode extends Mode {
     }
     if (M.base) { // enemy airbase defences, all of them targets
       const n0 = G.units.length; G.deploy(1, { forward: 9000 });
-      for (const u of G.units.slice(n0)) if (u.type === 'sam' || u.type === 'aaa' || u.type === 'radar') { u.obj = true; this.tagged.push(u); }
+      for (const u of [...G.units.filter(u => u.baseDef && u.team === 1), ...G.units.slice(n0)]) if (u.type === 'sam' || u.type === 'aaa' || u.type === 'radar') { u.obj = true; this.tagged.push(u); }
     }
     this.goal = M.goal; this.need = M.goal.need ?? this.tagged.length;
     this.centre = new THREE.Vector3();

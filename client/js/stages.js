@@ -3,6 +3,7 @@
 // low-poly interpretations of public-domain history; no real brands or logos.
 import * as THREE from 'three';
 import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=86';
+import { REAL_STAGES, REAL_DEFS } from './realmaps.js?v=86';
 
 export const STAGES = [
   { id: 'valley', name: 'Castle Valley', place: 'Highland river gorge, storm front', blurb: 'A misty river gorge under a storm sky: thread the arches of three stone viaducts, skim the waterfalls and circle the island keep below a spired citadel.',
@@ -23,6 +24,7 @@ export const STAGES = [
     sectors: ['Sector 1 West Lagoon', 'Sector 2 Ash Reef', 'Sector 3 Atoll', 'Sector 4 Stacks', 'Sector 5 East Lagoon'], swatch: ['#1858b8', '#2ac0c4', '#ff5a14'] },
   { id: 'neon', name: 'Neon Skyline', place: 'River megacity at night', blurb: 'A night fight through glowing canyons of towers: neon blades, ringed megatowers, lit bridges over the river and searchlights sweeping the sky.',
     sectors: ['Sector 1 Docklands', 'Sector 2 Old Town', 'Sector 3 River Bend', 'Sector 4 Downtown', 'Sector 5 Arcology'], swatch: ['#10163a', '#ff3fa4', '#2ff3ff'] },
+  ...REAL_STAGES, // real-world theatres (realmaps.js): always open, listed first in the stage picker
 ];
 
 const SECT = [-8000, -4000, 0, 4000, 8000].map((x, i) => [x, i % 2 ? 900 : -900]);
@@ -1408,4 +1410,4 @@ const neon = {
   },
 };
 
-export const STAGE_DEFS = { valley, giza, rome, wall, harbor, petra, fjord, volcano, neon };
+export const STAGE_DEFS = { valley, giza, rome, wall, harbor, petra, fjord, volcano, neon, ...REAL_DEFS };

@@ -68,6 +68,7 @@ if (!save.wtMig) { save.wtMig = 1; save.ctlMode = 'aim'; save.binds = defaultBin
 save.ctlMode ??= 'aim';
 if ((save.wtMig || 0) < 2) { save.wtMig = 2; if (save.ctlMode === 'aim') save.binds = defaultBinds('aim'); } // mouse aim: W/S now pitch, Shift is the afterburner
 setStyle(save.style);
+if (!save.realMig) { save.realMig = 1; if (save.modeSel !== 'mission') save.stageSel = 'kashmir'; } // the real-world theatres arrive selected once
 if (!save.valleyMig) { save.valleyMig = 1; if (save.matches > 0 || save.stageMax > 0) save.stageMax = Math.min(STAGES.length - 1, save.stageMax + 1); }
 if (FREE) { // everything unlocked, maxed and paid for
   for (const a of AIRCRAFT) { const k = save.fleet[a.id] ??= newKit(a.id); for (const p in k.eq) { if (!save.freeInit) k.eq[p] = 2; k.own[p] = 3; } }
@@ -979,7 +980,7 @@ function endBattle(res) {
   }
   if (!test && res.win && !res.abandoned && res.mode !== 'mission') {
     const i = stageIdx(save.stageSel);
-    if (i === save.stageMax && i < STAGES.length - 1) { save.stageMax = i + 1; unlocked = STAGES[i + 1]; save.stageSel = unlocked.id; }
+    if (!STAGES[i]?.real && i === save.stageMax && i < STAGES.length - 1 && !STAGES[i + 1].real) { save.stageMax = i + 1; unlocked = STAGES[i + 1]; save.stageSel = unlocked.id; }
   }
   persist();
   const after = levelOf(save.xp).l;
@@ -1190,13 +1191,15 @@ function renderStages() {
     return `<button class="mcard ms ${sel ? 'sel' : ''} ${done ? 'done' : ''}" data-ms="${m.id}" ${open ? '' : 'disabled'}><b>${i + 1}. ${esc(m.title)}${done ? ' ✓' : ''}</b><span>${open ? esc(m.brief) : 'Complete the previous mission to unlock.'}</span><i>${esc(STAGES[stageIdx(m.stage)].name)} · ${m.wing} v ${m.enemy}</i></button>`;
   }).join('')}</div><div class="sec-h">Online-style matches · 20 v 20</div>`;
   $('modeList').innerHTML = MODES.filter(m => !m.hidden).map(m => `<button class="mcard ${m.id === save.modeSel ? 'sel' : ''}" data-mode="${m.id}"><b>${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`).join('');
-  $('stList').innerHTML = STAGES.map((s, i) => {
-    const lock = i > save.stageMax, sel = s.id === save.stageSel;
+  // real-world theatres first and always open; the fantasy stages keep their unlock ladder
+  const card = (s, i) => {
+    const lock = !s.real && i > save.stageMax, sel = s.id === save.stageSel;
     return `<div class="stcard ${lock ? 'lock' : ''} ${sel ? 'sel' : ''}" data-st="${s.id}">
-      <div class="art" style="background:${swatch(s)}"><b>STAGE ${i + 1}</b></div>
+      <div class="art" style="background:${swatch(s)}"><b>${s.real ? 'REAL WORLD' : `STAGE ${i + 1}`}</b></div>
       <div class="bd"><h3 class="title">${s.name}</h3><div class="pl">${s.place}</div><p>${s.blurb}</p>
       <div class="st">${lock ? `🔒 Win on Stage ${i} to unlock` : sel ? 'Selected' : 'Fly this stage'}</div></div></div>`;
-  }).join('');
+  };
+  $('stList').innerHTML = STAGES.map((s, i) => s.real ? card(s, i) : '').join('') + STAGES.map((s, i) => s.real ? '' : card(s, i)).join('');
 }
 $('stageBtn').addEventListener('click', () => { initAudio(); sfx('click'); renderStages(); $('stages').classList.add('on'); });
 $('modeList').addEventListener('click', e => {

@@ -123,7 +123,8 @@ export class Battle {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(65, view.w / view.h, 1, 80000);
     this.world = new World(this.scene, setup.stage || 'giza', { pads: PADS });
-    this.ground = new GroundForce(this.world, byId(setup.aircraft).era); this.SAMK = SAM_K; // airbases always; units when the mode deploys them
+    this.ground = new GroundForce(this.world, byId(setup.aircraft).era); this.SAMK = SAM_K; // airbases always
+    this.ground.deployBase(0); this.ground.deployBase(1); // every airbase is defended (SAM batteries, flak, radar); modes add the rest
     this.anime = !!setup.style;
     this.fx = new FX(this.scene, { anime: this.anime }); this.fx.groundH = (x, z) => this.world.height(x, z);
     this.lod = new PlaneLOD(this.scene); // render side: aircraft level of detail
@@ -2085,9 +2086,14 @@ export class Battle {
       const B = this.ground.bases[t]; if (!B) continue; const [bx, by] = map(B.x, B.z), mine = t === P.team;
       c.fillStyle = mine ? 'rgba(125,255,176,.9)' : 'rgba(255,77,94,.9)';
       c.save(); c.translate(bx, by); c.fillRect(-B.w * s / 2 - 1, -B.len * s / 2, B.w * s + 2, B.len * s); c.restore();
-      c.fillText(mine ? 'HOME BASE · rearm' : 'ENEMY BASE', bx, by - B.len * s / 2 - 6);
+      const bn = this.world.def.base?.names?.[t];
+      c.fillText(mine ? `HOME BASE · rearm${bn ? ' · ' + bn : ''}` : `ENEMY BASE${bn ? ' · ' + bn : ''}`, bx, by - B.len * s / 2 - 6);
     }
     for (const m of this.missiles) { const [mx, my] = map(m.pos.x, m.pos.z); c.fillStyle = '#fff'; c.fillRect(mx - 1.5, my - 1.5, 3, 3); }
+    // enemy SAM coverage: a dashed ring per live battery (the airbases are always defended)
+    c.setLineDash([4, 5]); c.lineWidth = 1;
+    for (const u of this.ground.units) if (u.alive && u.type === 'sam' && u.team !== P.team) { const [ux, uy] = map(u.pos.x, u.pos.z); c.strokeStyle = 'rgba(255,90,90,.5)'; c.beginPath(); c.arc(ux, uy, 6500 * s, 0, 6.283); c.stroke(); }
+    c.setLineDash([]);
     const arrow = (e, col, sz) => {
       const f = tv1.copy(FWD).applyQuaternion(e.q), [ex, ey] = map(e.pos.x, e.pos.z), a = Math.atan2(-f.x, f.z);
       c.save(); c.translate(ex, ey); c.rotate(a); c.fillStyle = col; c.beginPath(); c.moveTo(0, -sz); c.lineTo(-sz * .7, sz * .8); c.lineTo(0, sz * .35); c.lineTo(sz * .7, sz * .8); c.closePath(); c.fill(); c.restore();
