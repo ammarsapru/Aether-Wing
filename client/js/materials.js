@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=87';
+import { decalMaterial } from './decals.js?v=88';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -71,11 +71,14 @@ if (uCamo > .5 || uBellyOn > .5) {
 #endif
   vec3 q = vObj; float cm = 0.0;
   float L = max(1.0, uBox.y - uBox.x), t = (q.z - uBox.x) / L, ax = abs(q.x), hi = step(uBox.z * .62, q.y);
-  if (uCamo > 13.5) { // cockpit wrap (PAF JF-17): a darker grey spine, sweeping down the nose sides below the cockpit
-    // the band runs from just behind the radome back past the cockpit, everything below the canopy sill;
-    // its rear edge sweeps down and back toward the intake lip, so it reads as a dark grey "chin" under the pilot
-    float sill = uBox.z * .12, rearT = .58 - clamp(sill - q.y, 0.0, 1.5) * .05;
-    cm = step(q.y, sill) * smoothstep(rearT - .01, rearT + .01, t) * step(t, .93) * step(ax, uBox.w * .2);
+  if (uCamo > 13.5) { // JF-17 "thunder": the grey lightning bolt along the nose side below the cockpit (model metres:
+    // behind the radome, back and slightly up, one jog up under the canopy, then up and back to the wing root)
+    vec2 P = vec2(q.z, q.y), A = vec2(4.85, -.2), B2 = vec2(3.45, -.07), C2 = vec2(3.32, .17), D2 = vec2(1.15, .52);
+    vec2 ab = B2 - A, bc = C2 - B2, cd = D2 - C2;
+    float d1 = length(P - A - ab * clamp(dot(P - A, ab) / dot(ab, ab), 0.0, 1.0));
+    float d2 = length(P - B2 - bc * clamp(dot(P - B2, bc) / dot(bc, bc), 0.0, 1.0));
+    float d3 = length(P - C2 - cd * clamp(dot(P - C2, cd) / dot(cd, cd), 0.0, 1.0));
+    cm = step(min(d1, min(d2, d3)), .09) * step(.35, abs(normalize(vObjN).x)) * step(.3, ax);
   }
   else if (uCamo > 12.5) cm = step(.3, normalize(vObjN).y) * step(ax, uBox.w * .15);                                        // dark spine (fuselage top)
   else if (uCamo > 11.5) cm = mod(floor(q.x * 1.4) + floor(q.y * 1.4) + floor(q.z * 1.4), 2.0) * max(step(t, .17), hi);      // checkered tail

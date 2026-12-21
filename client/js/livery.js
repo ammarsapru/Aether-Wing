@@ -3,7 +3,7 @@
 // carried in a player's seat so other clients can paint the jet the same way. materials.js turns the
 // colours into the skin shader's uniforms; models.js stamps the markings. No rendering code here.
 
-import { AIRSHOW } from './airshow.js?v=87';
+import { AIRSHOW } from './airshow.js?v=88';
 
 export const CAMO = [
   { id: 'none', name: 'Solid' },
@@ -20,7 +20,7 @@ export const CAMO = [
   { id: 'chevron', name: 'Chevrons' },
   { id: 'checker', name: 'Checkered tail' },
   { id: 'dorsal', name: 'Dark spine' },
-  { id: 'wrap', name: 'Dark spine, cockpit wrap' },
+  { id: 'wrap', name: 'Thunder bolt (JF-17)' },
 ];
 export const CAMO_ID = Object.fromEntries(CAMO.map((c, i) => [c.id, i]));
 
