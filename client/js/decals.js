@@ -188,12 +188,14 @@ function drawAtlas() {
     g.fillStyle = '#1c2f6b'; g.fillRect(2, 44, 124, 40); g.fillStyle = '#fff'; g.fillRect(6, 48, 116, 32);
     disc(38, '#1c2f6b'); star(64, 64, 35, 14, '#fff'); });
   nat2('nat_ukw', 5, () => rings([[60, '#fecc02'], [54, '#1d3f9a'], [27, '#fff'], [21, '#c8102e']])); // RAF Type C1
+  nat2('nat_ir', 6, () => rings([[60, '#239f40'], [40, '#fff'], [20, '#da0000']])); // IRIAF roundel: green, white, red
   flag2('flag_de', 0, hband(['#111', '#dd0000', '#ffce00']));
   flag2('flag_tr', 1, (W, H) => { g.fillStyle = '#e30a17'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.beginPath(); g.arc(W * .38, H * .5, H * .25, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#e30a17'; g.beginPath(); g.arc(W * .42, H * .5, H * .2, 0, Math.PI * 2); g.fill(); star(W * .6, H * .5, H * .12, H * .05, '#fff', 0); });
   flag2('flag_su', 2, (W, H) => { star(W / 2, H / 2 + 3, 34, 13.6, '#d52b1e'); star(W / 2, H / 2 + 3, 30, 12, '#fff'); star(W / 2, H / 2 + 3, 25, 10, '#d52b1e'); });
   flag2('flag_dew', 3, () => {}); // WWII German fins stay plain here
   flag2('flag_usw', 4, () => {});
+  flag2('flag_ir', 6, hband(['#239f40', '#fff', '#da0000'])); // IRIAF fin flash: the tricolour, green on top
   flag2('flag_ukw', 5, (W, H) => { g.fillStyle = '#1d3f9a'; g.fillRect(0, 0, W * 11 / 24, H); g.fillStyle = '#fff'; g.fillRect(W * 11 / 24, 0, W * 2 / 24, H); g.fillStyle = '#c8102e'; g.fillRect(W * 13 / 24, 0, W, H); });
   // Rows from y 1024: low-visibility copies of every national mark and flag, one grey that is light where
   // the original is light. Stamped tinted with a darker shade of the skin they read tone-on-tone, like

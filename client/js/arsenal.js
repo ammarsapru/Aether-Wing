@@ -202,6 +202,10 @@ export const ARMS = {
   gripen:  { pairs: [3, 3, 3], w: { iris_t: 0, aim120c: 0, meteor: 2, m70: 0, mk82: 0, gbu12: 0, rb75: 1 } },
   su30:    { pairs: [4, 5, 5], w: { r73: 0, r27r: 0, r27er: 0, r77: 1, r77m: 2, s8: 0, fab500: 0, kab500l: 1, kh29t: 1, kh38mt: 2 } },
   j10:     { pairs: [3, 4, 4], w: { pl5e: 0, pl10: 1, pl12: 0, pl15: 2, mk82: 0, lt2: 1, ls6: 2 } },
+  f15ex:   { pairs: [5, 5, 5], w: { aim9x: 0, aim120c: 1, aim120d: 1, mk84: 1, gbu31: 1, gbu39: 2, agm65: 2 } }, // twelve AAMs on the new wing stations
+  f14ir:   { pairs: [4, 4, 4], w: { aim9b: 0, aim9m: 1, aim7m: 0, aim54c: 1, mk82: 1, mk84: 2 } }, // Phoenix, Sparrow and Sidewinder (US-era stock and local copies)
+  f5ir:    { pairs: [2, 3, 3], w: { aim9b: 0, aim9m: 1, hydra: 0, mk82: 0, mk84: 2 } },
+  f5fir:   { pairs: [2, 3, 3], w: { aim9b: 0, aim9m: 1, hydra: 0, mk82: 0 } },
   j10pk:   { pairs: [3, 4, 4], w: { pl10: 1, pl15e: 2, sd10: 0, mk82: 0, lt2: 1, gb250: 0 } }, // PAF: export PL-15E
   su35:    { pairs: [5, 6, 6], w: { r73: 0, r74m: 1, r27er: 0, r77: 1, r77m: 2, fab500: 0, kab500l: 1, kh29t: 1, kh38mt: 2 } },
   kaan:    { pairs: [3, 3, 3], w: { iris_t: 0, aim120c: 0, meteor: 1, mk82: 0, gbu12: 1, gbu31: 2 } },

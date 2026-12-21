@@ -31,6 +31,7 @@ export const ENGINES = {
   al41: { tint: [1, .6, .26], core: [.85, .9, 1], len: 1.2, knots: 1.5, smoke: 0 },                      // Su-35, Su-57, Su-75
   ws10: { tint: [1.05, .64, .26], core: [.88, .9, .95], len: 1.2, knots: 1.4, smoke: .05 },             // J-20, J-35
   rd33: { tint: [1, .5, .2], core: [.9, .88, .85], len: 1.05, knots: 1, smoke: .7 },                     // MiG-29/35: the smoke trail
+  tf30: { tint: [1, .5, .24], core: [.9, .85, .8], len: 1.2, knots: 1.1, smoke: .5 },                    // F-14A: the TF30's long burner and smoky trail
   rd93: { tint: [1, .5, .2], core: [.9, .88, .85], len: 1.05, knots: 1, smoke: 1, heavySmoke: true },   // JF-17 (RD-93): the Thunder's long dark smoke trail
   wp: { tint: [1, .5, .22], core: [.9, .85, .8], len: 1.15, knots: 1, smoke: .4 },                      // Chinese WP-series (J-8)
   dry: { tint: [1, .5, .25], core: [.85, .85, .8], len: .6, knots: .3, smoke: .15, noAB: true },        // A-10, Su-25, Harrier
@@ -48,7 +49,7 @@ export const TRAITS = {
   tejas: { eng: 'f404', delta: true, fbw: true }, thunder: { eng: 'rd93', fbw: true },
   borei: { eng: 'al31', fbw: true }, su30: { eng: 'al31', tvc: true, heavy: true }, j11b: { eng: 'ws10', fbw: true },
   rafale: { eng: 'm88', delta: true, fbw: true }, m2k: { eng: 'm53', delta: true, fbw: true }, typhoon: { eng: 'ej200', delta: true, fbw: true }, gripen: { eng: 'f404', delta: true, fbw: true },
-  j10: { eng: 'al31', delta: true, fbw: true }, j10pk: { eng: 'al31', delta: true, fbw: true }, f15: { eng: 'f100', heavy: true }, f14: { eng: 'f110', swing: true, heavy: true }, f18: { eng: 'f404', fbw: true },
+  j10: { eng: 'al31', delta: true, fbw: true }, j10pk: { eng: 'al31', delta: true, fbw: true }, f15ex: { eng: 'f110', heavy: true, fbw: true }, f14ir: { eng: 'tf30', swing: true, heavy: true }, f5ir: { eng: 'early' }, f5fir: { eng: 'early' }, f15: { eng: 'f100', heavy: true }, f14: { eng: 'f110', swing: true, heavy: true }, f18: { eng: 'f404', fbw: true },
   mig29: { eng: 'rd33' }, mig35: { eng: 'rd33', tvc: true, fbw: true },
   f35: { eng: 'f119', fbw: true }, f35b: { eng: 'f119', fbw: true, vtol: true }, wraith: { eng: 'f119', tvc: true, fbw: true }, j20: { eng: 'ws10', fbw: true }, j35: { eng: 'ws10', fbw: true },
   su35: { eng: 'al41', tvc: true, fbw: true }, su57: { eng: 'al41', tvc: true, fbw: true }, su75: { eng: 'al41', fbw: true },

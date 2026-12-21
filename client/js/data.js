@@ -1,7 +1,7 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=91';
-import { COMBAT } from './combat.js?v=91';
+import { traitsOf } from './traits.js?v=92';
+import { COMBAT } from './combat.js?v=92';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.
@@ -542,6 +542,18 @@ const VARIANTS = [
   { id: 'jf17b', variantOf: 'thunder', name: 'JF-17B two-seat', price: 7800,
     inspired: 'Two-seat JF-17B: a stretched canopy over the instructor\'s cockpit, a bigger dorsal spine and a taller fin. Trainer and strike jet with full combat capability, a little heavier.',
     real: { speed: 'Mach 1.6', ceiling: '16,900 m', guns: '1 × 23 mm GSh-23-2' }, paint: { base: 0x949ea4, trim: 0x6e7b6a, accent: 0x01411c }, stats: { turn: 1.46, hp: 140, radar: 4300 } },
+  { id: 'f15ex', variantOf: 'f15', name: 'F-15EX Eagle II', price: 19500,
+    inspired: 'The newest Eagle (F-15EX type), flown by the Oregon Air National Guard\'s 142nd Wing since 2024: two-seat Advanced Eagle airframe, fly-by-wire, APG-82 AESA radar, EPAWSS electronic warfare, F110 engines and up to twelve air-to-air missiles.',
+    real: { speed: 'Mach 2.5', ceiling: '18,000 m', guns: '1 × 20 mm M61A1' }, paint: { base: 0x8a9199, trim: 0x5d646b, accent: 0xb22234 }, stats: { radar: 6600, lock: 1.15, hp: 205, accel: 84, turn: 1.58 } },
+  { id: 'f14ir', variantOf: 'f14', name: 'F-14A Tomcat (IRIAF)', price: 15200,
+    inspired: 'Iran\'s Tomcats (F-14A type), the only ones ever exported: 79 delivered before 1979, flown through the Iran-Iraq War with the AIM-54A Phoenix and kept flying since from Hor and Isfahan. TF30 engines, desert "Asia Minor" camouflage.',
+    real: { speed: 'Mach 2.34', ceiling: '15,200 m', guns: '1 × 20 mm M61A1' }, paint: { base: 0xb59b6e, trim: 0x6e5236, accent: 0x239f40 }, stats: { accel: 70, turn: 1.48, radar: 6200, lock: 1.45 } },
+  { id: 'f5ir', variantOf: 'f5e', name: 'F-5E Tiger II (IRIAF)', price: 6700,
+    inspired: 'Iranian Tiger II (F-5E type), the IRIAF\'s numerous light fighter since the 1970s, kept in service with local parts and upgrades. Desert camouflage, Sidewinders on the wingtips and two 20 mm cannon.',
+    real: { speed: 'Mach 1.6', ceiling: '15,800 m', guns: '2 × 20 mm M39' }, paint: { base: 0xb39a70, trim: 0x6a5538, accent: 0x239f40 } },
+  { id: 'f5fir', variantOf: 'f5e', name: 'F-5F Tiger II two-seat (IRIAF)', price: 6500,
+    inspired: 'Two-seat Tiger II (F-5F type) in IRIAF service: a stretched nose for the second cockpit, one cannon instead of two, trainer and fighter in one.',
+    real: { speed: 'Mach 1.55', ceiling: '15,500 m', guns: '1 × 20 mm M39' }, paint: { base: 0xb39a70, trim: 0x6a5538, accent: 0x239f40 }, stats: { turn: 1.45, hp: 105, gun: 11 } },
   { id: 'j10pk', variantOf: 'j10', name: 'J-10CE (PAF)', price: 16800,
     inspired: 'Pakistan Air Force J-10C (J-10CE export type), flown by No. 15 Squadron "Cobras" from Minhas, Kamra since 2022: AESA radar, helmet sight, PL-15E long-range and PL-10E dogfight missiles. Serials from 22-101.',
     real: { speed: 'Mach 1.8', ceiling: '18,000 m', guns: '1 × 23 mm twin-barrel' }, paint: { base: 0x939da3, trim: 0x6c767d, accent: 0x01411c }, stats: { radar: 5400, lock: 1.15 } },

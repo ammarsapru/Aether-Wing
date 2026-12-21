@@ -7,7 +7,7 @@
 //              km/h and metres, Cyrillic labels
 //   hmd:       helmet-mounted display (F-35): no combiner, sparse thin symbology floating in the view
 // Unique attributes per type: a waterline symbol, Mach, a G-max memory, energy caret, combiner frame shape.
-import { nationOf } from './livery.js?v=91';
+import { nationOf } from './livery.js?v=92';
 
 const EAST = new Set(['ru', 'su', 'cn']), METRIC = new Set(['ru', 'su', 'cn', 'se', 'dew']);
 const BASE = {
@@ -26,7 +26,7 @@ const TYPE = {
   typhoon: { mach: true, gmax: true, frame: 'wide', col: '#6effb8' }, gripen: { mach: true, frame: 'wide', col: '#7dffd0' }, ja37: { mach: true, col: '#9dff9a' },
   su35: { mach: true, frame: 'wide' }, su57: { mach: true, frame: 'wide', col: '#7dffc8' }, su75: { mach: true, frame: 'wide' }, mig35: { mach: true, frame: 'wide' },
   mig31: { mach: true, frame: 'tall' }, mig25: { mach: true }, mig29: { mach: true }, borei: { mach: true }, su30: { mach: true, col: '#8dffb0' },
-  j20: { mach: true, frame: 'wide', col: '#7dffd8' }, j20s: { mach: true, frame: 'wide', col: '#7dffd8' }, j35: { mach: true, frame: 'wide' }, j10: { mach: true }, j10pk: { mach: true }, j11b: { mach: true },
+  j20: { mach: true, frame: 'wide', col: '#7dffd8' }, j20s: { mach: true, frame: 'wide', col: '#7dffd8' }, j35: { mach: true, frame: 'wide' }, j10: { mach: true }, j10pk: { mach: true }, f15ex: { mach: true, gmax: true, frame: 'wide', note: 'F-15EX wide-angle HUD' }, f14ir: { mach: true, gmax: true, frame: 'tall' }, f5ir: { mach: true }, f5fir: { mach: true }, j11b: { mach: true },
   thunder: { mach: true }, jf17b2: { mach: true }, jf17b3: { mach: true, frame: 'wide', col: '#6dffd4', note: 'holographic wide-angle HUD' }, jf17b: { mach: true },
   tejas: { mach: true, frame: 'wide' }, kaan: { mach: true, frame: 'wide' }, amca: { mach: true, frame: 'wide' }, pfx: { mach: true, frame: 'wide' }, wraith: { mach: true, gmax: true, frame: 'wide' },
 };

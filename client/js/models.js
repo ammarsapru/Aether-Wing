@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=91';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=91';
-import { resolveLivery, liveryKey } from './livery.js?v=91';
-import { Stamper } from './decals.js?v=91';
-import { byId, defaultParts } from './data.js?v=91';
-import { storeParts, storeDims } from './storegeo.js?v=91';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=91';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=92';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=92';
+import { resolveLivery, liveryKey } from './livery.js?v=92';
+import { Stamper } from './decals.js?v=92';
+import { byId, defaultParts } from './data.js?v=92';
+import { storeParts, storeDims } from './storegeo.js?v=92';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=92';
 
 const D = Math.PI / 180;
 
@@ -2081,6 +2081,11 @@ JET_CFG.f16pk = variantCfg('lance', C => ({ ...C, ...humpSpine(C, 1.6, -3.8, .16
 // JF-17: Block II and III carry the fixed refuelling probe on the right of the nose; the B is the two-seater
 JET_CFG.jf17b2 = variantCfg('thunder', C => ({ ...C, probe: [.34, .42, 6.3, 4.7] }));
 JET_CFG.j10pk = variantCfg('j10');
+// F-15EX Eagle II: two-seat cockpit under a longer canopy (the Strike Eagle line), otherwise the Eagle's airframe
+JET_CFG.f15ex = variantCfg('f15', C => ({ ...C, canopy: { ...C.canopy, z1: C.canopy.z1 - 1.05, frames: [.2, .52] } }));
+JET_CFG.f14ir = variantCfg('f14');
+JET_CFG.f5ir = variantCfg('f5e');
+JET_CFG.f5fir = variantCfg('f5e', C => ({ ...C, canopy: { ...C.canopy, z0: C.canopy.z0 + .35, z1: C.canopy.z1 - .75, frames: [.2, .55] } })); // F-5F: second cockpit
 JET_CFG.jf17b3 = variantCfg('thunder', C => ({ ...C, probe: [.34, .42, 6.3, 4.7] }));
 JET_CFG.jf17b = variantCfg('thunder', C => ({ ...C, canopy: { ...C.canopy, z1: C.canopy.z1 - 1.25, frames: [.14, .5, .86] }, ...humpSpine(C, 1.2, -3.5, .12),
   tails: C.tails.map(t => ({ ...t, s1: t.s1 * 1.06, le1: t.le0 - (t.le0 - t.le1) * 1.06 })) }));
@@ -2237,7 +2242,13 @@ Object.assign(MARKS, {
   j7g: { modex: '30172', code: '', serial: '', fin: 'auto', noseCol: 'team', tint: R_RED },
   j8: { modex: '81192', code: '', serial: '', fin: 'auto', noseCol: 'team', tint: R_RED },
   j10: { modex: '50474', code: '', serial: '', fin: 'auto' },
-  j10pk: { modex: '101', code: '', serial: '22-101', fin: 'auto' }, // PAF: flag high on the fin, 22-101 under it, 101 on the nose
+  j10pk: { modex: '101', code: '', serial: '22-101', fin: 'auto' },
+  // F-15EX 20-0008, 142nd Wing Oregon ANG: no tail code, the subdued 123rd FS tail flash, serial on the fin
+  f15ex: { nose: '', code: '', serial: 'AF 20 008', fin: 'band', tint: 0x9a2a2a, lowvis: true },
+  // IRIAF: 3-6xxx Tomcats (Hor / Isfahan), 3-7xxx Tiger IIs, 3-73xx two-seaters; IRIAF titles on the rear fuselage
+  f14ir: { nose: '', code: '', serial: '3-6024', fin: 'auto', rear: 'IRIAF', rearH: .32 },
+  f5ir: { nose: '', code: '', serial: '3-7150', fin: 'auto', rear: 'IRIAF', rearH: .24 },
+  f5fir: { nose: '', code: '', serial: '3-7317', fin: 'auto', rear: 'IRIAF', rearH: .24 }, // PAF: flag high on the fin, 22-101 under it, 101 on the nose
   j11b: { modex: '20325', code: '', serial: '', fin: 'auto' },
   j20: { modex: '78271', code: '', serial: '', fin: 'auto' },
   j20s: { modex: '78051', code: '', serial: '', fin: 'auto' },
@@ -2284,6 +2295,7 @@ const NAT_RULE = {
   // nose3: the nose number is the serial's last three digits. PAF jets carry no fuselage roundel and small wing roundels.
   in: { fin: 'flag', fus: .8, wing: .95 }, pk: { fin: 'flag', fus: 0, wing: .62, tail: 'serial', nose3: true }, tr: { fin: 'flag', fus: .8, wing: .95, tail: 'serial' },
   se: { fin: 'none', fus: .75, wing: .95 }, jp: { fin: 'none', fus: .85, wing: 1.1 },
+  ir: { fin: 'flag', fus: .8, wing: .95, tail: 'serial' }, // IRIAF: tricolour flash high on the fin, the 3-xxxx serial large under it
 };
 const natRule = n => NAT_RULE[n] ?? NAT_RULE.us;
 const MOUTH = new THREE.Color(0x4a0c10); // shark-mouth nose art: a dark open mouth reads on any paint
