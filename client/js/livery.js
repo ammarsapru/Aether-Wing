@@ -3,7 +3,7 @@
 // carried in a player's seat so other clients can paint the jet the same way. materials.js turns the
 // colours into the skin shader's uniforms; models.js stamps the markings. No rendering code here.
 
-import { AIRSHOW } from './airshow.js?v=93';
+import { AIRSHOW } from './airshow.js?v=94';
 
 export const CAMO = [
   { id: 'none', name: 'Solid' },
@@ -122,6 +122,7 @@ export function resolveLivery(ac, L) {
     camo: CAMO_ID[camo] ?? 0,
     c2: pick('c2') ?? (fac ? p.c2 : null) ?? base,
     belly: pick('belly') ?? (fac ? p.belly : null) ?? null,
+    radome: S.radome ?? null, // a scheme may paint the radome its own colour (the JF-17 flag scheme's grey nose)
   };
   const marks = {};
   const fin = L.fin ?? S.fin ?? 'auto', emblem = L.emblem ?? 'nat_' + (ac.nation ?? nationOf(ac.id)), shark = L.shark ?? S.shark;

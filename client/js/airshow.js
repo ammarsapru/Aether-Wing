@@ -53,7 +53,7 @@ export const AIRSHOW = {
   su57: { name: 'Su-57 at Airshow China (Zhuhai) 2024, pixel camouflage', camo: 'digital', base: 0x8c99a6, c2: 0x5d6a77, belly: 0xb7c3ce, trim: 0x5d6a77, accent: 0xc8102e },
   f18: { name: 'US Navy Blue Angels F/A-18 legacy Hornet (final season 2020)', camo: 'wingstripes', base: 0x0b2a6f, c2: 0xfdb515, belly: 0x0b2a6f, trim: 0xfdb515, accent: 0xffffff },
   tejas: { name: 'IAF Tejas at Bahrain International Airshow 2016 (first overseas display)', camo: 'none', base: 0x8e99a4, c2: 0x8e99a4, belly: 0xb6c0c9, trim: 0xb6c0c9, accent: 0xff9933 },
-  thunder: { name: 'PAF JF-17 \'Team Thunder\' flag scheme: green, white crescent and star, yellow wing bolts', camo: 'pkflag', base: 0x0f5a2a, c2: 0xf4f4ef, belly: 0x8a949c, trim: 0xf4f4ef, accent: 0x0f5a2a, wingBolts: true, fin: 'none' },
+  thunder: { name: 'PAF JF-17 \'Team Thunder\' flag scheme: green, white crescent and star, yellow wing bolts', camo: 'pkflag', base: 0x24603a, c2: 0xffffff, belly: 0x24603a, trim: 0x2c6c44, accent: 0x24603a, wingBolts: true, fin: 'none', radome: 0x8d9398 },
   rafale: { name: 'Rafale Solo Display (Rafale C \'146\') display livery', camo: 'stripes', base: 0x5c646c, c2: 0x0055a4, belly: 0x5c646c, trim: 0x0055a4, accent: 0xef4135 },
   typhoon: { name: 'RAF Typhoon Display Team \'Moggy\' (ZJ913) D-Day 80 scheme, 2024', camo: 'wingstripes', base: 0x4a5a3c, c2: 0xffffff, belly: 0xa7aeb0, trim: 0xffffff, accent: 0x111111 },
   gripen: { name: 'Hungarian AF Gripen NATO Tiger Meet 2026 \'puma\' livery', camo: 'tiger', base: 0xc99a5a, c2: 0x3a2a1a, belly: 0xd9c7a5, trim: 0x3a2a1a, accent: 0x8a929a },

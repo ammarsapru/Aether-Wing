@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { decalMaterial } from './decals.js?v=93';
+// PAF flag livery (skin pattern 15), measured on a top-view photo of the Team Thunder JF-17 (model metres, z forward):
+// crescent: outer centre z and radius, inner radius, inner centre shifted forward by sOff; star: centre, outer radius, tilt;
+// radome grey ahead of z.
+export const FLAG = { cz: -1.57, R1: 1.93, R2: 1.76, sOff: .335, sx: 0, sz: .05, sr: .76, tilt: .5, radome: 5.8 };
+const flagUniforms = () => ({ uFlagC: { value: new THREE.Vector4(0, FLAG.cz, FLAG.R1, FLAG.R2) }, uFlagS: { value: new THREE.Vector4(FLAG.sx, FLAG.sz, FLAG.sr, FLAG.sOff) }, uFlagT: { value: FLAG.tilt }, uFlagR: { value: FLAG.radome } });
+import { decalMaterial } from './decals.js?v=94';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -48,7 +53,7 @@ export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim =
   const m = new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
   m.userData.rim = new THREE.Color(rim);
   m.userData.uniforms = { uRim: { value: m.userData.rim }, uRimStr: { value: rimStr }, uPanel: { value: panel }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color(0x4fd2ff) },
-    uSoot: { value: 0 }, uCamo: { value: 0 }, uC2: { value: new THREE.Color(color) }, uBelly: { value: new THREE.Color(color) }, uBellyOn: { value: 0 }, uBox: { value: new THREE.Vector4(-8, 8, 3, 6) }, ...toonUniforms() };
+    uSoot: { value: 0 }, uCamo: { value: 0 }, uC2: { value: new THREE.Color(color) }, uBelly: { value: new THREE.Color(color) }, uBellyOn: { value: 0 }, uBox: { value: new THREE.Vector4(-8, 8, 3, 6) }, ...flagUniforms(), ...toonUniforms() };
   m.onBeforeCompile = sh => {
     toonPatch(sh, m.userData.uniforms);
     sh.vertexShader = sh.vertexShader
@@ -57,8 +62,21 @@ export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim =
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vObj; varying vec3 vObjN; uniform vec3 uRim; uniform float uRimStr; uniform float uPanel; uniform float uGlow; uniform vec3 uGlowCol;
-uniform float uSoot; uniform float uCamo; uniform vec3 uC2; uniform vec3 uBelly; uniform float uBellyOn; uniform vec4 uBox; // box: tail z, nose z, top y, half-span
+uniform float uSoot; uniform float uCamo; uniform vec4 uFlagC; uniform vec4 uFlagS; uniform float uFlagT; uniform float uFlagR; uniform vec3 uC2; uniform vec3 uBelly; uniform float uBellyOn; uniform vec4 uBox; // box: tail z, nose z, top y, half-span
 float hsh(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
+// signed distance to a polygon (iq): negative inside
+float sdPoly8(vec2 P, vec2 V[8]){ float dd = dot(P - V[0], P - V[0]), sg = 1.0;
+  for (int i = 0, k = 7; i < 8; k = i, i++) { vec2 e = V[k] - V[i], w = P - V[i], b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+    dd = min(dd, dot(b, b)); bvec3 c = bvec3(P.y >= V[i].y, P.y < V[k].y, e.x * w.y > e.y * w.x); if (all(c) || all(not(c))) sg = -sg; }
+  return sg * sqrt(dd); }
+// the JF-17's lightning bolt along the nose side (side view: z back, y up, model metres)
+float sdBolt(vec2 P){ vec2 V[8] = vec2[8](vec2(5.0, .035), vec2(4.8, .07), vec2(3.36, .14), vec2(3.36, .21), vec2(1.56, .46), vec2(3.56, .33), vec2(3.56, .06), vec2(4.8, .0)); return sdPoly8(P, V); }
+// five-point star (iq), outer radius r, inner ratio rf, one point along +y
+float sdStar5(vec2 p, float r, float rf){ const vec2 k1 = vec2(.809016994375, -.587785252292), k2 = vec2(-k1.x, k1.y);
+  p.x = abs(p.x); p -= 2.0 * max(dot(k1, p), 0.0) * k1; p -= 2.0 * max(dot(k2, p), 0.0) * k2; p.x = abs(p.x); p.y -= r;
+  vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0); float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+  return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y); }
+float fillAA(float sd){ float aa = max(fwidth(sd), 1e-4); return 1.0 - smoothstep(-aa, aa, sd); }
 float vnoise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(mix(hsh(i),hsh(i+vec3(1,0,0)),f.x),mix(hsh(i+vec3(0,1,0)),hsh(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(hsh(i+vec3(0,0,1)),hsh(i+vec3(1,0,1)),f.x),mix(hsh(i+vec3(0,1,1)),hsh(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
@@ -71,36 +89,20 @@ if (uCamo > .5 || uBellyOn > .5) {
 #endif
   vec3 q = vObj; float cm = 0.0;
   float L = max(1.0, uBox.y - uBox.x), t = (q.z - uBox.x) / L, ax = abs(q.x), hi = step(uBox.z * .62, q.y);
-  if (uCamo > 14.5) { // Pakistan flag livery (JF-17 'Team Thunder'): a white crescent sweeping over the rear fuselage
-    // and both wing roots with its horns forward, and the five-point star on the spine behind the canopy (top view,
-    // x across, z forward, model metres). Upper surfaces only; the underside keeps the belly colour.
+  float xGrey = 0.0, xGold = 0.0; // extra paint for the flag livery: grey radome, gold bolt
+  if (uCamo > 14.5) { // Pakistan flag livery (PAF JF-17 'Team Thunder'), measured from a top-view photo: a thin white crescent
+    // centred behind the wing roots, its back over the rear fuselage near the fin and its horns on both wing roots pointing
+    // forward; the white star on the spine behind the canopy, tilted like the flag's; grey radome; the nose-side bolt in gold.
     vec2 P = vec2(q.x, q.z);
-    float c1 = length(P - vec2(0.0, .55)) - 2.6, c2 = 2.4 - length(P - vec2(0.0, 1.05)); // outer disc minus the offset inner disc
-    float crs = max(c1, c2);
-    // star: iq's five-point star distance, one point toward the nose
-    vec2 sp = (P - vec2(0.0, 1.3)) * vec2(1.0, -1.0); float sr = .62, rf = .42;
-    const vec2 k1 = vec2(.809016994375, -.587785252292), k2 = vec2(-k1.x, k1.y);
-    sp.x = abs(sp.x); sp -= 2.0 * max(dot(k1, sp), 0.0) * k1; sp -= 2.0 * max(dot(k2, sp), 0.0) * k2; sp.x = abs(sp.x); sp.y -= sr;
-    vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0); float hh = clamp(dot(sp, ba) / dot(ba, ba), 0.0, sr);
-    float st = length(sp - ba * hh) * sign(sp.y * ba.x - sp.x * ba.y);
-    float sd = min(crs, st), aa = max(fwidth(sd), 1e-4);
-    cm = (1.0 - smoothstep(-aa, aa, sd)) * smoothstep(.12, .3, normalize(vObjN).y);
+    float crs = max(length(P - uFlagC.xy) - uFlagC.z, uFlagC.w - length(P - uFlagC.xy - vec2(0.0, uFlagS.w)));
+    vec2 sp = P - uFlagS.xy; float ca = cos(uFlagT), sa = sin(uFlagT); sp = vec2(ca * sp.x - sa * sp.y, sa * sp.x + ca * sp.y);
+    float st = sdStar5(sp, uFlagS.z, .4);
+    cm = fillAA(min(crs, st)) * smoothstep(.22, .4, normalize(vObjN).y);
+    xGold = fillAA(sdBolt(vec2(q.z, q.y))) * step(.35, abs(normalize(vObjN).x)) * step(.3, ax);
   }
   else if (uCamo > 13.5) { // JF-17 "thunder": the grey lightning bolt along the nose side below the cockpit, traced from photos
-    // as one polygon in side view (z back, y up, model metres): a thin stroke from behind the radome back to a vertical
-    // step under the windscreen, then a wider stroke up and back that tapers to a point at the canopy's rear. Filled by
-    // signed distance with a one-pixel antialiased edge so the paint line stays crisp at every range.
-    vec2 V[8] = vec2[8](vec2(5.0, .035), vec2(4.8, .07), vec2(3.36, .14), vec2(3.36, .21),
-                        vec2(1.56, .46), vec2(3.56, .33), vec2(3.56, .06), vec2(4.8, .0));
-    vec2 P = vec2(q.z, q.y); float dd = dot(P - V[0], P - V[0]), sg = 1.0;
-    for (int i = 0, k = 7; i < 8; k = i, i++) {
-      vec2 e = V[k] - V[i], w = P - V[i], b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
-      dd = min(dd, dot(b, b));
-      bvec3 c = bvec3(P.y >= V[i].y, P.y < V[k].y, e.x * w.y > e.y * w.x);
-      if (all(c) || all(not(c))) sg = -sg;
-    }
-    float sd = sg * sqrt(dd), aa = max(fwidth(sd), 1e-4);
-    cm = (1.0 - smoothstep(-aa, aa, sd)) * step(.3, abs(normalize(vObjN).x)) * step(.3, ax);
+    // as one polygon in side view; filled by signed distance with a one-pixel antialiased edge so it stays crisp at every range.
+    cm = fillAA(sdBolt(vec2(q.z, q.y))) * step(.35, abs(normalize(vObjN).x)) * step(.3, ax);
   }
   else if (uCamo > 12.5) cm = step(.3, normalize(vObjN).y) * step(ax, uBox.w * .15);                                        // dark spine (fuselage top)
   else if (uCamo > 11.5) cm = mod(floor(q.x * 1.4) + floor(q.y * 1.4) + floor(q.z * 1.4), 2.0) * max(step(t, .17), hi);      // checkered tail
@@ -118,9 +120,11 @@ if (uCamo > .5 || uBellyOn > .5) {
     vec3 a = vec3(q.x * .8 + q.z * .6, q.y, q.z * .8 - q.x * .6), b = vec3(q.x * .45 - q.z * .9, q.y * 1.3, q.z * .45 + q.x * .9);
     cm = step(.5, fract(hsh(floor(a * .32)) + hsh(floor(b * .42 + 3.1))));
   }
-  vec3 col = mix(diffuseColor.rgb, uC2 * (diffuseColor.rgb / max(diffuse, vec3(.02))), cm * own);
+  vec3 shade0 = diffuseColor.rgb / max(diffuse, vec3(1e-4)); // (a dark saturated base has channels near zero: a big floor tints the pattern colour)
+  vec3 col = mix(diffuseColor.rgb, uC2 * shade0, cm * own);
   float bl = smoothstep(-.2, -.6, normalize(vObjN).y) * uBellyOn * own;
-  diffuseColor.rgb = mix(col, uBelly * (diffuseColor.rgb / max(diffuse, vec3(.02))), bl);
+  diffuseColor.rgb = mix(col, uBelly * shade0, bl);
+  if (xGrey + xGold > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5, .53, .56) * shade0, xGrey * own); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .64, .2) * shade0, xGold * own); }
 }
 {
   vec3 q = vObj;
@@ -179,7 +183,7 @@ export function makeMaterials(paint, teamColor) {
     trim: skinMaterial(trim, { metal: 0.3, rough: 0.45 }),
     accent: skinMaterial(paint.accent, { metal: 0.3, rough: 0.4, panel: 0.4 }),
     metal: skinMaterial(0x3a3f45, { metal: 0.9, rough: 0.35, panel: 0.5 }),
-    radome: skinMaterial(new THREE.Color(paint.base).multiplyScalar(0.94), { metal: 0.1, rough: 0.62, panel: 0 }),
+    radome: skinMaterial(paint.radome != null ? new THREE.Color(paint.radome) : new THREE.Color(paint.base).multiplyScalar(0.94), { metal: 0.1, rough: 0.62, panel: 0 }),
     radomeD: skinMaterial(0x3b4148, { metal: 0.2, rough: 0.55, panel: 0 }),
     chrome: new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 1, roughness: 0.15 }),
     // weapon stores (storegeo.js)
@@ -216,7 +220,7 @@ export function applyCamo(mats, paint) {
 }
 // Live repaint in the hangar (no rebuild): skin, radome, trim and accent colours plus the camo uniforms.
 export function repaint(mats, paint) {
-  mats.skin.color.set(paint.base); mats.radome.color.set(paint.base).multiplyScalar(.94);
+  mats.skin.color.set(paint.base); if (paint.radome != null) mats.radome.color.set(paint.radome); else mats.radome.color.set(paint.base).multiplyScalar(.94);
   mats.trim.color.set(paint.trim); mats.accent.color.set(paint.accent);
   if (mats.rig) mats.rig.color.copy(mats.skin.color);
   applyCamo(mats, paint);
