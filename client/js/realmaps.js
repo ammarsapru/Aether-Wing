@@ -4,7 +4,7 @@
 // compressed (each stage lists its scale) so a whole theatre fits the 32 km battle area.
 import * as THREE from 'three';
 import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=95';
-import { GEO } from './geodata.js?v=95';
+import { GEO } from './geodata.js?v=95.1';
 
 const H = h => new THREE.Color(h);
 const clamp01 = t => Math.min(1, Math.max(0, t));
@@ -639,6 +639,152 @@ const berlin = {
   },
 };
 
+// ====================================================================================
+// HIGHLAND CASTLE · Loch Shiel at Glenfinnan: an original wizard-school castle on the crag, the real viaduct
+// with its steam train, the monument at the head of the loch, and Ben Nevis over the sea lochs
+// ====================================================================================
+const HL = { grass: H(0x6a8a44), grass2: H(0x7f9450), heather: H(0x7a5a66), bracken: H(0x8a6a3a), rock: H(0x6e6e6a), rock2: H(0x8a8a84), bog: H(0x5a6a44),
+  snow: H(0xeef2f6), shingle: H(0x6a645a), forest: H(0x24402c) };
+const hlForest = (x, z) => fbm(x * .0011 + 5, z * .0011 - 3);
+const highland = {
+  pal: {
+    sun: [.7, .2, .55], sunCol: 0xffc488, sunInt: 2.1, hemiSky: 0x8ea4c8, hemiGround: 0x4a4a3a, hemiInt: .95,
+    zen: 0x263a6a, mid: 0x5a74a8, hor: 0xe8c8a8, horSun: 0xffb070, fog: 0x9aa4b4, fogD: .000024,
+    water: { deep: 0x18303e, shallow: 0x36586a, sky: 0x9aaac0 }, cloud: { n: 40, alt: 2100, lit: 0xffe0c4, shade: 0x5a6478 }, night: .4, exposure: 1,
+  },
+  base: { style: 'ww2', names: ['Banavie strip', 'Acharacle strip'] },
+  height(x, z) {
+    const f = field('highland');
+    let h = f.h(x, z);
+    const rough = smooth(20, 300, h);
+    h += (ridged(x * .002, z * .002, 4) - .45) * 50 * rough + (fbm(x * .007, z * .007, 3) - .5) * 10 * rough;
+    return carve(f, x, z, h, { bank: 120 });
+  },
+  color(x, z, h, s, c) {
+    if (h < 1.5) return c.copy(HL.shingle);
+    mix(c, HL.grass, HL.grass2, fbm(x * .003, z * .003) * 1.4 - .2);
+    if (h > 120) mix(c, c, fbm(x * .002 + 9, z * .002) > .5 ? HL.heather : HL.bracken, smooth(120, 320, h) * .7);
+    if (h < 60 && s < .08) mix(c, c, HL.bog, .4);
+    if (s > .35) mix(c, c, HL.rock, smooth(.35, .7, s));
+    if (h > 650) mix(c, c, HL.rock2, smooth(650, 900, h) * .8);
+    if (h > 1080) mix(c, c, HL.snow, smooth(1080, 1200, h) * (1 - smooth(.8, 1.2, s)));
+    if (hlForest(x, z) > .56 && h > 5 && h < 420) mix(c, c, HL.forest, .7);
+    return c;
+  },
+  tree(x, z, h, s, r) {
+    if (h > 4 && h < 420 && s < .65 && hlForest(x, z) > .56 && r() < .95) return { type: 'cone', s: 10 + r() * 7, c: r() < .5 ? 0x1e3624 : 0x28422c };
+    if (h > 4 && h < 200 && s < .4 && r() < .06) return { type: 'blob', s: 8 + r() * 5, c: 0x6a8a3a };
+    return null;
+  },
+  treeCount: 12000,
+  build(W) {
+    const f = field('highland'), P = f.P, E = f.east, r = rng(941);
+    // cottages: whitewashed walls under dark slate
+    let n = 0;
+    for (let a = -15000; a <= 15000; a += 80) for (let b = -15000; b <= 15000; b += 80) {
+      const x = a + (r() - .5) * 30, z = b + (r() - .5) * 30, u = f.urban(x, z);
+      if (r() > Math.max(u * .6, .0015)) continue;
+      const g = W.height(x, z); if (g < 3 || g > 250 || W.slopeAt(x, z) > .2) continue;
+      const rot = E + (r() - .5) * .8, len = 14 + r() * 10;
+      W.add('box', 'building', x, g + 2.5, z, len, 9, 7, rot, 0xe8e4da, false); gable(W, x, g + 7, z, len + .6, 7.6, 3.4, rot, 0x3a3e46);
+      if (++n > 1500) break;
+    }
+    // the castle: find the crag above the loch near the chosen spot
+    let best = null;
+    for (let k = 0; k < 400; k++) {
+      const a = k * 2.399, d = Math.sqrt(k) * 45, x = P.castle[0] + Math.cos(a) * d, z = P.castle[1] + Math.sin(a) * d, g = W.height(x, z), [t] = f.riverT(x, z);
+      if (t < 120 || t > 700 || g < 40) continue;
+      const sc = g - t * .15 - W.slopeAt(x, z) * 300;
+      if (!best || sc > best[2]) best = [x, z, sc];
+    }
+    const [cx, cz] = best ?? P.castle, cg = W.height(cx, cz); W.castleAt = [cx, cz];
+    // face the castle toward the loch
+    const [, , seg] = f.riverT(cx, cz), face = seg ? Math.atan2((seg[0] + seg[2]) / 2 - cx, (seg[1] + seg[3]) / 2 - cz) : E;
+    const L = (u, v) => [cx + Math.sin(face) * v + Math.cos(face) * u, cz + Math.cos(face) * v - Math.sin(face) * u]; // u across, v toward the loch
+    const STONE = 0x9a948a, STONE2 = 0x8a8478, SLATE = 0x3a4252, WIN = 0xffd27a;
+    // a stone platform levels the crag
+    W.add('box', 'stone', cx, cg - 20, cz, 330, 44, 300, face, 0x7a766e);
+    const top = cg + 2;
+    const towerR = (u, v, rad, h, roof = 1.3) => {
+      const [x, z] = L(u, v);
+      W.add('cyl', 'stone', x, top + h / 2, z, rad * 2, h, rad * 2, 0, STONE);
+      W.add('cyl', 'stone', x, top + h + 1.5, z, rad * 2.3, 3, rad * 2.3, 0, STONE2, false);
+      W.add('cone', 'stone', x, top + h + 3 + rad * roof * 1.2, z, rad * 2.4, rad * roof * 2.4, rad * 2.4, 0, SLATE);
+      for (let k = 0; k < Math.floor(h / 14); k++) { const a = face + k * 1.7; W.add('box', 'emis', x + Math.sin(a) * (rad + .2), top + 10 + k * 12, z + Math.cos(a) * (rad + .2), 1.6, 3.4, 1.6, a, WIN, false); }
+      return [x, z];
+    };
+    const towerS = (u, v, w, h) => {
+      const [x, z] = L(u, v);
+      W.add('box', 'stone', x, top + h / 2, z, w, h, w, face, STONE);
+      W.add('pyr', 'stone', x, top + h + w * .6, z, w * 1.05, w * 1.2, w * 1.05, face, SLATE);
+      for (let k = 0; k < Math.floor(h / 12); k++) W.add('box', 'emis', x + Math.sin(face) * (w / 2 + .2), top + 8 + k * 11, z + Math.cos(face) * (w / 2 + .2), 2, 4, .4, face, WIN, false);
+    };
+    const wall = (u0, v0, u1, v1, h = 16) => {
+      const [x0, z0] = L(u0, v0), [x1, z1] = L(u1, v1), len = Math.hypot(x1 - x0, z1 - z0), rot = Math.atan2(x1 - x0, z1 - z0) - Math.PI / 2;
+      W.add('box', 'stone', (x0 + x1) / 2, top + h / 2, (z0 + z1) / 2, len, h, 4, rot, STONE2);
+      for (let d = 2; d < len; d += 4) { const t = d / len; W.add('box', 'stone', x0 + (x1 - x0) * t, top + h + 1, z0 + (z1 - z0) * t, 2, 2, 4.4, rot, STONE2, false); }
+    };
+    const hall = (u, v, len, wid, h, rot = 0) => {
+      const [x, z] = L(u, v), a = face + rot;
+      W.add('box', 'building', x, top + h / 2, z, len, h, wid, a, STONE);
+      gable(W, x, top + h, z, len, wid + 1, wid * .7, a, SLATE);
+      for (let k = -len / 2 + 6; k < len / 2 - 3; k += 7) for (const s of [-1, 1]) W.add('box', 'emis', x + Math.cos(a) * k + Math.sin(a) * s * (wid / 2 + .2), top + h * .55, z - Math.sin(a) * k + Math.cos(a) * s * (wid / 2 + .2), 2.2, h * .5, .4, a, WIN, false);
+    };
+    // great hall facing the loch, the main keep, the tall astronomy tower, wings round two courtyards
+    hall(0, 40, 90, 30, 26);
+    hall(-70, -10, 70, 22, 22, Math.PI / 2); hall(70, -10, 70, 22, 22, Math.PI / 2);
+    hall(0, -60, 110, 22, 20);
+    towerS(0, 0, 26, 64);
+    towerR(-95, 75, 9, 72, 1.6); towerR(95, 75, 9, 60, 1.5); towerR(-110, -80, 11, 54); towerR(110, -80, 11, 50);
+    towerR(30, 95, 6, 46, 1.8); towerR(-30, 95, 6, 50, 1.8); towerR(-50, -110, 7, 44); towerR(60, -112, 8, 40);
+    towerR(140, 20, 10, 118, 1.7); // the tall tower on the flank
+    towerS(-135, 10, 16, 58); towerS(0, 120, 12, 38);
+    wall(-95, 75, -30, 95); wall(30, 95, 95, 75); wall(-110, -80, -50, -110); wall(60, -112, 110, -80); wall(95, 75, 110, -80, 14); wall(-95, 75, -110, -80, 14);
+    // a long covered bridge from the tall tower across the ravine, and the boathouse steps down to the loch
+    { const [x0, z0] = L(150, 20), [x1, z1] = L(330, -40), len = Math.hypot(x1 - x0, z1 - z0), rot = Math.atan2(x1 - x0, z1 - z0) - Math.PI / 2, mid = [(x0 + x1) / 2, (z0 + z1) / 2];
+      W.add('box', 'stone', mid[0], top + 20, mid[1], len, 3, 7, rot, 0x6a5038); gable(W, mid[0], top + 26, mid[1], len, 8, 4, rot, 0x4a3a2a);
+      for (let d = 15; d < len; d += 30) { const t = d / len, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, g = W.height(x, z); W.add('box', 'stone', x, (g + top + 20) / 2, z, 5, top + 20 - g, 5, rot, 0x6a5038); }
+      const [sx, sz] = L(330, -40); for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2, x = sx + Math.cos(a) * 16, z = sz + Math.sin(a) * 16, g = W.height(x, z); W.add('box', 'stone', x, g + 3, z, 2.4, 7, 1.6, a, 0x8a8478); } // stone circle
+    }
+    { const [bx, bz] = L(0, 160), [, , sg] = f.riverT(bx, bz);
+      let ex = bx, ez = bz; for (let k = 0; k < 40; k++) { if (W.height(ex, ez) < 2) break; ex += Math.sin(face) * 12; ez += Math.cos(face) * 12; }
+      W.add('box', 'building', ex, 5, ez, 20, 10, 26, face, 0x6a5848); gable(W, ex, 10, ez, 20, 27, 6, face, SLATE);
+      for (let k = 0; k < 20; k++) { const t = k / 20, x = cx + (ex - cx) * t, z = cz + (ez - cz) * t; W.add('box', 'stone', x, W.height(x, z) + .6, z, 6, 1.2, 4, face, 0x7a766e, false); }
+    }
+    // lanterns drifting up over the towers
+    { const im = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffc860 }), 120), st = [], m4 = new THREE.Matrix4();
+      for (let i = 0; i < 120; i++) st.push({ x: cx + (r() - .5) * 600, z: cz + (r() - .5) * 600, y: top + r() * 300, v: 3 + r() * 4, s: 1.2 + r() });
+      W.scene.add(im);
+      W.animate((dt, t) => { st.forEach((l, i) => { l.y += l.v * dt; if (l.y > top + 420) l.y = top + 20; m4.makeScale(l.s, l.s * 1.3, l.s).setPosition(l.x + Math.sin(t * .3 + i) * 12, l.y, l.z + Math.cos(t * .27 + i) * 12); im.setMatrixAt(i, m4); }); im.instanceMatrix.needsUpdate = true; });
+    }
+    // the Glenfinnan Monument at the head of the loch
+    { const [x, z] = P.monument, g = Math.max(1, W.height(x, z)); W.add('cyl', 'stone', x, g + 9, z, 6, 18, 6, 0, 0x8a8478); W.add('cyl', 'stone', x, g + 19, z, 7.4, 2, 7.4, 0, 0x7a746a, false); W.add('cylLo', 'stone', x, g + 22, z, 1.6, 4, 1.6, 0, 0x5a5a5a, false); }
+    // the Glenfinnan Viaduct: a curve of concrete arches over the Finnan, and a steam train running across it
+    { const [vx, vz] = P.viaduct, R = 230, span = 1.15, a0 = E + Math.PI / 2, ctr = [vx - Math.sin(a0) * R, vz - Math.cos(a0) * R];
+      const deckY = Math.max(W.height(vx, vz), 4) + 32, N = 21, path = [];
+      for (let k = 0; k <= N; k++) {
+        const a = a0 - span / 2 + span * k / N, x = ctr[0] + Math.sin(a) * R, z = ctr[1] + Math.cos(a) * R, g = W.height(x, z);
+        if (deckY - g > 2) W.add('box', 'stone', x, (g + deckY) / 2 - 1, z, 4, deckY - g, 7, a, 0xc8c2b4);
+        if (k < N) { const a2 = a + span / N / 2, mx = ctr[0] + Math.sin(a2) * R, mz = ctr[1] + Math.cos(a2) * R; W.add('box', 'stone', mx, deckY - 1, mz, 7.5, 3, R * span / N + 1, a2 + Math.PI / 2, 0xc8c2b4); W.add('box', 'stone', mx, deckY - 5.5, mz, 7.2, 6, R * span / N * .35, a2 + Math.PI / 2, 0xc0baac, false); }
+      }
+      // track: on along the hillside a little past each end, then back
+      for (let k = -12; k <= 32; k++) { const a = a0 - span / 2 + span * k / 21, x = ctr[0] + Math.sin(a) * R, z = ctr[1] + Math.cos(a) * R; path.push([x, Math.max(deckY, W.height(x, z) + 2), z, a]); }
+      W.collider({ type: 'box', x: vx, y: deckY - 6, z: vz, hx: 6, hy: 8, hz: 6, rot: 0 });
+      const train = [], mk = (col, len, h) => { const m = new THREE.Mesh(new THREE.BoxGeometry(3, h, len), new THREE.MeshStandardMaterial({ color: col, roughness: .6 })); W.scene.add(m); return m; };
+      train.push(mk(0x1a1a1a, 14, 4.2)); for (let k = 0; k < 6; k++) train.push(mk(0x6a1e1e, 18, 3.8));
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, 2, 8), new THREE.MeshStandardMaterial({ color: 0x111111 })); train[0].add(stack); stack.position.set(0, 3, 4.5);
+      const puffs = []; for (let k = 0; k < 10; k++) { const p = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: 0xf0f0f0, transparent: true, opacity: .6, depthWrite: false })); W.scene.add(p); puffs.push(p); }
+      const at = u => { const q = Math.max(0, Math.min(path.length - 1.001, u)), i = Math.floor(q), t = q - i, A = path[i], B = path[i + 1]; return [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t, Math.atan2(B[0] - A[0], B[2] - A[2])]; };
+      W.animate((dt, t) => {
+        const ph = (t * .012) % 2, u = (ph < 1 ? ph : 2 - ph) * (path.length - 1), dir = ph < 1 ? 1 : -1;
+        train.forEach((m, k) => { const [x, y, z, a] = at(u - dir * k * .75); m.position.set(x, y + 2.2, z); m.rotation.y = a + (dir < 0 ? Math.PI : 0); });
+        puffs.forEach((p, k) => { const age = ((t * .8 + k / 10) % 1), [x, y, z] = at(u - dir * age * 1.5); p.position.set(x, y + 6 + age * 18, z); p.scale.setScalar(1.5 + age * 6); p.material.opacity = .55 * (1 - age); });
+      });
+    }
+    riverBoats(W, f.G.rivers[0], 6, 38, 'skiff');
+  },
+};
+
 export const REAL_STAGES = [
   { id: 'kashmir', name: 'Kashmir · Line of Control', place: 'Jhelum valley, Srinagar to Muzaffarabad · real terrain at 1:5.7',
     blurb: 'Real Himalayan ground: the Vale of Kashmir with Dal and Wular lakes, the Jhelum gorge past Baramulla and Uri, the Haji Pir heights and the fenced Line of Control with posts on both sides. Srinagar AFS against Muzaffarabad.',
@@ -652,5 +798,8 @@ export const REAL_STAGES = [
   { id: 'berlin', name: 'Berlin', place: 'The divided city · real terrain at 1:1.1',
     blurb: 'The Wall and its death strip cut the city in two. Thread the Fernsehturm, the Brandenburg Gate and the Reichstag, the wartime flak towers, Tempelhof\'s great arc and the Havel lakes. Schönefeld against Tegel.',
     sectors: ['Sector 1 Spandau', 'Sector 2 Tiergarten', 'Sector 3 Mitte', 'Sector 4 Kreuzberg', 'Sector 5 Treptow'], swatch: ['#34507a', '#c8d0d8', '#8a8278'], real: true },
+  { id: 'highland', name: 'Highland Castle', place: 'Loch Shiel and Glenfinnan, Scotland · real terrain at 1:1.9',
+    blurb: 'An original wizard-school castle of spires and lit windows on a crag above Loch Shiel, lanterns rising over its towers, the curving Glenfinnan Viaduct with a steam train crossing, the monument at the head of the loch, dark pine forest and Ben Nevis over the sea lochs.',
+    sectors: ['Sector 1 Loch Eil', 'Sector 2 Viaduct', 'Sector 3 Castle crag', 'Sector 4 Dark forest', 'Sector 5 Loch Shiel'], swatch: ['#263a6a', '#e8c8a8', '#24402c'], real: true },
 ];
-export const REAL_DEFS = { kashmir, kandahar, london, berlin };
+export const REAL_DEFS = { kashmir, kandahar, london, berlin, highland };

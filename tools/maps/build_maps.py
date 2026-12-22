@@ -84,6 +84,19 @@ MAPS = {
               (52.40, 13.36), (52.395, 13.28), (52.41, 13.17), (52.38, 13.10)],
         urban=[('alex', 6500, 1), ('brandenburg', 6000, 1), ('tempelhof', 5000, .9), ('karlmarx', 5000, .9), ('funkturm', 4500, .85), ('flak_humboldt', 4500, .85), ('treptow', 4000, .7)],
     ),
+    # Highland castle (original design) on Loch Shiel at Glenfinnan, with the real viaduct and monument. Bases
+    # by Banavie on the Caledonian Canal (team 0) and below Acharacle (team 1). Horizontal 1:1.9, relief x1.1.
+    'highland': dict(
+        A=(56.862, -5.160), B=(56.722, -5.800), zoom=12,
+        relief=dict(mode='const', k=1.1, floor=0, base=-2.5, lakes=True, lakeMax=12),
+        rivers=[dict(name='Loch Shiel', w0=420, w1=560, eps=30, direct=True, pts=[(56.868, -5.442), (56.852, -5.486), (56.836, -5.526), (56.82, -5.567), (56.804, -5.608), (56.788, -5.648), (56.772, -5.689), (56.756, -5.729), (56.742, -5.765)]),
+                dict(name='Finnan', w0=14, w1=22, pts=[(56.905, -5.445), (56.885, -5.435), (56.870, -5.438)])],
+        lakes=[],
+        pts=dict(monument=(56.8714, -5.4382), viaduct=(56.8763, -5.4319), castle=(56.858, -5.468), fortwilliam=(56.8198, -5.1052), bennevis=(56.7969, -5.0036),
+                 acharacle=(56.735, -5.78), glenfinnan=(56.8725, -5.443), lochailort=(56.877, -5.66), corpach=(56.843, -5.122)),
+        urban=[('fortwilliam', 1800, .8), ('glenfinnan', 600, .35), ('acharacle', 700, .4), ('corpach', 900, .5)],
+    ),
+
 }
 
 def b64(a): return base64.b64encode(a.tobytes()).decode()
@@ -149,7 +162,8 @@ def build(mid, C):
             seg = lcp(cost, cell(*p), cell(*q))
             path += seg if not path else seg[1:]
         xy = [(gx[i], gx[j]) for j, i in path]
-        xy = rdp(chaikin(rdp(xy, 60), 2), 12)
+        if rv.get('direct'): xy = [tuple(p) for p in wp]   # a loch: straight between its waypoints
+        xy = rdp(chaikin(rdp(xy, rv.get('eps', 60)), 3 if rv.get('eps') else 2), 12)
         n = len(xy)
         rivers.append(dict(name=rv['name'], pts=[[rnd(x), rnd(z), rnd(rv['w0'] + (rv['w1'] - rv['w0']) * k / max(1, n - 1))] for k, (x, z) in enumerate(xy)]))
     # lakes: hand-placed ellipses (sizes in real metres), plus SRTM's flattened water bodies where asked
@@ -160,7 +174,7 @@ def build(mid, C):
     lake = np.zeros_like(h, dtype=bool)
     if R.get('lakes'):
         win = ndimage.maximum_filter(e, 3) - ndimage.minimum_filter(e, 3)
-        lake = (win < .35) & (e < R['floor'] + 7)
+        lake = (win < .35) & (e < R['floor'] + R.get('lakeMax', 7)) & (e > R['floor'] + .8)
         lake = ndimage.binary_opening(lake, iterations=1)
         lab, nl = ndimage.label(lake)
         sizes = ndimage.sum(lake, lab, range(1, nl + 1))
