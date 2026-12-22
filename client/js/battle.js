@@ -1,29 +1,29 @@
-import { view, pt, local } from './view.js?v=96';
+import { view, pt, local } from './view.js?v=97';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=96';
-import { registerCustom, cleanCustom } from './custom.js?v=96';
+import { battleModel, useCustomModel } from './models.js?v=97';
+import { registerCustom, cleanCustom } from './custom.js?v=97';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=96';
-import { FX } from './fx.js?v=96';
-import { PlaneLOD } from './lod.js?v=96';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=96';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=96';
-import { callout, hush } from './voice.js?v=96';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=96';
-import { makeMode, botRole, seatUsed } from './modes.js?v=96';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=96';
-import { ARSENAL } from './arsenal.js?v=96';
-import { GroundForce, GroundView, PADS } from './ground.js?v=96';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=96';
-import { Landing } from './landing.js?v=96';
-import { NetSync } from './netsync.js?v=96';
-import { cmProgram, cmLength } from './cm.js?v=96';
-import { hudStyle } from './hudstyle.js?v=96';
-import { engineOf } from './traits.js?v=96';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=96';
-import { MedalTracker, drawMedal } from './medals.js?v=96';
+import { World, SECTORS, SUN_DIR } from './world.js?v=97';
+import { FX } from './fx.js?v=97';
+import { PlaneLOD } from './lod.js?v=97';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=97';
+import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=97';
+import { callout, hush } from './voice.js?v=97';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=97';
+import { makeMode, botRole, seatUsed } from './modes.js?v=97';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=97';
+import { ARSENAL } from './arsenal.js?v=97';
+import { GroundForce, GroundView, PADS } from './ground.js?v=97';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=97';
+import { Landing } from './landing.js?v=97';
+import { NetSync } from './netsync.js?v=97';
+import { cmProgram, cmLength } from './cm.js?v=97';
+import { hudStyle } from './hudstyle.js?v=97';
+import { engineOf } from './traits.js?v=97';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=97';
+import { MedalTracker, drawMedal } from './medals.js?v=97';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -36,7 +36,8 @@ const WRECK_K = {
   explode: { cd: .002, lift: 0, liftT: 1, vane: 0, rate: [0, 0, 0], rampT: 1, fire: 0 },
 };
 const FLARE_CD = .004;
-const CAM_LEAD = .5, CAM_LEAD_MAX = .42, CAM_EASE = 5; // mouse-aim chase camera: leads half way to the aim point (max ~24 deg), eased
+const CAM_LEAD = 0, CAM_LEAD_MAX = 0, CAM_EASE = 4; // mouse-aim chase camera: follows the jet only (never ahead of it), eased
+const AIM_LEAD = .45; // the aim point stays within ~26 deg of the nose, so the marker is always on screen
 const AIM_RUDDER = .05; // mouse aim: sideways error (rad) flown with rudder alone // flare drag: a = -cd·|v|·v
 const MATCH_TIME = 600, SCORE_TO_WIN = 110, RESPAWN = 6; // 10-minute matches
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -414,6 +415,14 @@ export class Battle {
           if (Math.abs(this.aimPitch) > Math.PI / 2) { this.aimYaw = wrapPI(this.aimYaw + Math.PI); this.aimPitch = wrapPI(Math.PI - this.aimPitch); }
           this.aimPitch = clamp(this.aimPitch, -.6, .6); this._lvlT = 1.5;
           const cq = Math.cos(this.aimPitch); dir.set(Math.sin(this.aimYaw) * cq, -Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cq);
+        }
+        // the mouse moves a marker in front of the jet, not the camera: it stays within AIM_LEAD of the nose, so
+        // pushing the mouse further just holds the turn and stopping lets the nose catch up
+        const nose = tv2.copy(FWD).applyQuaternion(p.q), a = nose.angleTo(dir);
+        if (a > AIM_LEAD && a < 3.1) {
+          const t = AIM_LEAD / a, sa = Math.sin(a); tvA.copy(dir);
+          dir.copy(nose).multiplyScalar(Math.sin((1 - t) * a) / sa).addScaledVector(tvA, Math.sin(t * a) / sa).normalize();
+          this.aimFromDir(tvB.copy(dir));
         }
         this.aimSteer(p, dir);
         if (this._lvlT > 0) {
