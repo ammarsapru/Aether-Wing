@@ -1,32 +1,32 @@
-import { boardHTML } from './scoreboard.js?v=94';
+import { boardHTML } from './scoreboard.js?v=95';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=94';
-import { setStyle, inkU } from './materials.js?v=94';
-import { Hangar } from './hangar.js?v=94';
-import { Battle, makeRoster } from './battle.js?v=94';
-import { Net, DEFAULT_SERVER } from './net.js?v=94';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=94';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=94';
-import { MODES, modeInfo } from './modes.js?v=94';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=94';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=94';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=94';
-import { STAGES } from './stages.js?v=94';
-import { view, updateView } from './view.js?v=94';
-import { TouchControls, isTouch } from './touch.js?v=94';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=94';
-import { Q, setQuality, probeQuality } from './quality.js?v=94';
-import { initMusic } from './music.js?v=94';
-import { setVoice } from './voice.js?v=94';
-import { Score } from './score.js?v=94';
-import { MEDALS, medalById, medalImg } from './medals.js?v=94';
-import { ratingOf, rankOf, notesOf } from './character.js?v=94';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=94';
-import { useCustomModel } from './models.js?v=94';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=94';
+import { GradePass, gradeU } from './grade.js?v=95';
+import { setStyle, inkU } from './materials.js?v=95';
+import { Hangar } from './hangar.js?v=95';
+import { Battle, makeRoster } from './battle.js?v=95';
+import { Net, DEFAULT_SERVER } from './net.js?v=95';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=95';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=95';
+import { MODES, modeInfo } from './modes.js?v=95';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=95';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=95';
+import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=95';
+import { STAGES } from './stages.js?v=95';
+import { view, updateView } from './view.js?v=95';
+import { TouchControls, isTouch } from './touch.js?v=95';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=95';
+import { Q, setQuality, probeQuality } from './quality.js?v=95';
+import { initMusic } from './music.js?v=95';
+import { setVoice } from './voice.js?v=95';
+import { Score } from './score.js?v=95';
+import { MEDALS, medalById, medalImg } from './medals.js?v=95';
+import { ratingOf, rankOf, notesOf } from './character.js?v=95';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=95';
+import { useCustomModel } from './models.js?v=95';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=95';
 const score = new Score(), music = initMusic(score);
 
 const $ = id => document.getElementById(id);
@@ -1171,7 +1171,7 @@ function renderOnlineLobby() {
   const R = net?.room; if (!R) return;
   const host = R.players.find(p => p.id === R.host), hp = host?.profile;
   $('lobbyTitle').textContent = `ROOM ${R.code} · ${modeInfo(hp?.mode ?? 'sector').name.toUpperCase()} · ${STAGES[stageIdx(hp?.stage ?? 'valley')].name.toUpperCase()}`;
-  $('lobbyStatus').textContent = net.isHost ? `You host. Share the code ${R.code}. Press START MATCH when everyone is READY.` : `Room ${R.code} · ${host?.name ?? 'host'} starts the match when everyone is READY.`;
+  $('lobbyStatus').textContent = (net.isHost ? `You host. Share the code ${R.code}. Press START MATCH when everyone is READY.` : `Room ${R.code} · ${host?.name ?? 'host'} starts the match when everyone is READY.`) + ' Click a seat on either side to switch teams; bots fill the rest.';
   const seats = [...document.querySelectorAll('#lobby .seat')];
   for (const s of seats) { s.textContent = 'AI pilot'; s.className = 'seat in'; }
   const ord = [2, 1, 3, 0, 4];
@@ -1182,6 +1182,13 @@ function renderOnlineLobby() {
   });
   renderLoadout();
 }
+// switch sides: click any seat on the other team (bots fill whatever humans leave empty)
+document.addEventListener('click', e => {
+  const s = e.target.closest?.('#lobby .seat[data-k]'); if (!s || !net?.room || net.room.started) return;
+  const t = s.dataset.k[0] === 'r' ? 1 : 0, me = net.room.players.find(p => p.id === net.id);
+  if (!me || me.team === t) return;
+  net.profile(myProfile(), t); sfx('click');
+});
 function onlineStart(settings) {
   if (!net) return;
   netMatch = { net, roster: settings.roster, mode: settings.mode, stage: settings.stage };

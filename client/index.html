@@ -114,6 +114,7 @@ button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 #lobby.online #lobbyLeave{display:inline-block}
 #lobby .seat.human{opacity:1;background:rgba(255,194,61,.18)!important;font-weight:700}
 #lobby .seat .rd{color:var(--gr)}
+#lobby.online .seat{cursor:pointer}#lobby.online .seat:not(.human):hover{opacity:.6;outline:1px dashed var(--am)}
 #hint{font-size:12.5px;color:var(--mute);text-align:center}
 /* lobby */
 #lobby{background:radial-gradient(ellipse at center,rgba(6,16,30,.82),rgba(3,6,12,.96))}
@@ -627,6 +628,6 @@ html.land #onlineBtn,html.land #freeBtn,html.land #statsBtn{height:36px;font-siz
   setTimeout(function () { show(errs.length ? 'Something stopped the game from starting: <b>' + errs.join(' · ') + '</b>' : 'This is taking longer than usual. The 3D engine loads from cdn.jsdelivr.net, so a slow or blocked connection to it will hold the hangar here.'); }, 25000);
 })();
 </script>
-<script type="module" src="./js/main.js?v=94"></script>
+<script type="module" src="./js/main.js?v=95"></script>
 </body>
 </html>

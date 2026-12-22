@@ -2,11 +2,11 @@
 // few hooks, so a match server can own the same state later. Rendering bits (the boundary wall, beacons)
 // are read from that state in render(); nothing in the rules depends on them.
 import * as THREE from 'three';
-import { SECTORS } from './world.js?v=94';
-import { UNIT } from './ground.js?v=94';
-import { missionById } from './campaign.js?v=94';
-import { AGK } from './arms.js?v=94';
-import { sfx } from './audio.js?v=94';
+import { SECTORS } from './world.js?v=95';
+import { UNIT } from './ground.js?v=95';
+import { missionById } from './campaign.js?v=95';
+import { AGK } from './arms.js?v=95';
+import { sfx } from './audio.js?v=95';
 
 const clamp = THREE.MathUtils.clamp;
 const TEAM = ['#5fb4ff', '#ff4d5e'], NEUTRAL = '#ffd34d';
@@ -18,6 +18,7 @@ export const MODES = [
   { id: 'zone', name: 'Zone capture', short: 'Zones', blurb: 'Three zones. Hold one with no enemies inside for 10 seconds to take it. Holding more zones drains enemy tickets.' },
   { id: 'strike', name: 'Ground strike', short: 'Strike', blurb: 'Both sides field flak, SAM sites, radars, tanks and convoys. Score by destroying ground targets and aircraft. First to 120.' },
   { id: 'mission', name: 'Campaign mission', short: 'Campaign', hidden: true, blurb: 'Scripted offline missions.' },
+  { id: 'duel', name: 'One on one', short: '1v1', blurb: 'A duel: you against one opponent (a friend online, or one AI ace offline). No bots, one life a round, best of 3, in a tight shrinking circle.' },
   { id: 'convoy', name: 'Bomber escort', short: 'Escort', blurb: 'A heavy bomber carries one special weapon to the enemy base. Escort it there and see it drop; every enemy fighter is hunting it.' },
 ];
 // Squads fill in this order, so a smaller roster keeps the player's squadron (Charlie) first.
@@ -25,6 +26,7 @@ const SQ_ORDER = [2, 1, 3, 0, 4];
 const rank = (sq, m) => SQ_ORDER.indexOf(sq) * 4 + m;
 // Is this seat flown at all? (missions field smaller sides; other modes are 20 v 20)
 export function seatUsed(S, team, sq, m) {
+  if (S.mode === 'duel') return rank(sq, m) < 1; // one aircraft a side
   if (S.mode !== 'mission') return true;
   const M = missionById(S.mission);
   return rank(sq, m) < (team === 0 ? M.wing : M.enemy);
@@ -112,8 +114,9 @@ class KillMode extends Mode {
   id = 'kill';
   constructor(b) {
     super(b);
-    this.round = 1; this.wins = [0, 0]; this.radius = KS.r0; this.rest = 0; this.roundT = 0; this.last = null;
-    b.clock = KS.time;
+    this.K = this.constructor.K ?? KS;
+    this.round = 1; this.wins = [0, 0]; this.radius = this.K.r0; this.rest = 0; this.roundT = 0; this.last = null;
+    b.clock = this.K.time;
     // render: a translucent wall on the boundary
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
@@ -131,7 +134,7 @@ class KillMode extends Mode {
     const b = this.b;
     for (const p of b.planes) {
       if (!p.alive || !b.owned(p)) continue;
-      if (this.outside(p)) { p.outT = (p.outT || 0) + dt; if (p.outT > KS.grace) b.damage(p, KS.outDmg * dt * (p.stats.hp / 100), null, null); }
+      if (this.outside(p)) { p.outT = (p.outT || 0) + dt; if (p.outT > this.K.grace) b.damage(p, this.K.outDmg * dt * (p.stats.hp / 100), null, null); }
       else p.outT = 0;
     }
   }
@@ -139,7 +142,7 @@ class KillMode extends Mode {
   sync() { return [this.round, this.wins, Math.round(this.radius), this.rest > 0 ? 1 : 0, this.last]; }
   load(a) {
     const b = this.b;
-    if (a[0] !== this.round) { this.round = a[0]; b.resetRound(); b.state = 'intro'; b.introT = 4; b.clock = KS.time; }
+    if (a[0] !== this.round) { this.round = a[0]; b.resetRound(); b.state = 'intro'; b.introT = 4; b.clock = this.K.time; }
     if (a[3] && !(this.rest > 0)) { const w = a[4]; b.popup(`ROUND ${this.round}`, w < 0 ? 'DRAW' : w === b.player.team ? 'YOUR TEAM TAKES IT' : 'ENEMY TEAM TAKES IT'); }
     this.wins = a[1]; this.radius = a[2]; this.rest = a[3] ? 1 : 0; this.last = a[4];
   }
@@ -149,28 +152,28 @@ class KillMode extends Mode {
     if (this.rest > 0) { // between rounds: survivors keep flying, then everyone is reset
       this.rest -= dt;
       if (this.rest <= 0) {
-        if (this.wins[0] >= KS.rounds || this.wins[1] >= KS.rounds) { b.finish(); return; }
-        this.round++; this.radius = KS.r0; this.roundT = 0; b.clock = KS.time;
+        if (this.wins[0] >= this.K.rounds || this.wins[1] >= this.K.rounds) { b.finish(); return; }
+        this.round++; this.radius = this.K.r0; this.roundT = 0; b.clock = this.K.time;
         b.resetRound(); b.state = 'intro'; b.introT = 4;
       }
       return;
     }
     this.roundT += dt;
-    this.radius = KS.r0 + (KS.r1 - KS.r0) * clamp(this.roundT / KS.shrink, 0, 1);
+    this.radius = this.K.r0 + (this.K.r1 - this.K.r0) * clamp(this.roundT / this.K.shrink, 0, 1);
     this.outsideDamage(dt);
     const a = [this.alive(0), this.alive(1)];
     if (a[0] === 0 || a[1] === 0 || b.clock <= 0) {
       const w = a[0] === a[1] ? -1 : a[0] > a[1] ? 0 : 1;
       if (w >= 0) this.wins[w]++;
       b.score[0] = this.wins[0]; b.score[1] = this.wins[1];
-      this.last = w; this.rest = KS.rest;
+      this.last = w; this.rest = this.K.rest;
       const P = b.player;
       b.popup(`ROUND ${this.round}`, w < 0 ? 'DRAW' : w === P.team ? 'AZURE WING TAKES IT' : 'CRIMSON TALON TAKES IT');
     }
   }
   outside(p) { return Math.hypot(p.pos.x, p.pos.z) > this.radius; }
   home(p) { // squads close on the centre along their own lane, scaled with the shrinking circle
-    const s = SECTORS[p.sq], k = Math.min(.7, this.radius / KS.r0 * .7);
+    const s = SECTORS[p.sq], k = Math.min(.7, this.radius / this.K.r0 * .7);
     return (this._h ??= new THREE.Vector3()).set(s.x * k, 0, s.z * k);
   }
   showBeacon() { return false; }
@@ -196,13 +199,28 @@ class KillMode extends Mode {
     c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)';
     c.fillText(`ROUND ${this.round} · BEST OF 3`, x, y + 14);
     c.fillText('ALIVE', x - 120, y + 14); c.fillText('ALIVE', x + 120, y + 14);
-    for (let t = 0; t < 2; t++) for (let i = 0; i < KS.rounds; i++) {
+    for (let t = 0; t < 2; t++) for (let i = 0; i < this.K.rounds; i++) {
       c.fillStyle = i < this.wins[t] ? TEAM[t] : 'rgba(255,255,255,.18)';
       c.beginPath(); c.arc(x + (t ? 1 : -1) * (24 + i * 16), y + 26, 5, 0, 7); c.fill();
     }
     c.restore();
   }
   resultLine() { return `Rounds ${this.wins[0]} : ${this.wins[1]}`; }
+}
+
+// ---------- One on one ----------
+// Kill and shoot cut down to a duel: one aircraft a side, a closer start and a tighter circle.
+const DS = { rounds: 2, time: 180, r0: 7000, r1: 2600, shrink: 90, outDmg: 7, grace: 2.5, rest: 4.5 };
+class DuelMode extends KillMode {
+  static K = DS;
+  id = 'duel';
+  constructor(b) { super(b); for (const p of b.planes) this.spawnAt(p); } // the first spawn ran before the mode existed
+  intro() { return `Round ${this.round}! Duel`; }
+  introLine() { const b = this.b, foe = b.planes.find(q => q.team !== b.player.team); return `${b.world.stage.name} · One on one · Round ${this.round} · best of 3${foe ? ` · vs ${foe.name} (${foe.ac.name})` : ''}`; }
+  squadLine() { return `Round ${this.round} · duel`; }
+  // start 9 km apart, nose to nose, inside the circle
+  spawnAt(p) { const b = this.b, dir = p.team === 0 ? 1 : -1; p.pos.x = 0; p.pos.z = -dir * 4500; p.pos.y = Math.max(1500, b.world.obstacle(p.pos.x, p.pos.z) + 600); }
+  resultLine() { return `Duel ${this.wins[0]} : ${this.wins[1]}`; }
 }
 
 // ---------- Zone capture ----------
@@ -600,5 +618,5 @@ class MissionMode extends Mode {
 
 export function makeMode(id, b) {
   if (id === 'mission') return new MissionMode(b);
-  return id === 'kill' ? new KillMode(b) : id === 'zone' ? new ZoneMode(b) : id === 'strike' ? new StrikeMode(b) : id === 'convoy' ? new ConvoyMode(b) : new SectorMode(b);
+  return id === 'kill' ? new KillMode(b) : id === 'duel' ? new DuelMode(b) : id === 'zone' ? new ZoneMode(b) : id === 'strike' ? new StrikeMode(b) : id === 'convoy' ? new ConvoyMode(b) : new SectorMode(b);
 }
