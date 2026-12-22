@@ -1,7 +1,7 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=95';
-import { COMBAT } from './combat.js?v=95';
+import { traitsOf } from './traits.js?v=96';
+import { COMBAT } from './combat.js?v=96';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.
@@ -793,12 +793,14 @@ export function flightModel(ac, s) {
   const jet = ac.era === 'jet', b = ac.stats;
   const tRef = jet ? 1.6 : 1.4;
   const CLa = jet ? 4.2 : 5.0;
-  const cl0 = jet ? 1.25 : 1.45, n0 = jet ? 9 : 7.5;
-  const gmax = Math.min(jet ? 9.9 : 8.2, n0 * Math.pow(s.turn / tRef, .3));
+  // (Dec 2026 agility pass: jets pull ~10% more G, make ~30% more lift for a given speed so they hold that G at
+  // lower speed (tighter radius), and pay less induced drag for it, so a hard turn bleeds less energy)
+  const cl0 = jet ? 1.25 : 1.45, n0 = jet ? 10 : 8;
+  const gmax = Math.min(jet ? 11 : 8.8, n0 * Math.pow(s.turn / tRef, .3));
   const CLmax = cl0 * Math.pow(s.turn / tRef, .55);
   const vc0 = (jet ? .6 : .7) * b.speed * Math.pow(tRef / b.turn, .25);
-  const Lk = n0 * FM_G / (cl0 * Math.pow(b.turn / tRef, .55) * vc0 * vc0);
-  const Ki = jet ? .15 : .085;
+  const Lk = 1.3 * n0 * FM_G / (cl0 * Math.pow(b.turn / tRef, .55) * vc0 * vc0);
+  const Ki = jet ? .125 : .075;
   const dryF = jet ? .9 : .92, abF = jet ? 1.2 : 1.12;
   const T0 = FM_G * s.accel / (jet ? 110 : 80);
   const shape = jet ? v => 1 + .15 * v / s.speed : v => Math.max(.35, 1.3 - .6 * v / s.speed);
