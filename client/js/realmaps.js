@@ -3,8 +3,8 @@
 // defences are placed at their real positions in the stage frame. Buildings keep their real size; the land is
 // compressed (each stage lists its scale) so a whole theatre fits the 32 km battle area.
 import * as THREE from 'three';
-import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=97';
-import { GEO } from './geodata.js?v=97';
+import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=98';
+import { GEO } from './geodata.js?v=98';
 
 const H = h => new THREE.Color(h);
 const clamp01 = t => Math.min(1, Math.max(0, t));
