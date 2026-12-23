@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // radome grey ahead of z.
 export const FLAG = { cz: -1.57, R1: 1.93, R2: 1.76, sOff: .335, sx: 0, sz: .05, sr: .76, tilt: .5, radome: 5.8 };
 const flagUniforms = () => ({ uFlagC: { value: new THREE.Vector4(0, FLAG.cz, FLAG.R1, FLAG.R2) }, uFlagS: { value: new THREE.Vector4(FLAG.sx, FLAG.sz, FLAG.sr, FLAG.sOff) }, uFlagT: { value: FLAG.tilt }, uFlagR: { value: FLAG.radome } });
-import { decalMaterial } from './decals.js?v=100';
+import { decalMaterial } from './decals.js?v=101';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
