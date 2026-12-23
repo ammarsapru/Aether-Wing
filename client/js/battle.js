@@ -1,29 +1,29 @@
-import { view, pt, local } from './view.js?v=98';
+import { view, pt, local } from './view.js?v=99';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=98';
-import { registerCustom, cleanCustom } from './custom.js?v=98';
+import { battleModel, useCustomModel } from './models.js?v=99';
+import { registerCustom, cleanCustom } from './custom.js?v=99';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=98';
-import { FX } from './fx.js?v=98';
-import { PlaneLOD } from './lod.js?v=98';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=98';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=98';
-import { callout, hush } from './voice.js?v=98';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=98';
-import { makeMode, botRole, seatUsed } from './modes.js?v=98';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=98';
-import { ARSENAL } from './arsenal.js?v=98';
-import { GroundForce, GroundView, PADS } from './ground.js?v=98';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=98';
-import { Landing } from './landing.js?v=98';
-import { NetSync } from './netsync.js?v=98';
-import { cmProgram, cmLength } from './cm.js?v=98';
-import { hudStyle } from './hudstyle.js?v=98';
-import { engineOf } from './traits.js?v=98';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=98';
-import { MedalTracker, drawMedal } from './medals.js?v=98';
+import { World, SECTORS, SUN_DIR } from './world.js?v=99';
+import { FX } from './fx.js?v=99';
+import { PlaneLOD } from './lod.js?v=99';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=99';
+import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=99';
+import { callout, hush } from './voice.js?v=99';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=99';
+import { makeMode, botRole, seatUsed } from './modes.js?v=99';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=99';
+import { ARSENAL } from './arsenal.js?v=99';
+import { GroundForce, GroundView, PADS } from './ground.js?v=99';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=99';
+import { Landing } from './landing.js?v=99';
+import { NetSync } from './netsync.js?v=99';
+import { cmProgram, cmLength } from './cm.js?v=99';
+import { hudStyle } from './hudstyle.js?v=99';
+import { engineOf } from './traits.js?v=99';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=99';
+import { MedalTracker, drawMedal } from './medals.js?v=99';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -296,7 +296,7 @@ export class Battle {
         const dx = clamp(e.movementX, -lim, lim) * k, dy = clamp(e.movementY, -lim, lim) * k * (this.setup.invert ? -1 : 1);
         if (this.held('freelook') || this._lookLock) { this.lookOffY -= dx; this.lookOffP = clamp(this.lookOffP + dy, -1.4, 1.4); }
         else if (this.aimYaw != null) { this.aimYaw -= dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimPitch = wrapPI(this.aimPitch + dy); } // (no pitch stop: the view follows you over the top of a loop)
-        if (this.aimYaw != null && !this.held('freelook') && !this._lookLock) this.clampAim();
+        if (this.aimYaw != null && !this.held('freelook') && !this._lookLock) { this.clampAim(); this._lvlT = 0; } // the mouse takes over at once
         return;
       }
       if ((this.mouseLook !== this.held('freelook')) && this.camMode === 0) {
@@ -420,6 +420,10 @@ export class Battle {
       // Untouched axes sit neutral (the stick centre holds the flight path). Release and it flies back to the aim point.
       // A key turn drags the aim point along with the nose, so on release the jet carries on where it points and
       // rolls its wings level, instead of swinging back to the old aim point (that snap-back was the jank).
+      { // how fast the aim point is moving (rad/s, held briefly): the instructor only levels the wings when it's still
+        const mv = this._pay == null ? 0 : (Math.abs(wrapPI(this.aimYaw - this._pay)) + Math.abs(wrapPI(this.aimPitch - this._pap))) / Math.max(dt, 1e-3);
+        p._aimMv = Math.max(mv, (p._aimMv || 0) * Math.exp(-5 * dt));
+      }
       if (pitch || roll || yaw) { c.p = pitch; c.r = roll; c.y = yaw; this.aimFromNose(p); this._keyHeld = true; }
       else {
         if (this._keyHeld) {
@@ -439,6 +443,7 @@ export class Battle {
           else if (noseY < .8) c.r = clamp(toLevel * 4, -1, 1); // (near vertical there's no horizon: the pull-out comes first)
         }
       }
+      this._pay = this.aimYaw; this._pap = this.aimPitch;
       c.p = clamp(c.p, -1, 1); c.r = clamp(c.r, -1, 1); c.y = clamp(c.y, -1, 1);
       c.boost = this.held('boost') || !!k.ShiftRight; c.brake = this.held('brake'); c.fire = this.held('fire');
       return;
@@ -609,14 +614,14 @@ export class Battle {
     let rollErr = noHz ? toT * tw : toLevel + wrapPI(toT - toLevel) * lat;
     // once the flight path is near the point (within ~8 deg), roll the wings level briskly instead of letting the
     // AoA and sideslip hold a lingering bank (it took 2-3 s to roll out after a turn)
-    if (!vert && p.speed > 1) { const fe = tvB.copy(p.vel).normalize().angleTo(dir); if (fe < .14) rollErr += (toLevel - rollErr) * Math.min(1, 1.5 * (1 - fe / .14)); }
+    if (!vert && p.speed > 1) { const fe = tvB.copy(p.vel).normalize().angleTo(dir); if (fe < .14) rollErr += (toLevel - rollErr) * Math.min(1, 1.5 * (1 - fe / .14)) * clamp(1 - (p._aimMv || 0) / .2, 0, 1); } // (not while the mouse is moving: a steady sweep banked late, in a jerk)
     // no over-banking in a level turn: with the point near the horizon the bank is held under ~75 deg, so the lift
     // never points below the horizon and the nose (and the camera behind it) doesn't drop into a dive mid-turn
     if (!vert && p.speed > 1) {
       // the bank that holds the flight path level at the current G is acos(1/G); lean further when the path is
       // above the point (to bring it down) and less when below; far off in pitch, no limit
       const vy = p.vel.y / p.speed, es = Math.asin(clamp(vy, -1, 1)) - Math.asin(clamp(dir.y, -1, 1)), ev = Math.abs(es);
-      const b0 = clamp(Math.acos(clamp(1 / Math.max(p.gLoad ?? 1, 1.05), 0, 1)) + clamp(es * 2.5, -.5, .5), .3, 1.55);
+      const b0 = clamp(Math.acos(1 / F.gmax) + clamp(es * 2.5, -.4, .4), .9, 1.6); // (at the G the jet can pull, not the G it's at yet: that held the first bank back and the turn started late)
       const maxB = b0 + clamp((ev - .3) / .4, 0, 1) * (Math.PI - b0), bank = -toLevel;
       const nb = clamp(wrapPI(bank + rollErr), -maxB, maxB); rollErr = wrapPI(nb - bank);
     }
