@@ -1,7 +1,8 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=101';
-import { COMBAT } from './combat.js?v=101';
+import { traitsOf } from './traits.js?v=102';
+import { airframeOf } from './airframes.js?v=102';
+import { COMBAT } from './combat.js?v=102';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.
@@ -793,14 +794,14 @@ export function flightModel(ac, s) {
   const jet = ac.era === 'jet', b = ac.stats;
   const tRef = jet ? 1.6 : 1.4;
   const CLa = jet ? 4.2 : 5.0;
-  // (Dec 2026 agility pass: jets pull ~10% more G, make ~30% more lift for a given speed so they hold that G at
-  // lower speed (tighter radius), and pay less induced drag for it, so a hard turn bleeds less energy)
-  const cl0 = jet ? 1.25 : 1.45, n0 = jet ? 10 : 8;
-  const gmax = Math.min(jet ? 11 : 8.8, n0 * Math.pow(s.turn / tRef, .3));
+  const real = jet && airframeOf(ac);
+  if (real) return realFlightModel(ac, s, real);
+  const cl0 = jet ? 1.25 : 1.45, n0 = jet ? 9 : 7.5;
+  const gmax = Math.min(jet ? 9.9 : 8.2, n0 * Math.pow(s.turn / tRef, .3));
   const CLmax = cl0 * Math.pow(s.turn / tRef, .55);
   const vc0 = (jet ? .6 : .7) * b.speed * Math.pow(tRef / b.turn, .25);
-  const Lk = 1.3 * n0 * FM_G / (cl0 * Math.pow(b.turn / tRef, .55) * vc0 * vc0);
-  const Ki = jet ? .125 : .075;
+  const Lk = n0 * FM_G / (cl0 * Math.pow(b.turn / tRef, .55) * vc0 * vc0);
+  const Ki = jet ? .15 : .085;
   const dryF = jet ? .9 : .92, abF = jet ? 1.2 : 1.12;
   const T0 = FM_G * s.accel / (jet ? 110 : 80);
   const shape = jet ? v => 1 + .15 * v / s.speed : v => Math.max(.35, 1.3 - .6 * v / s.speed);
@@ -814,6 +815,29 @@ export function flightModel(ac, s) {
   const T = traitsOf(ac), CLm = CLmax * (T.delta ? 1.06 : 1);
   return { jet, CLa, CLmax: CLm, alphaS: CLm / CLa * (T.tvc ? 1.35 : 1), gmax, gmin: jet ? -3 : -2.5, Lk, Ki: Ki * (T.delta ? 1.2 : 1), CD0, T0, ab, shape, rollMax: s.roll, vRoll: (jet ? .55 : .6) * b.speed, g: FM_G, H: FM_H, href: FM_HREF,
     tvc: !!T.tvc, swing: !!T.swing, vtol: !!T.vtol, resp: (T.fbw ? 1.4 : 1) * (T.heavy ? .8 : 1) };
+}
+
+// Jets with real airframe numbers (airframes.js): physics from mass, wing area, span, thrust and limits.
+//   lift accel = Lk·ρ·v²·CL with Lk = ½·ρ₀·S/m (so wing loading sets the speed a jet can pull its G at),
+//   induced drag K = 1/(π·e·AR) (stubby deltas bleed energy in a turn, long wings don't), thrust = T/m (dry, and
+//   ×ab with afterburner). Zero-lift drag is solved so the afterburner top speed is the game's top speed. Upgrades
+//   scale thrust (accel), lift (turn) and roll as before. Heavier jets answer the stick more slowly.
+const RHO0 = 1.06; // kg/m³ at the reference combat altitude
+function realFlightModel(ac, s, R) {
+  const b = ac.stats, T = traitsOf(ac);
+  const up = { t: s.accel / b.accel, l: Math.pow(s.turn / b.turn, .5), r: s.roll / b.roll };
+  const Lk = .5 * RHO0 * R.S / R.m;
+  const AR = R.b * R.b / R.S, Ki = 1 / (Math.PI * .8 * AR);
+  const CLmax = R.cl * up.l, alphaS = R.aoa * Math.PI / 180, CLa = CLmax / alphaS;
+  const gmax = Math.min(R.g + 1, R.g * Math.pow(up.l, .6));
+  const T0 = R.Td * 1000 / R.m * up.t, ab = Math.max(1.1, R.T / R.Td); // (no afterburner: boost is a short over-rev)
+  const shape = v => 1 + .15 * v / s.speed;
+  const va = 1.2 * s.speed, qq = va * va * Lk, cla = FM_G / qq;
+  const CD0 = Math.max(.012, T0 * ab * shape(va) / qq - Ki * cla * cla);
+  const mass = Math.min(1.2, Math.max(.72, Math.pow(12000 / R.m, .25)));
+  return { jet: true, real: R, CLa, CLmax, alphaS, gmax, gmin: -3, Lk, Ki, CD0, T0, ab, shape,
+    rollMax: R.roll * Math.PI / 180 * up.r, vRoll: .55 * b.speed, g: FM_G, H: FM_H, href: FM_HREF,
+    tvc: !!T.tvc, swing: !!T.swing, vtol: !!T.vtol, resp: (T.fbw ? 1.35 : 1) * (T.heavy ? .85 : 1) * mass };
 }
 
 // Rewards, as specified.

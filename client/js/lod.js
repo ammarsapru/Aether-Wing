@@ -9,10 +9,10 @@
 // near and mid planes; far planes keep only a lit afterburner (not on Low). Planes outside the view
 // frustum draw nothing at all (instances are culled here; the per-plane flame has no bounds of its own).
 import * as THREE from 'three';
-import { lodMaterial } from './models.js?v=101';
-import { inkMaterial } from './materials.js?v=101';
-import { Q } from './quality.js?v=101';
-import { view } from './view.js?v=101';
+import { lodMaterial } from './models.js?v=102';
+import { inkMaterial } from './materials.js?v=102';
+import { Q } from './quality.js?v=102';
+import { view } from './view.js?v=102';
 
 const HYST = .85;
 export class PlaneLOD {

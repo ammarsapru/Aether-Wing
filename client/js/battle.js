@@ -1,29 +1,29 @@
-import { view, pt, local } from './view.js?v=101';
+import { view, pt, local } from './view.js?v=102';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=101';
-import { registerCustom, cleanCustom } from './custom.js?v=101';
+import { battleModel, useCustomModel } from './models.js?v=102';
+import { registerCustom, cleanCustom } from './custom.js?v=102';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=101';
-import { FX } from './fx.js?v=101';
-import { PlaneLOD } from './lod.js?v=101';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=101';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=101';
-import { callout, hush } from './voice.js?v=101';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=101';
-import { makeMode, botRole, seatUsed } from './modes.js?v=101';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=101';
-import { ARSENAL } from './arsenal.js?v=101';
-import { GroundForce, GroundView, PADS } from './ground.js?v=101';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=101';
-import { Landing } from './landing.js?v=101';
-import { NetSync } from './netsync.js?v=101';
-import { cmProgram, cmLength } from './cm.js?v=101';
-import { hudStyle } from './hudstyle.js?v=101';
-import { engineOf } from './traits.js?v=101';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=101';
-import { MedalTracker, drawMedal } from './medals.js?v=101';
+import { World, SECTORS, SUN_DIR } from './world.js?v=102';
+import { FX } from './fx.js?v=102';
+import { PlaneLOD } from './lod.js?v=102';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=102';
+import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=102';
+import { callout, hush } from './voice.js?v=102';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=102';
+import { makeMode, botRole, seatUsed } from './modes.js?v=102';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=102';
+import { ARSENAL } from './arsenal.js?v=102';
+import { GroundForce, GroundView, PADS } from './ground.js?v=102';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=102';
+import { Landing } from './landing.js?v=102';
+import { NetSync } from './netsync.js?v=102';
+import { cmProgram, cmLength } from './cm.js?v=102';
+import { hudStyle } from './hudstyle.js?v=102';
+import { engineOf } from './traits.js?v=102';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=102';
+import { MedalTracker, drawMedal } from './medals.js?v=102';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -142,7 +142,7 @@ export class Battle {
     this.binds = bindsFrom(setup.binds); this.sens = setup.sens || 1;
     this.mouseLook = setup.mouseLook !== false; this.assist = setup.assist ?? (setup.arcade === false ? 'reduced' : 'full'); this.arcade = this.assist === 'full';
     // extra stick pitch rate (see fly): full arcade, two thirds of it with reduced assistance, none with it off
-    this.arcadeK = { full: 1, reduced: .65, off: 0 }[this.assist] ?? 1;
+    this.arcadeK = { full: .3, reduced: 0, off: 0 }[this.assist] ?? 0; // (the extra pitch rate swung the jet like a pointer: real flight by default)
     // mouse aim (War Thunder style): the mouse sets an aim direction, the jet's autopilot flies toward it
     this.aim = setup.ctlMode === 'aim' && !setup.touch; this.aimYaw = null; this.aimPitch = 0; this.lookOffY = 0; this.lookOffP = 0;
     this.camMode = 0; this.camShake = 0; this.hitFlash = 0;
@@ -641,7 +641,7 @@ export class Battle {
     const pErr = off < 1.2 ? Math.atan2(d.y, Math.max(d.z, .05)) : off * clamp(Math.cos(toTgt) * 1.5 - .3, 0, 1);
     const dn = 2.1 * pErr * Math.max(v, 60) / F.g;
     c.p = clamp(dn >= 0 ? dn / (F.gmax - 1) : dn / (1 - F.gmin), -1, 1);
-    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 8, -1, 1) * (off < .3 ? 1 : .4); // (12 made the nose twitch with every tremor)
+    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 4, -1, 1) * (off < .3 ? 1 : .3); // (rudder only nudges: an aircraft turns by banking) // (12 made the nose twitch with every tremor)
     // energy discipline: below corner speed ease the pull; near the stall unload (same rules as the bots)
     const vs = Math.sqrt(F.g / (F.Lk * F.CLmax * rho)), e = v / (vs * Math.sqrt(F.gmax));
     // full: the instructor nurses the energy like a bot; reduced: it only eases the pull below corner speed and
