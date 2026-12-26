@@ -1057,7 +1057,7 @@ export class Battle {
     }
     p.ev.push({ type: 'cmb', dir: pr.dir, sides, chaff: pr.chaff, n: Q.n });
     if (Q.n === 0) { // seekers are seduced (or not) by the first burst; the rest of the program keeps them busy
-      for (const m of this.missiles) if (m.target === p && Math.random() < this.decoyChance(p, m)) { m.target = null; m.decoy = Q.first[Math.floor(Math.random() * Q.first.length)]; }
+      for (const m of this.missiles) if (m.target === p) { if (Math.random() < this.decoyChance(p, m) * .55 ** (m.rejects || 0)) { m.target = null; m.decoy = Q.first[Math.floor(Math.random() * Q.first.length)]; } else m.rejects = (m.rejects || 0) + 1; } // (a seeker that has already rejected a flare program is harder to fool with the next)
       if (p.isPlayer) { sfx('flareOut'); if (pr.chaff) sfx('chaff'); this.say(pr.chaff ? 'flareChaff' : 'flare'); }
     } else if (p.isPlayer) { sfx('flareOut', .55); if (pr.chaff) sfx('chaff', .6); }
     Q.n++;
@@ -1327,11 +1327,18 @@ export class Battle {
         const f = l2 > 1e-6 ? clamp(-r0.dot(dd) / l2, 0, 1) : 1;
         const cpa = r0.addScaledVector(dd, f);
         const miss = cpa.length(), rad = fz + p.info.length * .25;
-        if (miss < rad) {
+        // a proximity fuse fires at the closest point of the pass, not the moment the target enters its range:
+        // while the missile is still closing at the end of this frame it waits (the jet may still slip out)
+        if (miss < rad && (f < 1 || m.life <= dt)) {
           const fall = 1 - .45 * clamp((miss - 4) / (rad - 4), 0, 1);
           m.pos.copy(p.pos).add(cpa);
           const wk = m.owner?.isUnit ? 'sam' : m.rocket ? 'rkt' : 'aam';
-          if (!m.ghost) { if (m.owner?.sc) m.owner.sc[wk === 'rkt' ? 'rktHits' : 'aamHits']++; this.damage(p, m.dmg * fall, m.owner, m.pos.clone(), wk); }
+          // a missile warhead is sized to kill a fighter: inside its lethal core (the inner ~45% of the fuse radius)
+          // it destroys any jet, further out the fragments cripple (40-100% of the airframe, heavier warheads more).
+          // (it used to deal a flat 50-90 points against 100-240 point airframes, so no missile ever killed alone)
+          let dmg = m.dmg * fall;
+          if (wk !== 'rkt') { const core = rad * .45, k = m.dmg / 100; dmg = p.stats.hp * (miss < core ? 1.3 : k * (1.1 - .6 * clamp((miss - core) / (rad - core), 0, 1))); }
+          if (!m.ghost) { if (m.owner?.sc) m.owner.sc[wk === 'rkt' ? 'rktHits' : 'aamHits']++; this.damage(p, dmg, m.owner, m.pos.clone(), wk); }
           if (this.camDist(m.pos) < 3000) sfx('airburst', clamp(1 - this.camDist(m.pos) / 3000, .2, 1)); if (m.owner?.isPlayer) sfx('hitConfirm');
           m.hit = true; m.life = 0; break;
         }
