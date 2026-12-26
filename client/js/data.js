@@ -1,8 +1,8 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=107';
-import { airframeOf } from './airframes.js?v=107';
-import { COMBAT } from './combat.js?v=107';
+import { traitsOf } from './traits.js?v=108';
+import { airframeOf } from './airframes.js?v=108';
+import { COMBAT } from './combat.js?v=108';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.
@@ -824,7 +824,7 @@ export function flightModel(ac, s) {
 //   scale thrust (accel), lift (turn) and roll as before. Heavier jets answer the stick more slowly.
 const RHO0 = 1.06; // kg/m³ at the reference combat altitude
 const FM_TOP = 7000; // m: the top of the game's airspace
-const FM_MARGIN = 1.25; // solve a little past the real figure: speed creeps up near the top, so this lets a jet get there
+const FM_MARGIN = 1.25; // Mach-rated jets: solve a little past the real figure, since speed creeps up near the top (subsonic ones use theirs as is)
 export const machA = y => 20.05 * Math.sqrt(Math.max(216.65, 288.15 - .0065 * y)); // speed of sound, m/s
 // zero-lift drag multiplier against Mach: flat subsonic, a rise through the sound barrier (enough that dry thrust stalls
 // near Mach 1 and only the afterburner goes through), then easing so a jet keeps accelerating toward Mach 2
@@ -847,7 +847,7 @@ function realFlightModel(ac, s, R) {
   // real top speed: 'Mach 2.05' is reached on afterburner at the top of the game's airspace (7,000 m), where
   // the air is thin; lower down the same jet is slower, as in reality. Past Mach ~0.85 wave drag climbs steeply
   // (the transonic drag rise), so a jet needs its afterburner to go supersonic and the last tenths come slowly.
-  const v7 = (realTopSpeed(ac) ?? 1.2 * s.speed) * FM_MARGIN, rho7 = Math.exp(-(FM_TOP - FM_HREF) / FM_H), a7 = machA(FM_TOP);
+  const v7 = (realTopSpeed(ac) ?? 1.2 * s.speed) * (/Mach/i.test(ac.real?.speed ?? '') ? FM_MARGIN : 1), rho7 = Math.exp(-(FM_TOP - FM_HREF) / FM_H), a7 = machA(FM_TOP);
   const q7 = Lk * rho7 * v7 * v7, cl7 = FM_G / q7;
   const CD0 = Math.max(.003, (T0 * ab * abRam(v7 / a7) * Math.pow(rho7, .7) / q7 - Ki * cl7 * cl7) / waveDrag(v7 / a7));
   const mass = Math.min(1.2, Math.max(.72, Math.pow(12000 / R.m, .25)));
