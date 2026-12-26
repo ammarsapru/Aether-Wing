@@ -1,4 +1,4 @@
-import { view, pt, local } from './view.js?v=119';
+import { view, pt, local } from './view.js?v=120';
 // On-screen flight controls for touch screens: floating stick on the left,
 // action buttons on the right. Exposes a plain state object the battle reads.
 // Touch mode follows the input the player actually used last (a tap vs a mouse click), so a PC with a
