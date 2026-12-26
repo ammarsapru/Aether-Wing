@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=124';
 import { GEO } from './geodata.js?v=124';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const H = h => new THREE.Color(h);
 const clamp01 = t => Math.min(1, Math.max(0, t));
@@ -1631,8 +1632,8 @@ function ROADS_KD() { // Highway 1 from the south-east edge past the airfield, a
 // ====================================================================================
 // LONDON · the Blitz, 1940: docks burning, barrage balloons, searchlights and the dome of St Paul's
 // ====================================================================================
-const LD = { brick: H(0x7a5a4a), brick2: H(0x6a5048), slate: H(0x4a4a50), street: H(0x3a3a3e), park: H(0x3e6a34), park2: H(0x4f7a3c), field: H(0x6a8a44), field2: H(0x8a9a50),
-  wood: H(0x2e4a2a), chalk: H(0x9aa070), mud: H(0x5a5248), dock: H(0x4a4644), ash: H(0x3a3432) };
+const LD = { brick: H(0x7a5a4a), brick2: H(0x6a5048), slate: H(0x4a4a50), street: H(0x4a464a), park: H(0x4e7a40), park2: H(0x5c8644), field: H(0x6a8a44), field2: H(0x8a9a50),
+  wood: H(0x2e4a2a), chalk: H(0x9aa070), mud: H(0x3a3430), dock: H(0x4a4644), ash: H(0x3a3432), yard: H(0x4e5a3a), town: H(0x665c52) };
 const londonBasins = () => {
   const P = field('london').P, E = field('london').east, a = E;
   const [wx, wz] = P.westindia, [rx, rz] = P.royaldocks, [sx, sz] = P.surrey;
@@ -1642,11 +1643,208 @@ const londonBasins = () => {
     [sx, sz, 260, 60, a + .4], [sx + 150, sz + 80, 180, 50, a + .4]]; // Surrey Commercial
 };
 let _ldB = null;
+// local frame: (e, n) metres east and north of a point
+const ldAt = (p, e, n) => { const E = field('london').east, c = Math.cos(E), s = Math.sin(E); return [p[0] + e * c - n * s, p[1] - e * s - n * c]; };
+// the parks, kept open and green: [e/n centre from a named point, half-axes along east and north]
+function ldParks() {
+  const P = field('london').P;
+  return [[...ldAt(P.hydepark, -350, 60), 1150, 420], [...ldAt(P.regents, 0, 0), 480, 420], [...ldAt(P.victoriapark, 0, 0), 520, 260],
+    [...ldAt(P.greenwich, 0, -420), 380, 330], [...ldAt(P.buckingham, 520, 60), 420, 120], [...ldAt(P.buckingham, 180, 330), 300, 200], // St James's and Green Park
+    [...ldAt(P.allypally, 0, -60), 420, 260], [...ldAt(P.battersea, -500, -80), 360, 260]]; // Battersea Park
+}
+let _ldP = null;
+const ldPark = (x, z, m = 0) => { const E = field('london').east, c = Math.cos(E), s = Math.sin(E);
+  for (const [px, pz, a, b] of _ldP ??= ldParks()) { const dx = x - px, dz = z - pz, e = dx * c - dz * s, n = -dx * s - dz * c; if ((e / (a + m)) ** 2 + (n / (b + m)) ** 2 < 1) return true; }
+  return false; };
+
+// Additive sprites: soft glows (billboards), pools of light on the ground and water (flat), upright flame tongues
+// (flame) and dark smoke or flak puffs (dark, normal blending). list: [x, y, z, sx, sy, hex, intensity, flicker]
+function ldSprites(W, list, mode = 'glow', o = {}) {
+  if (!list.length) return null;
+  const g = new THREE.InstancedBufferGeometry(), base = new THREE.PlaneGeometry(1, 1);
+  g.index = base.index; g.setAttribute('position', base.attributes.position); g.setAttribute('uv', base.attributes.uv);
+  const n = list.length, ip = new Float32Array(n * 3), is = new Float32Array(n * 2), ic = new Float32Array(n * 3), ifl = new Float32Array(n), c = new THREE.Color();
+  list.forEach((it, i) => { ip.set([it[0], it[1], it[2]], i * 3); is.set([it[3], it[4]], i * 2); c.set(it[5]).multiplyScalar(it[6] ?? 1); ic.set([c.r, c.g, c.b], i * 3); ifl[i] = it[7] ?? 0; });
+  const A = (k, a, s) => { const b = new THREE.InstancedBufferAttribute(a, s); if (o.dynamic) b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, b); return b; };
+  const attrs = { pos: A('iPos', ip, 3), size: A('iSize', is, 2), col: A('iCol', ic, 3), fl: A('iFl', ifl, 1) };
+  g.instanceCount = n;
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: mode === 'dark' ? THREE.NormalBlending : THREE.AdditiveBlending, side: THREE.DoubleSide,
+    defines: { [mode.toUpperCase()]: 1 },
+    uniforms: { uT: { value: 0 }, uFogD: { value: (W.pal.fogD ?? .00003) * (o.fogK ?? .7) }, uNear: { value: o.near ?? 0 } },
+    vertexShader: `attribute vec3 iPos; attribute vec2 iSize; attribute vec3 iCol; attribute float iFl; uniform float uT, uFogD, uNear; varying vec2 vUv; varying vec3 vCol; varying float vPh;
+      void main(){
+        vUv = uv; float ph = fract(sin(dot(iPos.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832; vPh = ph;
+        float k = 1.0 - iFl * (0.5 + 0.5 * sin(uT * 7.0 + ph) * sin(uT * 11.3 + ph * 2.0));
+        vec3 toCam = cameraPosition - iPos; float d = length(toCam); toCam /= d;
+        vec3 wp;
+        #ifdef FLAT
+          wp = iPos + vec3(position.x * iSize.x, 0.0, position.y * iSize.y);
+        #elif defined(FLAME)
+          vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam) + vec3(1e-4, 0.0, 0.0));
+          float sy = iSize.y * (0.75 + 0.25 * k);
+          wp = iPos + right * position.x * iSize.x + vec3(0.0, (position.y + 0.5) * sy, 0.0);
+        #else
+          vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam) + vec3(1e-4, 0.0, 0.0)), up = normalize(cross(toCam, right));
+          wp = iPos + right * position.x * iSize.x + up * position.y * iSize.y;
+        #endif
+        float fog = exp(-pow(uFogD * d, 2.0));
+        vCol = iCol * k * fog * smoothstep(uNear * 0.5, uNear, d);
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }`,
+    fragmentShader: `uniform float uT; varying vec2 vUv; varying vec3 vCol; varying float vPh;
+      void main(){
+        #ifdef FLAME
+          float y = vUv.y, x = vUv.x * 2.0 - 1.0;
+          float off = sin(y * 7.0 - uT * 9.0 + vPh) * 0.16 * y + sin(y * 13.0 - uT * 15.0 + vPh * 3.0) * 0.06 * y;
+          float w = pow(y, 0.35) * pow(1.0 - y, 0.9) * 1.9 + 0.02;
+          float core = 1.0 - abs(x - off) / w;
+          float a = smoothstep(0.0, 0.55, core) * smoothstep(0.0, 0.08, y);
+          vec3 c = mix(vec3(1.0, 0.82, 0.42), vec3(0.95, 0.28, 0.06), smoothstep(0.1, 0.75, y)) * mix(0.7, 1.25, smoothstep(0.3, 0.9, core));
+          gl_FragColor = vec4(c * vCol * a, 1.0);
+        #elif defined(DARK)
+          float r = length(vUv * 2.0 - 1.0); float a = smoothstep(1.0, 0.25, r);
+          gl_FragColor = vec4(vCol, a * 0.75);
+        #else
+          float r = length(vUv * 2.0 - 1.0); float a = max(0.0, 1.0 - r); a = a * a * (0.6 + 0.4 * a);
+          gl_FragColor = vec4(vCol * a, 1.0);
+        #endif
+      }`,
+  });
+  if (mode === 'dark') { mat.uniforms.uFogD.value = 0; }
+  const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = o.order ?? 2;
+  W.scene.add(m); W.animate((dt, t) => { mat.uniforms.uT.value = t; });
+  return { m, mat, g, attrs };
+}
+
+// Blitz fires: upright flame tongues at roof level, a soft halo, a pool of firelight on the ground and water, and
+// leaning smoke columns (lit orange from below, dark above) for the bigger fires. list: [x, roofY, z, size, groundY]
+function ldFires(W, list, cols, r) {
+  const fl = [], halo = [], pool = [];
+  for (const [x, y, z, s, gy] of list) {
+    const n = 2 + Math.floor(s / 5);
+    for (let k = 0; k < n; k++) { const a = r() * 6.28, d = r() * s * .7; fl.push([x + Math.cos(a) * d, y - 1, z + Math.sin(a) * d, s * (.45 + r() * .4), s * (1.1 + r() * 1.3), 0xffffff, 1.5, .5]); }
+    pool.push([x, (gy ?? 0) + 1.2, z, s * 16, s * 16, 0xff5a1a, .3, .2]);
+  }
+  ldSprites(W, fl, 'flame', { order: 3 }); ldSprites(W, pool, 'flat');
+  // smoke: each column rises 150-400 m, leaning downwind (to the east-north-east) and spreading as it goes
+  const lo = [], hi = [], E = field('london').east, wx = Math.cos(E) * .8 - Math.sin(E) * .35, wz = -Math.sin(E) * .8 - Math.cos(E) * .35;
+  for (const [x, y, z, s, H] of cols) {
+    const np = Math.round(H / 16);
+    for (let k = 0; k < np; k++) {
+      const t = k / (np - 1), hgt = t * H, lean = t * t * H * .8, w = s * (1.2 + t * 5) + 10;
+      const p = [x + wx * lean + (r() - .5) * w * .35, y + hgt, z + wz * lean + (r() - .5) * w * .35, w * 1.6, w * 1.4, 1];
+      (t < .3 ? lo : hi).push(p);
+    }
+  }
+  W.mist(lo, { lit: 0xd0703a, shade: 0x3a2018, pulse: .12, rate: .5, drift: .05 });
+  W.mist(hi, { lit: 0x3a3232, shade: 0x0e0c0c, pulse: .1, rate: .35, drift: .08 });
+  return fl.length + halo.length + pool.length + lo.length + hi.length;
+}
+
+// Searchlights: wide soft beams (4 m at the lamp, about 80 m at 3 km), fading along their length, some groups
+// coning on one moving point; each beam ends in a splash of light where it meets the cloud base.
+function ldSearch(W, groups, cloudY) {
+  const geo = new THREE.CylinderGeometry(1, 1, 1, 20, 8, true); geo.translate(0, .5, 0);
+  const splash = [], beams = [];
+  const sp = ldSprites(W, groups.flatMap(g => g.lamps.map(() => [0, -9999, 0, 230, 230, 0xdfe8ff, .16, 0])), 'flat', { dynamic: true, fogK: .4 });
+  const mk = () => new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uLen: { value: 2000 }, uCol: { value: new THREE.Color(0xdfe8ff) }, uFogD: { value: (W.pal.fogD ?? .00003) * .5 } },
+    vertexShader: `uniform float uLen, uFogD; varying float vY; varying float vEdge; varying float vFog;
+      void main(){
+        float r = 4.0 + 0.026 * uLen * position.y;
+        vec3 p = vec3(position.x * r, position.y * uLen, position.z * r); vY = position.y;
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vec3 n = normalize(mat3(modelMatrix) * vec3(position.x, 0.0, position.z));
+        vec3 v = normalize(cameraPosition - wp.xyz);
+        vEdge = pow(abs(dot(n, v)), 1.6);
+        vFog = exp(-pow(uFogD * length(cameraPosition - wp.xyz), 2.0));
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `uniform vec3 uCol; varying float vY; varying float vEdge; varying float vFog;
+      void main(){ float a = pow(1.0 - vY, 1.3) * smoothstep(0.0, 0.02, vY) * vEdge * 0.16 * vFog; gl_FragColor = vec4(uCol * a, 1.0); }`,
+  });
+  let i = 0;
+  const up = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3(), q = new THREE.Quaternion();
+  for (const G of groups) for (const [x, y, z] of G.lamps) {
+    const mat = mk(), m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.frustumCulled = false; W.scene.add(m);
+    beams.push({ m, mat, G, i: i++, x, y, z, ph: i * 1.7, spd: .1 + (i % 5) * .025 });
+  }
+  W.animate((dt, t) => {
+    const P = sp.attrs.pos.array;
+    for (const b of beams) {
+      let tx, ty, tz;
+      if (b.G.cone) { // the group follows one point that wanders across the sky
+        const c = b.G.cone, a = t * c[3] + c[4];
+        tx = c[0] + Math.sin(a) * 900; ty = cloudY - 80; tz = c[1] + Math.cos(a * .7) * 700;
+      } else {
+        const tilt = .3 + Math.sin(t * b.spd + b.ph) * .28, yaw = Math.sin(t * b.spd * .7 + b.ph) * 1.6 + b.ph;
+        tx = b.x + Math.sin(yaw) * Math.tan(tilt) * (cloudY - b.y); ty = cloudY - 40; tz = b.z + Math.cos(yaw) * Math.tan(tilt) * (cloudY - b.y);
+      }
+      d.set(tx - b.x, ty - b.y, tz - b.z); const L = d.length(); d.divideScalar(L);
+      b.m.quaternion.copy(q.setFromUnitVectors(up, d)); b.mat.uniforms.uLen.value = L * 1.08;
+      P[b.i * 3] = tx; P[b.i * 3 + 1] = ty + 20; P[b.i * 3 + 2] = tz;
+    }
+    sp.attrs.pos.needsUpdate = true;
+  });
+}
+
+// flak: bursts at altitude (a flash, then a dark puff that drifts and fades) and tracer streams from the gun sites
+function ldFlak(W, sites, area, r) {
+  const N = 36, flash = ldSprites(W, Array.from({ length: N }, () => [0, -9999, 0, 60, 60, 0xffa050, 1, 0]), 'glow', { dynamic: true, fogK: .4 });
+  const puff = ldSprites(W, Array.from({ length: N }, () => [0, -9999, 0, 30, 30, 0x1c1a1a, 1, 0]), 'dark', { dynamic: true });
+  const B = Array.from({ length: N }, (_, i) => ({ T: 5 + r() * 5, ph: r() * 10, i }));
+  const NT = 48, tp = new Float32Array(NT * 6), tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(tp, 3).setUsage(THREE.DynamicDrawUsage));
+  const tm = new THREE.LineBasicMaterial({ color: 0xffa040, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false });
+  const lines = new THREE.LineSegments(tg, tm); lines.frustumCulled = false; W.scene.add(lines);
+  const T = Array.from({ length: NT }, (_, i) => ({ s: sites[i % sites.length], ph: r() * 6, az: r() * 6.28, el: .9 + r() * .45 }));
+  W.animate((dt, t) => {
+    const fp = flash.attrs.pos.array, fs = flash.attrs.size.array, pp = puff.attrs.pos.array, ps = puff.attrs.size.array, pc = puff.attrs.col.array;
+    for (const b of B) {
+      const tt = t + b.ph, cyc = Math.floor(tt / b.T), age = tt - cyc * b.T, h1 = hash(cyc * .37 + b.i, b.i * 1.3), h2 = hash(b.i * .7, cyc * 1.9 + .3), h3 = hash(cyc + .5, b.i + .25);
+      const [ax, az, ar] = area[Math.floor(h3 * area.length)];
+      const x = ax + (h1 - .5) * ar * 2 + age * 6, y = 1700 + h2 * 2600, z = az + (h2 - .5) * ar * 2;
+      const fk = Math.exp(-age * 9);
+      fp.set([x, y, z], b.i * 3); fs[b.i * 2] = fs[b.i * 2 + 1] = 40 + 60 * fk; flash.attrs.col.array.set([1.6 * fk, .75 * fk, .3 * fk], b.i * 3);
+      const pa = smooth(0, .15, age) * (1 - age / b.T), sz = 14 + age * 9;
+      pp.set([x, y + age * 3, z], b.i * 3); pc.set([.12, .11, .11], b.i * 3);
+      ps[b.i * 2] = ps[b.i * 2 + 1] = sz * smooth(0, .3, pa); // shrinks away as it fades
+    }
+    for (const k of [flash, puff]) { k.attrs.pos.needsUpdate = k.attrs.size.needsUpdate = k.attrs.col.needsUpdate = true; }
+    T.forEach((q, i) => {
+      const life = 4, a = ((t * .9 + q.ph) % life), burst = Math.floor((t * .9 + q.ph) / life), az = q.az + hash(burst, i) * 1.2, el = q.el;
+      const dx = Math.cos(el) * Math.sin(az), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(az), s = a * 650, L = 28;
+      const on = a < 3.2 ? 1 : 0;
+      tp.set([q.s[0] + dx * s, q.s[1] + dy * s * on - (1 - on) * 9999, q.s[2] + dz * s, q.s[0] + dx * (s + L), q.s[1] + dy * (s + L) * on - (1 - on) * 9999, q.s[2] + dz * (s + L)], i * 6);
+    });
+    tg.attributes.position.needsUpdate = true;
+  });
+}
+
+// a terrace roof: slate gable (ridge 4.5 m) with brick chimney stacks every 7 m on the ridge, one geometry per stack
+// count (the terrace is 7 m per stack), so roof and chimneys are one instance; vertex colours tint the stacks
+const _ldComb = new Map();
+function ldComb(n) {
+  if (_ldComb.has(n)) return _ldComb.get(n);
+  const roof = prism.clone(); roof.scale(n * 7 + .6, 4.5, 11.2);
+  const parts = [roof.toNonIndexed()];
+  const stack = (() => { const b = new THREE.BoxGeometry(1.4, 2.8, 2.6).toNonIndexed(), P = b.attributes.position.array, N = b.attributes.normal.array, kp = [], kn = []; // the four sides only (8 triangles): top and bottom are never read at 1.4 m
+    for (let i = 0; i < P.length; i += 9) if (Math.abs(N[i + 1]) < .5) { kp.push(...P.slice(i, i + 9)); kn.push(...N.slice(i, i + 9)); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(kp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(kn, 3)); return g; })();
+  for (let k = 0; k < n; k++) { const b = stack.clone(); b.translate((k - (n - 1) / 2) * 7, 4.5 + .6, 0); parts.push(b); }
+  parts.forEach((q, i) => { if (q.attributes.uv) q.deleteAttribute('uv'); const c = new Float32Array(q.attributes.position.count * 3); for (let j = 0; j < c.length; j += 3) c.set(i ? [1.25, .82, .66] : [1, 1, 1], j); q.setAttribute('color', new THREE.BufferAttribute(c, 3)); });
+  const g = mergeGeometries(parts); _ldComb.set(n, g); return g;
+}
+
 const london = {
   pal: {
-    sun: [.62, .12, .78], sunCol: 0xff9a5a, sunInt: 1.5, hemiSky: 0x5a5a7a, hemiGround: 0x3a2a24, hemiInt: .85,
-    zen: 0x141c36, mid: 0x3a3456, hor: 0xc8643a, horSun: 0xff8a3a, fog: 0x5a4a4a, fogD: .000028,
-    water: { deep: 0x1a2028, shallow: 0x3a3a38, sky: 0x8a5a4a }, cloud: { n: 30, alt: 2300, lit: 0xc88a6a, shade: 0x2a2a36 }, night: .55, exposure: 1.05,
+    sun: [.62, .1, .78], sunCol: 0xff8a50, sunInt: 1.1, hemiSky: 0x6a7cae, hemiGround: 0x5a463a, hemiInt: 2.8,
+    zen: 0x101a38, mid: 0x3a3660, hor: 0xc0603a, horSun: 0xff8a3a, fog: 0x4a4258, fogD: .000026, skyBand: 0,
+    water: { deep: 0x10161e, shallow: 0x1c1e22, sky: 0x7a4a3a, foam: 0 },
+    cloud: { n: 34, alt: 950, spread: 550, flat: .62, lit: 0x4e5468, under: 0xd0663a, shade: 0x24262f, glow: [[3795, -1925, 4200, 1], [1285, -1352, 3800, .9], [4442, -2537, 3400, .9], [6457, -1965, 3000, .8]],
+      at: [[3300, -1100], [1800, -700], [700, -1900], [4900, -2900], [6900, -1500], [2600, -2600]] }, // a broken deck over the burning docks and the City
+    night: .3, winLit: .05, exposure: 1.4,
   },
   base: { style: 'ww2', names: ['RAF Biggin Hill', 'RAF North Weald'] },
   height(x, z) {
@@ -1661,127 +1859,320 @@ const london = {
     // open country on the hills: fields, hedges and woods (Epping Forest, the North Downs)
     const k = hash(Math.floor(x / 140 + z / 400), Math.floor(z / 110 - x / 500));
     c.copy(k < .35 ? LD.field : k < .6 ? LD.field2 : k < .8 ? LD.park2 : LD.wood);
-    if (u > .15) { // streets of brick terraces with slate roofs, and the parks
-      const g = Math.abs(((x + z * .3) % 120 + 120) % 120 - 60) > 52 || Math.abs(((z - x * .3) % 90 + 90) % 90 - 45) > 39;
-      const park = fbm(x * .0012 + 4, z * .0012) > .66;
-      tmp.copy(park ? LD.park : g ? LD.street : (hash(Math.floor(x / 40), Math.floor(z / 40)) < .5 ? LD.slate : LD.brick2));
+    if (u > .15) { // the town: street and roof tone with back gardens, broad and soft (the rows are meshes)
+      tmp.copy(LD.town).lerp(LD.yard, smooth(.35, .7, fbm(x * .003 + 2, z * .003 - 1, 2)) * .6);
       mix(c, c, tmp, smooth(.15, .45, u));
     }
-    const [t] = f.riverT(x, z); if (t < 60) mix(c, c, LD.dock, 1 - smooth(10, 60, t));
+    if (ldPark(x, z)) c.copy(hash(Math.floor(x / 90), Math.floor(z / 90)) < .5 ? LD.park : LD.park2);
+    const [t] = f.riverT(x, z); if (t < 40) mix(c, c, LD.dock, 1 - smooth(6, 40, t));
     return c;
   },
   tree(x, z, h, s, r) {
     const f = field('london'), u = f.urban(x, z);
-    if (u < .3 && h > 30 && fbm(x * .0011, z * .0011) > .52 && r() < .8) return { type: 'blob', s: 14 + r() * 8, c: r() < .5 ? 0x2e4a26 : 0x3a5a2e };
-    if (u > .3 && fbm(x * .0012 + 4, z * .0012) > .68 && r() < .5) return { type: 'blob', s: 12 + r() * 6, c: 0x3a5a2e };
+    if (u < .3 && h > 30 && fbm(x * .0011, z * .0011) > .52 && r() < .8) return { type: 'blob', s: 14 + r() * 8, c: r() < .5 ? 0x42603a : 0x507040 };
     return null;
   },
-  treeCount: 7000,
+  treeCount: 3600,
   build(W) {
-    const f = field('london'), P = f.P, E = f.east, NS = E + Math.PI / 2, r = rng(921), burning = [];
-    // terraces, warehouses and the City: brick rows with slate gables, offices taller near St Paul's
-    let n = 0;
-    const [spx, spz] = P.stpauls;
-    for (let a = -15000; a <= 15000; a += 64) for (let b = -15000; b <= 15000; b += 64) {
-      const x = a + (r() - .5) * 16, z = b + (r() - .5) * 16, u = f.urban(x, z);
-      if (r() > u * .95) continue;
-      const g = W.height(x, z); if (g < 3 || W.slopeAt(x, z) > .2) continue;
-      const [t] = f.riverT(x, z); if (t < 20) continue;
-      const city = 1 - smooth(600, 2600, Math.hypot(x - spx, z - spz)), dock = t < 500 ? 1 : 0;
-      const rot = (fbm(x * .0007, z * .0007) - .5) * 2.4 + E;
-      if (dock && r() < .6) { // riverside warehouse
-        const hh = 14 + r() * 14; W.add('box', 'building', x, g + hh / 2 - 2, z, 60, hh + 4, 30, rot, 0x6a4a3a, hh > 22); gable(W, x, g + hh, z, 60, 30, 5, rot, 0x3a3a3e);
-        if (r() < .16) burning.push([x, g + hh, z, 12 + r() * 10]);
-      } else if (city > .2 && r() < city) { // City offices and churches
-        const hh = 16 + r() * 18 + city * 10; W.add('box', 'building', x, g + hh / 2 - 2, z, 30 + r() * 20, hh + 4, 24 + r() * 14, rot, [0xb8ab94, 0xa89a84, 0x8a7e70][Math.floor(r() * 3)], hh > 22);
-        if (r() < .06) { W.add('box', 'stone', x + 14, g + 28, z, 7, 56, 7, rot, 0xc8bca4); W.add('pyr', 'stone', x + 14, g + 62, z, 7, 14, 7, rot, 0x6a6a68, false); }
-      } else { // a terrace: a long brick row with a slate gable roof and chimney stacks
-        const len = 40 + r() * 30, hh = 8 + r() * 4;
-        W.add('box', 'building', x, g + hh / 2 - 2, z, len, hh + 4, 11, rot, [0x7a5444, 0x8a6250, 0x6a4a3e, 0x9a8a78][Math.floor(r() * 4)], false);
-        gable(W, x, g + hh, z, len, 12, 3.2, rot, 0x3e4048);
-      }
-      if (r() < .006 * u) burning.push([x, g + 10, z, 9 + r() * 8]);
-      if (++n > 11000) break;
-    }
-    // St Paul's Cathedral: nave and transepts, drum, dome, lantern and the two west towers
-    { const [x, z] = P.stpauls, g = W.height(x, z), C = 0xd8d0bc;
-      W.add('box', 'stone', x, g + 15, z, 150, 30, 36, E, C); W.add('box', 'stone', x, g + 15, z, 36, 30, 76, E, C);
-      W.add('cyl', 'stone', x, g + 42, z, 48, 26, 48, 0, C); W.add('sphere', 'stone', x, g + 62, z, 46, 50, 46, 0, 0x8a9a92);
-      W.add('cyl', 'stone', x, g + 90, z, 9, 12, 9, 0, C); W.add('cone', 'gold', x, g + 102, z, 6, 12, 6, 0, 0xffffff, false);
-      for (const s of [-1, 1]) { const tx = x - Math.cos(E) * 68 + Math.sin(E) * s * 14, tz = z + Math.sin(E) * 68 + Math.cos(E) * s * 14; W.add('box', 'stone', tx, g + 32, tz, 12, 64, 12, E, C); W.add('pyr', 'stone', tx, g + 70, tz, 9, 12, 9, E, 0x8a9a92, false); }
-      W.collider({ type: 'sphere', x, y: g + 62, z, hx: 24, hy: 24, hz: 24, rot: 0 });
-    }
-    // Houses of Parliament with Victoria Tower and the clock tower (Big Ben) on the river
-    { const [x, z] = P.parliament, g = W.height(x + 40, z), C = 0xc8b48a;
-      W.add('box', 'building', x + 40, g + 12, z, 30, 24, 260, NS, C);
-      const [vx, vz] = [x + 40 - Math.sin(NS) * 120, z - Math.cos(NS) * 120]; W.add('box', 'stone', vx, g + 50, vz, 24, 100, 24, NS, C); W.add('pyr', 'stone', vx, g + 106, vz, 14, 12, 14, NS, 0x4a4a4a, false);
-      const [bx, bz] = P.bigben, gb = W.height(bx, bz);
-      W.add('box', 'stone', bx, gb + 30, bz, 12, 60, 12, NS, C);
-      W.add('box', 'stone', bx, gb + 68, bz, 14, 16, 14, NS, C);
-      for (let k = 0; k < 4; k++) { const a = NS + k * Math.PI / 2; W.add('cyl', 'emis', bx + Math.sin(a) * 7.2, gb + 68, bz + Math.cos(a) * 7.2, 9, .4, 9, 0, 0xfff0c0, false); }
-      W.add('pyr', 'stone', bx, gb + 86, bz, 13, 20, 13, NS, 0x3e4a48);
-      W.add('cylLo', 'gold', bx, gb + 98, bz, 1.2, 6, 1.2, 0, 0xffffff, false);
-    }
-    // Tower Bridge: two Gothic towers on piers, the high walkways and the bascule deck
-    { const b = bridge(W, f, P.towerbridge[0], P.towerbridge[1], { deck: 11, ramp: 120, width: 20, piers: 2, color: 0x6a7a8a });
-      if (b) { const { cx, cz, rot, w } = b, c = Math.sin(rot), s = Math.cos(rot);
-        for (const k of [-1, 1]) {
-          const tx = cx + c * k * w * .22, tz = cz + s * k * w * .22;
-          W.add('box', 'stone', tx, 33, tz, 18, 66, 22, rot, 0xc8c0b0);
-          for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) W.add('pyr', 'stone', tx + (u * s + v * c) * 0 + Math.cos(rot) * u * 8 + c * v * 9, 72, tz - Math.sin(rot) * u * 8 + s * v * 9, 5, 12, 5, rot, 0x4a5a5e, false);
-          W.add('pyr', 'stone', tx, 74, tz, 12, 14, 12, rot, 0x4a5a5e, false);
+    const f = field('london'), P = f.P, E = f.east, NS = E + Math.PI / 2, r = rng(921), burning = [], cols = [];
+    const ce = Math.cos(E), se = Math.sin(E), EX = [ce, -se], NO = [-se, -ce]; // unit vectors east and north
+    const roofs = [], mans = [], combs = new Map(), gardens = [];
+    const [spx, spz] = P.stpauls, [twx, twz] = P.trafalgar;
+    // places kept clear of the street grid: [x, z, r]
+    const keep = [[spx, spz, 115], [...ldAt(P.parliament, 0, -40), 230], [...P.bigben, 40], [...P.tower, 190], [...P.battersea, 130], [...P.buckingham, 110], [...P.trafalgar, 60],
+      [...ldAt(P.towerbridge, 0, 0), 90], [...P.allypally, 200], [...P.beckton, 260]];
+    const kept = (x, z, m) => keep.some(([kx, kz, kr]) => (x - kx) ** 2 + (z - kz) ** 2 < (kr + m) ** 2);
+    // where the fires are: the docks (Black Saturday), the City round St Paul's (29 December), and the East End
+    const hot = [[...P.westindia, 900, .5], [...P.surrey, 800, .45], [...P.royaldocks, 1000, .45], [spx, spz, 850, .22], [...ldAt(P.tower, -1400, 200), 900, .25], [...ldAt(P.westindia, 900, 900), 800, .18], [...P.beckton, 600, .25], [...ldAt(P.surrey, 700, -300), 600, .2]];
+    const heat = (x, z) => { let h = 0; for (const [hx, hz, hr, hk] of hot) h = Math.max(h, hk * (1 - smooth(hr * .3, hr, Math.hypot(x - hx, z - hz)))); return h; };
+    const ok = (x, z, m) => { const g = W.height(x, z); if (g < 3) return null; const [t] = f.riverT(x, z); if (t < 18 + m * .3) return null; if (ldPark(x, z, m * .5) || kept(x, z, m)) return null; return g; };
+    let nT = 0, nB = 0, nW = 0;
+    // ---- the streets: per district (700 m cells) one street angle from the noise; rows of buildings along it ----
+    const DC = 700;
+    for (let ci = -21; ci < 21; ci++) for (let cj = -21; cj < 21; cj++) {
+      const cx = (ci + .5) * DC, cz = (cj + .5) * DC;
+      let um = 0; for (const [ox, oz] of [[0, 0], [-300, -300], [300, -300], [-300, 300], [300, 300]]) um = Math.max(um, f.urban(cx + ox, cz + oz));
+      if (um < .14) continue;
+      const dSP = Math.hypot(cx - spx, cz - spz), dWE = Math.hypot(cx - twx, cz - twz);
+      const zone = dSP < 1500 ? 'city' : dWE < 1700 ? 'west' : 'terr';
+      const ang = E + [0, .5, -.42, Math.PI / 2, .95, -.9][Math.floor(hash(ci * 1.7 + .3, cj * 2.3 + .1) * 6)] + (fbm(cx * .0005, cz * .0005) - .5) * .35;
+      const ca = Math.cos(ang), sa = Math.sin(ang), R = DC * .75;
+      // row pattern across the street: street | front row | yards | back row (back-to-back)
+      const deep = zone === 'terr' ? 10 : 17, yard = zone === 'terr' ? 18 : 12, st = zone === 'terr' ? 12 : 15, per = st + deep * 2 + yard;
+      for (let v = -R + hash(ci, cj) * per; v < R; v += per) {
+        let u = -R + hash(ci + v * .01, cj) * 60;
+        const rows = [v + st + deep / 2, v + st + deep * 1.5 + yard];
+        while (u < R) {
+          const len = zone === 'terr' ? 63 + Math.floor(r() * 13) * 7 : 50 + r() * 70, uc = u + len / 2;
+          u += len + (zone === 'terr' ? 13 : 16);
+          const wx0 = cx + ca * uc + sa * (rows[0] + rows[1]) / 2, wz0 = cz - sa * uc + ca * (rows[0] + rows[1]) / 2;
+          if (Math.abs(wx0 - cx) > DC / 2 || Math.abs(wz0 - cz) > DC / 2) continue;
+          const uu = f.urban(wx0, wz0);
+          if (r() > (uu - .18) * 2.6) continue;
+          let any = 0;
+          for (const vr of rows) {
+            const x = cx + ca * uc + sa * vr, z = cz - sa * uc + ca * vr;
+            const g = ok(x, z, len / 2); if (g == null) continue;
+            const ga = W.height(x + ca * len / 2, z - sa * len / 2), gb = W.height(x - ca * len / 2, z + sa * len / 2);
+            if (Math.min(ga, gb) < 2.5 || Math.abs(ga - gb) > 9) continue;
+            const [t] = f.riverT(x, z), hk = heat(x, z), wh = zone !== 'city' && t < 170 && x < 5900; // riverside warehouses below Tower Bridge
+            if (r() < .025 * hk / .3) { W.add('box', 'stone', x, g + .6, z, len * .6, 2.4, deep, ang, 0x4a4240, false); continue; } // a bombed gap: rubble
+            any++;
+            if (wh) { // a brick warehouse range, 5-7 storeys
+              const hh = 18 + r() * 8, dp = 20;
+              W.add('box', 'building', x, g + hh / 2 - 2, z, len, hh + 4, dp, ang, [0x6a4636, 0x5e4034, 0x76523e][Math.floor(r() * 3)], true);
+              roofs.push([x, g + hh, z, len, 3, dp + 1, ang, 0x3e4048]); nW++;
+              if (r() < .6 * hk / .3 + .12) burning.push([x + ca * (r() - .5) * len * .6, g + hh + 2, z - sa * (r() - .5) * len * .6, 10 + r() * 8, g]);
+            } else if (zone === 'terr') { // a terrace: 2-3 storeys, slate gable, chimney stacks on the ridge
+              const hh = 7 + Math.floor(r() * 2) * 2.8 + r() * .8, rh = 4 + r();
+              W.add('box', 'building', x, g + hh / 2 - 2, z, len, hh + 4, deep, ang, [0x7a5444, 0x8a6250, 0x6a4a3e, 0x9a8a78, 0x84705e][Math.floor(r() * 5)], false);
+              const nc = Math.round(len / 7); let cl = combs.get(nc); if (!cl) combs.set(nc, cl = []);
+              cl.push([x, g + hh, z, 1, rh / 4.5, 1, ang, [0x7a787c, 0x6e6c72, 0x827c7a][Math.floor(r() * 3)]]);
+              nT++;
+              if (r() < .14 * hk) burning.push([x + ca * (r() - .5) * len * .6, g + hh + 2, z - sa * (r() - .5) * len * .6, 6 + r() * 6, g]);
+            } else { // Victorian blocks and City offices: 4-6 storeys (18-30 m by St Paul's), mansard roofs
+              const hh = zone === 'city' ? 16 + r() * 12 : 15 + r() * 8;
+              W.add('box', 'building', x, g + hh / 2 - 2, z, len, hh + 4, deep, ang, [0xb8ab94, 0xa89a84, 0x8a7e70, 0x9a6a54, 0xc0b49c][Math.floor(r() * 5)], hh > 20);
+              mans.push([x, g + hh, z, len + .8, 5 + r() * 1.5, deep + 1, ang, [0x62707a, 0x6e7480, 0x5e6872][Math.floor(r() * 3)]]);
+              nB++;
+              if (r() < .3 * hk) burning.push([x + ca * (r() - .5) * len * .6, g + hh + 3, z - sa * (r() - .5) * len * .6, 8 + r() * 8, g]);
+              if (zone === 'city' && r() < .03) { const sx = x + ca * len * .3, sz = z - sa * len * .3; W.add('box', 'stone', sx, g + 22, sz, 7, 44, 7, ang, 0xc8bca4); W.add('pyr', 'stone', sx, g + 50, sz, 6, 14, 6, ang, 0x5a6066, false); } // a Wren church tower and spire
+            }
+          }
+          if (any === 2 && zone === 'terr') { const vm = (rows[0] + rows[1]) / 2, x = cx + ca * uc + sa * vm, z = cz - sa * uc + ca * vm, g = W.height(x, z); gardens.push([x, g, z, len, yard, ang]); }
         }
-        for (const o of [-5, 5]) W.add('box', 'metal', cx + Math.cos(rot) * o, 44, cz - Math.sin(rot) * o, 3, 5, w * .44, rot, 0x5a7a9a);
-        W.collider({ type: 'box', x: cx, y: 44, z: cz, hx: 8, hy: 3, hz: w * .22, rot });
       }
     }
-    for (const k of ['londonbridge', 'blackfriars', 'westminsterbr']) bridge(W, f, P[k][0], P[k][1], { deck: 10, ramp: 40, width: 24, piers: 5, color: 0x9a948a });
-    // the Tower of London: the White Tower inside its curtain wall
-    { const [x, z] = P.tower, g = W.height(x, z);
-      W.add('box', 'stone', x, g + 15, z, 36, 30, 32, E, 0xe0dcd0);
-      for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) W.add('cyl', 'stone', x + Math.cos(E) * u * 18 + Math.sin(E) * v * 16, g + 20, z - Math.sin(E) * u * 18 + Math.cos(E) * v * 16, 9, 40, 9, 0, 0xe0dcd0, false);
-      for (let e = 0; e < 4; e++) { const a = E + e * Math.PI / 2; W.add('box', 'stone', x + Math.sin(a) * 100, g + 6, z + Math.cos(a) * 100, 200, 12, 5, a, 0xb8b0a0, false); }
+    // the strips of back yards between the rows
+    for (const [x, g, z, len, yard, ang] of gardens) W.add('box', 'leaf', x, g + .2, z, len, .8, yard - .5, ang, [0x3a4a2e, 0x44503a, 0x4a4a3a][Math.floor(r() * 3)], false);
+    instGeo(W, prism, 'stone', roofs); instGeo(W, mansardGeo, 'stone', mans);
+    W.mats.ldRoof ??= Object.assign(W.mats.stone.clone(), { vertexColors: true });
+    for (const [nc, list] of combs) instGeo(W, ldComb(nc), 'ldRoof', list);
+    W.cityStats = { terraces: nT, blocks: nB, warehouses: nW, gardens: gardens.length, chimneyCombs: [...combs.values()].reduce((a, l) => a + l.length, 0) };
+
+    // ---- the docks: basins with quayside warehouse ranges, portal cranes with jibs, ships at berth ----
+    { const jib = new THREE.BoxGeometry(1.4, 1.4, 34); jib.translate(0, 0, 17); jib.rotateX(-.55);
+      const legs = [], cabs = [], jibs = [], ships = [];
+      for (const [bx, bz, hx, hz, a] of _ldB ?? londonBasins()) {
+        const c = Math.cos(a), s = Math.sin(a), hk = heat(bx, bz);
+        for (const side of [-1, 1]) {
+          // warehouse ranges behind the crane rail
+          for (let k = -hx + 30; k < hx - 30;) {
+            const len = 90 + r() * 60, kc = k + len / 2; k += len + 12; if (kc > hx - 40) break;
+            const off = side * (hz + 34), x = bx + c * kc + s * off, z = bz - s * kc + c * off, g = W.height(x, z); if (g < 2) continue;
+            const hh = 18 + Math.floor(r() * 3) * 3.4;
+            W.add('box', 'building', x, g + hh / 2 - 2, z, len, hh + 4, 26, a, [0x6a4636, 0x5e4034, 0x7a5440][Math.floor(r() * 3)], true);
+            W.add('box', 'stone', x, g + hh + .8, z, len + 1, 1.6, 27, a, 0x3a3a3e, false);
+            for (let q = -len / 2 + 8; q < len / 2 - 4; q += 15) W.add('box', 'stone', x + c * q + s * side * -13.2, g + hh / 2, z - s * q + c * side * -13.2, 3.2, hh - 2, .6, a, 0x241c18, false); // loading bays up the quay face
+            nW++;
+            if (r() < .45 + hk * .3) burning.push([x + c * (r() - .5) * len * .5, g + hh + 2, z - s * (r() - .5) * len * .5, 12 + r() * 10, g]);
+          }
+          // cranes on the quay edge
+          for (let k = -hx + 40; k < hx - 20; k += 70 + r() * 30) {
+            const off = side * (hz + 9), x = bx + c * k + s * off, z = bz - s * k + c * off, g = Math.max(1, W.height(x, z)), yaw = a + Math.PI / 2 * side + (r() - .5) * 1.2;
+            for (const [lu, lv] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) legs.push([x + c * lu + s * lv, g + 6, z - s * lu + c * lv, .9, 12, .9, a, 0x3e3632]);
+            cabs.push([x, g + 15, z, 7, 6, 9, yaw, 0x4a4038]);
+            jibs.push([x, g + 17, z, 1, 1, 1, yaw, 0x4e443c]);
+          }
+        }
+        // ships at berth along the quays
+        for (let k = 0; k < 2; k++) if (r() < .8) { const kc = (r() - .5) * hx * 1.2, side = r() < .5 ? -1 : 1, off = side * (hz - 9), x = bx + c * kc + s * off, z = bz - s * kc + c * off; ships.push([x, z, a]); }
+      }
+      for (const it of legs) W.add('box', 'metal', ...it, false);
+      for (const it of cabs) W.add('box', 'metal', ...it, false);
+      instGeo(W, jib, 'metal', jibs);
+      for (const [x, z, a] of ships) {
+        const len = 90 + r() * 50, c = Math.cos(a), s = Math.sin(a);
+        W.add('box', 'metal', x, 2, z, len, 8, 14, a, 0x2a2826, false);
+        W.add('box', 'metal', x - c * len * .1, 8, z + s * len * .1, len * .22, 6, 11, a, 0x8a8478, false);
+        W.add('cylLo', 'metal', x - c * len * .1, 15, z + s * len * .1, 3.6, 9, 3.6, 0, 0x3a2a22, false);
+        for (const m of [-.32, .3]) W.add('cylLo', 'metal', x + c * len * m, 14, z - s * len * m, .7, 20, .7, 0, 0x3a3430, false);
+        if (r() < .5) burning.push([x, 12, z, 10 + r() * 6, 0]);
+      }
+    }
+
+    // ---- St Paul's Cathedral at full size: nave, transepts, peristyle drum, dome, lantern and cross, west towers and portico ----
+    { const [x, z] = P.stpauls, g = W.height(x, z), C = 0xd2ccbc, Ld = 0x5e6a6c, at = (e, n) => [x + e * EX[0] + n * NO[0], z + e * EX[1] + n * NO[1]];
+      W.add('box', 'stone', x, g + 15, z, 150, 30, 30, E, C); // nave and choir
+      W.add('box', 'stone', x, g + 9, z, 146, 18, 42, E, 0xc8c2b2); // aisles
+      W.add('box', 'stone', x, g + 15, z, 32, 30, 76, E, C); // transepts
+      gable(W, x, g + 30, z, 150, 30, 8, E, Ld); gable(W, x, g + 30, z, 76, 32, 8, NS, Ld);
+      for (const [e, n] of [[0, 38], [0, -38]]) { const [px, pz] = at(e, n); W.add('cyl', 'stone', px, g + 15, pz, 26, 30, 26, 0, C); } // the transept porticoes
+      W.add('cyl', 'stone', x, g + 36, z, 46, 12, 46, 0, C); // drum base
+      for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; W.add('cylLo', 'stone', x + Math.cos(a) * 21.5, g + 50, z + Math.sin(a) * 21.5, 2, 16, 2, 0, 0xe0dccc, false); } // the peristyle
+      W.add('cyl', 'stone', x, g + 50, z, 38, 16, 38, 0, 0xa8a496); // drum wall behind the columns
+      W.add('cyl', 'stone', x, g + 59, z, 47, 2.4, 47, 0, C); // entablature
+      W.add('cyl', 'stone', x, g + 64, z, 37, 8, 37, 0, C); // attic
+      W.add('sphere', 'stone', x, g + 68, z, 35, 40, 35, 0, 0x7e8a88); // the dome (lead)
+      for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; W.add('box', 'stone', x + Math.cos(a) * 12.6, g + 80, z + Math.sin(a) * 12.6, .8, 14, 1.2, -a, 0x9aa4a0, false); } // ribs
+      W.add('cyl', 'stone', x, g + 93, z, 7, 10, 7, 0, C); W.add('sphere', 'stone', x, g + 99, z, 6.5, 5, 6.5, 0, 0x7e8a88, false); // lantern
+      W.add('cylLo', 'stone', x, g + 102.5, z, 2.4, 3, 2.4, 0, C, false); W.add('sphere', 'gold', x, g + 105, z, 2.4, 2.4, 2.4, 0, 0xffffff, false);
+      W.add('box', 'gold', x, g + 108, z, .7, 6, .7, 0, 0xffffff, false); W.add('box', 'gold', x, g + 109.2, z, 3.2, .7, .7, E, 0xffffff, false); // the cross, 111 m
+      for (const s of [-1, 1]) { // west towers
+        const [tx, tz] = at(-70, s * 15);
+        W.add('box', 'stone', tx, g + 22, tz, 12, 44, 12, E, C); W.add('cyl', 'stone', tx, g + 50, tz, 10, 12, 10, 0, C);
+        for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; W.add('cylLo', 'stone', tx + Math.cos(a) * 5.6, g + 50, tz + Math.sin(a) * 5.6, 1, 12, 1, 0, 0xe0dccc, false); }
+        W.add('cone', 'stone', tx, g + 60, tz, 8, 8, 8, 0, Ld, false); W.add('sphere', 'gold', tx, g + 64.5, tz, 1.4, 1.4, 1.4, 0, 0xffffff, false);
+      }
+      { const [px, pz] = at(-80, 0); W.add('box', 'stone', px, g + 1.5, pz, 10, 3, 34, E, C); // portico steps, two tiers of columns and the pediment
+        for (let k = 0; k < 6; k++) { const [cx2, cz2] = at(-82, -11 + k * 4.4); W.add('cylLo', 'stone', cx2, g + 10, cz2, 1.8, 15, 1.8, 0, 0xe4e0d0, false); W.add('cylLo', 'stone', cx2, g + 24, cz2, 1.5, 12, 1.5, 0, 0xe4e0d0, false); }
+        const [qx, qz] = at(-80, 0); W.add('box', 'stone', qx, g + 17.5, qz, 8, 2, 30, E, C); gable(W, qx, g + 30, qz, 30, 8, 6, NS, C); }
+      W.collider({ type: 'box', x, y: g + 15, z, hx: 75, hy: 15, hz: 21, rot: E });
+      W.collider({ type: 'cyl', x, y: g + 45, z, hx: 24, hy: 45, hz: 24, rot: 0 });
+      W.collider({ type: 'cyl', x, y: g + 95, z, hx: 4, hy: 16, hz: 4, rot: 0 });
+      // smoke wrapping the dome and fires all round it in the City
+      for (const [e, n, H] of [[60, -90, 340], [-120, 70, 260], [140, 110, 300]]) { const [fx, fz] = at(e, n), fg = W.height(fx, fz); cols.push([fx, fg + 20, fz, 16, H]); burning.push([fx, fg + 22, fz, 16, fg]); }
+      ldSprites(W, [[...at(90, -40), 0, 0, 0, 0, 0]].map(([gx, gz]) => [gx, g + 55, gz, 260, 200, 0xff6a2a, .22, .15]), 'glow');
+    }
+    // ---- the Palace of Westminster: Gothic river front with buttress bays and pinnacles, Central Tower, Victoria Tower, Westminster Hall; Big Ben ----
+    { const [bx, bz] = P.bigben, gb = W.height(bx, bz), C = 0xc8b48a, Ld = 0x4a5254;
+      let re = 0; for (; re < 300; re += 6) { const [px, pz] = ldAt(P.bigben, re, -120); if (W.height(px, pz) < 1.5) break; }
+      const fe = re - 14, at = (e, n) => ldAt(P.bigben, e, n), g = Math.max(4, W.height(...at(fe - 30, -130)));
+      { const [x, z] = at(fe - 11, -140); W.add('box', 'building', x, g + 12, z, 266, 24, 20, NS, C); gable(W, x, g + 24, z, 266, 20, 7, NS, Ld); }
+      for (let n = -8; n > -272; n -= 9) { const [x, z] = at(fe - 1, n); W.add('box', 'stone', x, g + 13, z, 2.4, 26, 2.2, NS, 0xd0bc94, false); W.add('pyr', 'stone', x, g + 28, z, 1.8, 6, 1.8, NS, 0xc0ac84, false); } // buttresses and pinnacles
+      for (const [e, n, l, w] of [[-45, -140, 250, 18], [-85, -150, 220, 16]]) { const [x, z] = at(fe + e, n); W.add('box', 'building', x, g + 11, z, l, 22, w, NS, 0xbca880); gable(W, x, g + 22, z, l, w, 6, NS, Ld); }
+      for (const n of [-60, -110, -170, -220]) { const [x, z] = at(fe - 50, n); W.add('box', 'building', x, g + 10, z, 70, 20, 12, E, 0xbca880, false); }
+      { const [x, z] = at(fe - 48, -135); W.add('cylLo', 'stone', x, g + 38, z, 17, 30, 17, 0, C); W.add('cone', 'stone', x, g + 72, z, 14, 38, 14, 0, Ld); } // Central Tower
+      { const [x, z] = at(fe - 60, -262), H = 98; W.add('box', 'stone', x, g + H / 2, z, 23, H, 23, NS, C); // Victoria Tower
+        for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const [px, pz] = at(fe - 60 + u * 11, -262 + v * 11); W.add('cylLo', 'stone', px, g + H + 2, pz, 3, 10, 3, 0, C, false); W.add('pyr', 'stone', px, g + H + 10, pz, 2.6, 6, 2.6, NS, Ld, false); }
+        W.add('box', 'stone', x, g + H + 1, z, 18, 2, 18, NS, C, false); W.add('cylLo', 'metal', x, g + H + 14, z, .5, 24, .5, 0, 0x2a2a2a, false); }
+      { const [x, z] = at(fe - 120, -40); W.add('box', 'stone', x, g + 12, z, 74, 24, 21, E, 0xb8a47c); gable(W, x, g + 24, z, 74, 22, 12, E, Ld); } // Westminster Hall
+      // the clock tower at 96 m: pale stone shaft, lit clock faces, belfry, pointed iron roof and spire
+      const S = 0xdccaa0;
+      W.add('box', 'stone', bx, gb + 27.5, bz, 12, 55, 12, NS, S);
+      W.add('box', 'stone', bx, gb + 61.5, bz, 13.5, 13, 13.5, NS, S);
+      for (let k = 0; k < 4; k++) { const a = NS + k * Math.PI / 2; W.add('cyl', 'emis', bx + Math.sin(a) * 6.8, gb + 61.5, bz + Math.cos(a) * 6.8, 7.5, .3, 7.5, 0, 0xffe2a0, false); }
+      ldSprites(W, [[bx, gb + 61.5, bz, 34, 34, 0xffd890, .28, 0]], 'glow');
+      W.add('box', 'stone', bx, gb + 72, bz, 11, 8, 11, NS, S);
+      for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const [px, pz] = [bx + EX[0] * u * 5.6 + NO[0] * v * 5.6, bz + EX[1] * u * 5.6 + NO[1] * v * 5.6]; W.add('pyr', 'stone', px, gb + 79, pz, 1.6, 6, 1.6, NS, 0x3e4a48, false); }
+      W.add('pyr', 'stone', bx, gb + 84, bz, 10.5, 16, 10.5, NS, 0x3e4a48); W.add('cylLo', 'gold', bx, gb + 94, bz, .9, 5, .9, 0, 0xffffff, false);
+      W.collider({ type: 'box', x: bx, y: gb + 40, z: bz, hx: 7, hy: 46, hz: 7, rot: NS });
+      // Westminster Abbey: the twin west towers and the long nave, south-west of the Palace
+      { const at2 = (e, n) => ldAt(P.bigben, e, n); const [ax, az] = at2(fe - 300, -190), ga = W.height(ax, az);
+        W.add('box', 'stone', ax, ga + 16, az, 160, 32, 26, E, 0xb4a888); gable(W, ax, ga + 32, az, 160, 26, 10, E, Ld);
+        W.add('box', 'stone', ax, ga + 16, az, 26, 32, 56, E, 0xb4a888); // transepts
+        for (const s of [-1, 1]) { const [tx, tz] = at2(fe - 385, -190 + s * 9); W.add('box', 'stone', tx, ga + 34, tz, 10, 68, 10, E, 0xbcb090); W.add('pyr', 'stone', tx, ga + 70, tz, 8, 6, 8, E, 0x6a6a66, false); } }
+    }
+    // Westminster Bridge (green), and the other bridges
+    bridge(W, f, P.westminsterbr[0], P.westminsterbr[1], { deck: 10, ramp: 40, width: 26, piers: 7, color: 0x4a6a4a, pierColor: 0x8a8478 });
+    for (const k of ['londonbridge', 'blackfriars']) bridge(W, f, P[k][0], P[k][1], { deck: 10, ramp: 40, width: 24, piers: 5, color: 0x9a948a });
+    // ---- Tower Bridge: tall slim Gothic towers with four turrets and a pointed roof, high walkways, suspension chains to the shore towers ----
+    { const b = bridge(W, f, P.towerbridge[0], P.towerbridge[1], { deck: 11, ramp: 120, width: 20, piers: 2, color: 0x5a6670 });
+      if (b) { const { cx, cz, rot, w } = b, dx = Math.sin(rot), dz = Math.cos(rot), ax = Math.cos(rot), az = -Math.sin(rot), TC = 0xc8c0aa, RF = 0x4a5658;
+        const tow = (u, H, sz) => { const tx = cx + dx * u, tz = cz + dz * u;
+          W.add('box', 'stone', tx, H / 2 - 4, tz, sz * 1.25, H + 8, sz, rot, TC);
+          for (const [p, q] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const px = tx + ax * p * sz * .62 + dx * q * sz * .5, pz = tz + az * p * sz * .62 + dz * q * sz * .5; W.add('cylLo', 'stone', px, H / 2 + 3, pz, 4, H + 6, 4, 0, TC, false); W.add('pyr', 'stone', px, H + 9, pz, 3.6, 7, 3.6, rot, RF, false); }
+          W.add('pyr', 'stone', tx, H + 7, tz, sz * 1.1, 14, sz * .9, rot, RF); W.add('cylLo', 'gold', tx, H + 16, tz, .6, 4, .6, 0, 0xffffff, false); return [tx, tz]; };
+        const T1 = tow(-38, 62, 16), T2 = tow(38, 62, 16), s1 = tow(-w / 2 + 6, 26, 10), s2 = tow(w / 2 - 6, 26, 10);
+        for (const o of [-6.5, 6.5]) W.add('box', 'metal', cx + ax * o, 44, cz + az * o, 3.5, 4.5, 60, rot, 0x5a6a78); // the high walkways
+        const V = (u, o, y) => new THREE.Vector3(cx + dx * u + ax * o, y, cz + dz * u + az * o);
+        for (const o of [-9, 9]) for (const [u0, u1] of [[-46, -w / 2 + 10], [46, w / 2 - 10]]) { // the chains: tower top down to the deck and up to the shore tower
+          let prev = V(u0, o, 44);
+          for (let k = 1; k <= 8; k++) { const t = k / 8, pt = V(u0 + (u1 - u0) * t, o, 44 + (26 - 44) * t - 24 * Math.sin(Math.PI * t)); beam(W, prev, pt, 1.2, 0x5a6a78); prev = pt; }
+        }
+        W.collider({ type: 'box', x: cx, y: 44, z: cz, hx: 8, hy: 3, hz: 30, rot });
+        W.collider({ type: 'box', x: T1[0], y: 33, z: T1[1], hx: 10, hy: 37, hz: 8, rot }); W.collider({ type: 'box', x: T2[0], y: 33, z: T2[1], hx: 10, hy: 37, hz: 8, rot });
+      }
+    }
+    // ---- the Tower of London: the White Tower with four capped turrets, inner and outer curtain walls with towers, the dry moat ----
+    { const [x, z] = P.tower, g = W.height(x, z), at = (e, n) => [x + e * EX[0] + n * NO[0], z + e * EX[1] + n * NO[1]], C = 0xd8d2c2;
+      W.add('box', 'stone', x, g + 14, z, 36, 28, 32, E, C);
+      for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const [px, pz] = at(u * 17, v * 15); W.add(u > 0 && v > 0 ? 'cyl' : 'box', 'stone', px, g + 16, pz, 7, 32, 7, E, C, false); W.add('sphere', 'stone', px, g + 33, pz, 6, 5, 6, 0, 0x4a5458, false); W.add('cylLo', 'gold', px, g + 37, pz, .4, 3, .4, 0, 0xffffff, false); }
+      for (const [hw, hh, wh] of [[78, 70, 11], [112, 102, 8]]) {
+        for (const [e, n, l, rr] of [[0, hh, hw * 2, E], [0, -hh, hw * 2, E], [hw, 0, hh * 2, NS], [-hw, 0, hh * 2, NS]]) { const [px, pz] = at(e, n); W.add('box', 'stone', px, g + wh / 2, pz, l, wh, 4, rr, 0xb8b0a0, false); }
+        for (const [e, n] of [[hw, hh], [hw, -hh], [-hw, hh], [-hw, -hh], [0, hh], [0, -hh], [hw, 0], [-hw, 0]]) { const [px, pz] = at(e, n); W.add('cyl', 'stone', px, g + wh / 2 + 2, pz, 12, wh + 4, 12, 0, 0xb8b0a0, false); }
+      }
+      { for (const [e, n, l, rr] of [[0, 122, 250, E], [0, -122, 250, E], [128, 0, 250, NS], [-128, 0, 250, NS]]) { const [px, pz] = at(e, n); W.add('box', 'leaf', px, g + .2, pz, l, .8, 18, rr, 0x3e5a32, false); } } // the moat (drained, grass)
     }
     // Battersea Power Station: brick hall and four white chimneys
     { const [x, z] = P.battersea, g = W.height(x, z);
       W.add('box', 'building', x, g + 25, z, 160, 50, 100, E, 0x8a5a44);
       for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) W.add('cyl', 'stone', x + Math.cos(E) * u * 76 + Math.sin(E) * v * 46, g + 50 + 50, z - Math.sin(E) * u * 76 + Math.cos(E) * v * 46, 8, 100, 8, 0, 0xeae6dc);
     }
-    // the docks: cranes along the quays, ships at berth; gasholders at Beckton
-    { const cranes = [];
-      for (const [bx, bz, hx, hz, a] of _ldB ?? londonBasins()) for (let k = -hx + 40; k < hx; k += 90) {
-        const c = Math.cos(a), s = Math.sin(a), x = bx + c * k + s * (hz + 12), z = bz - s * k + c * (hz + 12), g = Math.max(0, W.height(x, z));
-        W.add('box', 'metal', x, g + 12, z, 6, 24, 6, a, 0x4a4440);
-        const piv = new THREE.Group(); piv.position.set(x, g + 26, z);
-        const boom = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.5, 40), new THREE.MeshStandardMaterial({ color: 0x5a4a40, roughness: .7 })); boom.position.z = 14; piv.add(boom); W.scene.add(piv); cranes.push(piv);
-        if (r() < .4) W.add('box', 'metal', bx + c * k + s * (hz - 14), 4, bz - s * k + c * (hz - 14), 70, 10, 13, a, 0x3a3e44, false);
-      }
-      W.animate((dt, t) => cranes.forEach((p, i) => { p.rotation.y = Math.sin(t * .1 + i * 1.3) * 1.4 + i; }));
-      for (const [bx, bz] of _ldB ?? londonBasins()) if (r() < .7) burning.push([bx + (r() - .5) * 300, 18, bz + (r() - .5) * 200, 12 + r() * 10]);
-    }
+    // Buckingham Palace and the Mall; Nelson's Column in Trafalgar Square
+    { const [x, z] = P.buckingham, g = W.height(x, z); W.add('box', 'building', x, g + 12, z, 30, 24, 110, E, 0xd0c8b4); { const [wx2, wz2] = ldAt(P.buckingham, -45, 0); W.add('box', 'building', wx2, g + 11, wz2, 60, 22, 18, E, 0xc8c0ac, false); }
+      const [tx, tz] = P.trafalgar, gt = W.height(tx, tz); W.add('cylLo', 'stone', tx, gt + 26, tz, 3, 46, 3, 0, 0xd0c8b4); W.add('box', 'stone', tx, gt + 4, tz, 9, 8, 9, E, 0xb8b0a0, false); W.add('cylLo', 'stone', tx, gt + 51, tz, 1.4, 5, 1.4, 0, 0x6a6a60, false); }
+    // gasholders at Beckton
     { const [x, z] = P.beckton; for (let k = 0; k < 5; k++) { const gx = x + (k % 3) * 90, gz = z + Math.floor(k / 3) * 90, g = W.height(gx, gz); W.add('cyl', 'metal', gx, g + 25, gz, 70, 50, 70, 0, 0x5a5048); W.add('cyl', 'metal', gx, g + 52, gz, 74, 3, 74, 0, 0x3a3430, false); } }
     // Alexandra Palace and its television mast
     { const [x, z] = P.allypally, g = W.height(x, z); W.add('box', 'building', x, g + 14, z, 260, 28, 40, E, 0xb8a890); W.add('box', 'metal', x + 60, g + 28 + 40, z, 6, 80, 6, E, 0x6a6a6a); W.add('sphere', 'blink', x + 60, g + 112, z, 4, 4, 4, 0, 0xffffff, false); }
-    // anti-aircraft guns in Hyde Park
-    { const [x, z] = P.hydepark; for (let k = 0; k < 6; k++) { const gx = x + (k % 3) * 40 - 40, gz = z + Math.floor(k / 3) * 40, g = W.height(gx, gz); W.add('cyl', 'stone', gx, g + 1, gz, 14, 2, 14, 0, 0x6a6a5a, false); W.add('cylLo', 'metal', gx, g + 4, gz + 3, 1, 9, 1, 0, 0x2a2a2a, false); } }
-    // barrage balloons on their cables over the City, the docks and the river
-    { const geo = new THREE.SphereGeometry(1, 14, 10); geo.scale(1, 1, 2.2);
-      const fin = new THREE.BoxGeometry(.1, 1, 1.2), mat = new THREE.MeshStandardMaterial({ color: 0xa8a8a0, roughness: .6, metalness: .2 }), cab = new THREE.MeshBasicMaterial({ color: 0x1a1a1a });
-      const pts = [P.stpauls, P.westindia, P.royaldocks, P.towerbridge, P.parliament, P.surrey, P.greenwich, P.woolwich, P.beckton, P.victoriapark];
-      for (let k = 0; k < 64; k++) {
-        const [px, pz] = pts[k % pts.length], x = px + (r() - .5) * 3200, z = pz + (r() - .5) * 3200, g = Math.max(0, W.height(x, z)), y = g + 300 + r() * 600;
-        if (nearSector(x, z, 600)) continue;
-        const grp = new THREE.Group(); grp.position.set(x, y, z);
-        const b = new THREE.Mesh(geo, mat); b.scale.setScalar(9); grp.add(b);
-        for (let e = 0; e < 3; e++) { const fm = new THREE.Mesh(fin, mat); fm.scale.setScalar(9); fm.position.z = -18; fm.rotation.z = e * 2.094; fm.position.x = Math.sin(e * 2.094) * 6; fm.position.y = Math.cos(e * 2.094) * 6; grp.add(fm); }
-        const cable = new THREE.Mesh(new THREE.CylinderGeometry(.25, .25, y - g, 4), cab); cable.position.y = -(y - g) / 2; grp.add(cable);
-        W.scene.add(grp); W.collider({ type: 'sphere', x, y, z, hx: 14, hy: 14, hz: 14, rot: 0 });
-        const ph = r() * 6; W.animate((dt, t) => { grp.rotation.y = Math.sin(t * .05 + ph) * .6 + ph; b.position.y = Math.sin(t * .4 + ph) * 2; });
+    // the Embankment: dark stone river walls along the Thames through the centre
+    { const pts = f.G.rivers[0].pts;
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const [ax, az, w0] = pts[k], [bx2, bz2, w1] = pts[k + 1], mx = (ax + bx2) / 2, mz = (az + bz2) / 2;
+        if (Math.hypot(mx - spx, mz - spz) > 7500) continue;
+        const dx = bx2 - ax, dz = bz2 - az, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, ww = (w0 + w1) / 4, rot = Math.atan2(dx, dz) + Math.PI / 2;
+        for (const s of [-1, 1]) { const x = mx + nx * s * (ww + 1), z = mz + nz * s * (ww + 1); W.add('box', 'stone', x, 1, z, l + 4, 7, 3.5, rot, 0x3e3a38, false); }
       }
     }
-    // searchlights sweep the sky from the parks and the river banks
-    searchlights(W, Array.from({ length: 22 }, (_, k) => { const [px, pz] = [P.hydepark, P.regents, P.victoriapark, P.greenwich, P.woolwich, P.beckton, P.epping, P.allypally][k % 8]; const x = px + (r() - .5) * 1600, z = pz + (r() - .5) * 1600; return [x, Math.max(0, W.height(x, z)) + 3, z]; }), 0xe8f0ff);
-    fires(W, burning, { puffs: 7, lit: 0x7a4a34, shade: 0x1a1414 });
+    // park trees: planes along the park edges and clumps inside
+    for (const [px, pz, a, b] of _ldP ??= ldParks()) for (let k = 0; k < (a * b) / 2200; k++) {
+      const t = r() * 6.28, q = Math.sqrt(r()), e = Math.cos(t) * a * (r() < .5 ? .96 : q), n = Math.sin(t) * b * (r() < .5 ? .96 : q), x = px + e * EX[0] + n * NO[0], z = pz + e * EX[1] + n * NO[1], g = W.height(x, z);
+      if (g < 2) continue; const s = 12 + r() * 8; W.add('blob', 'leaf', x, g + s * .55, z, s, s * 1.05, s, r() * 6, r() < .5 ? 0x4a6a3a : 0x587a44, false);
+    }
+    // anti-aircraft gun sites: Hyde Park, the Thames marshes, Woolwich (sandbagged pits with the guns pointing up)
+    const aa = [ldAt(P.hydepark, 200, 140), ldAt(P.dagenham, 600, -600), ldAt(P.woolwich, 300, -350), ldAt(P.beckton, 900, -500)];
+    for (const [ax, az] of aa) for (let k = 0; k < 6; k++) { const gx = ax + (k % 3) * 40 - 40, gz = az + Math.floor(k / 3) * 40, g = W.height(gx, gz); W.add('cyl', 'stone', gx, g + 1, gz, 14, 2, 14, 0, 0x7a6e56, false); W.add('cylLo', 'metal', gx, g + 4, gz + 3, 1, 9, 1, 0, 0x2a2a2a, false); }
+    ldFlak(W, aa.map(([x, z]) => [x, W.height(x, z) + 6, z]), [[spx, spz, 2600], [...P.westindia, 2400], [...P.royaldocks, 2400], [...P.parliament, 2000]], r);
+
+    // ---- the fires and smoke ----
+    for (const [bx, bz] of _ldB ?? londonBasins()) for (let k = 0; k < 2; k++) { const x = bx + (r() - .5) * 500, z = bz + (r() - .5) * 400, g = Math.max(0, W.height(x, z)); cols.push([x, g + 15, z, 22, 260 + r() * 140]); }
+    for (const [hx, hz, hr, hk] of hot) for (let k = 0; k < Math.round(hk * 8); k++) { const x = hx + (r() - .5) * hr, z = hz + (r() - .5) * hr, g = W.height(x, z); if (g < 2) continue; cols.push([x, g + 12, z, 14 + r() * 8, 160 + r() * 200]); }
+    while (burning.length > 1400) burning.splice(Math.floor(r() * burning.length), 1);
+    W.fireStats = { fires: burning.length, columns: cols.length, sprites: ldFires(W, burning, cols, r) };
+    // the warm glow over the burning East End and the docks
+    ldSprites(W, [[...P.westindia, 5200, 2200, 0xff5a20, .14, .05], [...P.royaldocks, 4800, 2000, 0xff5a20, .12, .05], [...P.surrey, 3600, 1600, 0xff6020, .12, .05], [spx, spz, 3000, 1400, 0xff6a2a, .1, .05]].map(([x, z, sx, sy, c, k, fl]) => [x, 350, z, sx, sy, c, k, fl]), 'glow', { order: -1, fogK: .25, near: 1500 }); // drawn before the clouds, so the cloud deck is not tinted by it
+    // firelight on the buildings and the water: a few broad warm lights over the worst fires
+    for (const [x, z, I] of [[...P.westindia, 1], [...P.surrey, .8], [...P.royaldocks, .9], [spx, spz, .8]]) { const L = new THREE.PointLight(0xff7030, 2.2 * I, 2600, .9); L.position.set(x, 180, z); W.scene.add(L); }
+
+    // ---- RAF Biggin Hill and North Weald at dusk: hooded lamps, glows round the huts and the watch office, sandbagged flak pits ----
+    { const lamps = [], pools = [];
+      const hut = (x, y, z, rot) => { const g = new THREE.CylinderGeometry(5, 5, 18, 12, 1, false, -Math.PI / 2, Math.PI); g.rotateX(-Math.PI / 2); g.rotateY(rot); g.translate(x, y, z); W.geo(g, 'stone', 0xa8ae9c); const e = new THREE.BoxGeometry(10, 5, .4); e.translate(0, 2.5, 9); e.rotateY(rot); e.translate(x, y, z); W.geo(e, 'stone', 0x5a4a3a); };
+      const pit = (x, y, z) => { const ring = new THREE.CylinderGeometry(8, 8.5, 1.8, 16, 1, true); ring.translate(x, y + .9, z); W.geo(ring, 'stone', 0x9a8a62);
+        const gun = new THREE.CylinderGeometry(.35, .35, 7, 6); gun.rotateX(-.9); gun.translate(x, y + 3.2, z + 1.5); W.geo(gun, 'metal', 0x2a2a28);
+        pools.push([x, y + .3, z, 34, 34, 0xff8a3a, .34, .15]); lamps.push([x, y + 2.2, z, 9, 6, 0xff9040, .55, .2]); };
+      for (const [bxx, bzz, s] of [[0, -11200, 1], [0, 11200, -1]]) {
+        const gy = W.height(bxx, bzz) + .5, Wp = (lx, lz) => [bxx + s * lx, bzz + s * lz];
+        // the kit's own huts, watch office and hangars (local frame), lit by hooded lamps
+        for (const [lx, lz] of [[330, 345], [378, 345], [330, 400], [378, 400], [200, -325], [215, -355], [345, -110], [345, 0], [345, 110], [240, -230], [240, 230]]) {
+          const [x, z] = Wp(lx, lz); lamps.push([x, gy + 5, z, 7, 7, 0xffc070, .9, .05]); pools.push([x, gy + .2, z, 48, 48, 0xffa050, .3, 0]);
+        }
+        // a dispersal site in the grass west of the runway (the kit's local frame): two rows of Nissen huts with lamps, sandbagged flak pits
+        for (let k = 0; k < 8; k++) { const [x, z] = Wp(-78 - (k % 2) * 34, -150 + Math.floor(k / 2) * 44); hut(x, gy - .3, z, Math.PI / 2); if (k % 2 === 0) { const [lx2, lz2] = Wp(-95, -150 + Math.floor(k / 2) * 44 + 14); lamps.push([lx2, gy + 4.5, lz2, 7, 7, 0xffc070, .9, .05]); pools.push([lx2, gy + .2, lz2, 46, 46, 0xffa050, .34, 0]); } }
+        for (const [lx, lz] of [[-150, -230], [-160, 60], [-140, 250]]) { const [x, z] = Wp(lx, lz); pit(x, gy, z); }
+        pools.push([bxx, gy + .15, bzz, 1400, 2300, 0x7a90c8, .05, 0]); // pale moonlight wash over the field
+      }
+      ldSprites(W, lamps, 'glow', { order: 4 }); ldSprites(W, pools, 'flat');
+    }
+    // ---- barrage balloons: about 50 silver-grey balloons in loose rows, 450-1500 m up, on one merged cable mesh ----
+    { const env = new THREE.SphereGeometry(1, 14, 10); env.scale(4.2, 4.2, 11); const fin = new THREE.BoxGeometry(.25, 4.6, 5); fin.translate(0, 3.6, -9.5);
+      const fins = mergeGeometries([0, 1, 2].map(e => fin.clone().rotateZ(e * 2.094 + Math.PI)));
+      const geo = mergeGeometries([env, fins].map(g => { const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('uv'); return q; }));
+      const cnt = geo.attributes.position.count, cc = new Float32Array(cnt * 3);
+      for (let k = 0; k < cnt; k++) { const ny = geo.attributes.normal.getY(k), t = clamp01(-ny); cc.set([.78 + .2 * t, .76 + .02 * t, .74 - .2 * t], k * 3); } // warm firelit undersides
+      geo.setAttribute('color', new THREE.BufferAttribute(cc, 3));
+      const mat = new THREE.MeshStandardMaterial({ color: 0xb8b8b4, roughness: .55, metalness: .25, vertexColors: true, emissive: 0x2a1610 });
+      const rows = [[spx, spz], P.westindia, P.royaldocks, P.towerbridge, P.parliament, P.surrey, P.greenwich, P.woolwich, P.victoriapark, ldAt(P.stpauls, 1800, 400)];
+      const B = [];
+      for (const [px, pz] of rows) { const a = r() * 6.28; for (let k = 0; k < 5; k++) { const x = px + Math.cos(a) * (k - 2) * 520 + (r() - .5) * 260, z = pz - Math.sin(a) * (k - 2) * 520 + (r() - .5) * 260; if (nearSector(x, z, 600)) continue; const g = Math.max(0, W.height(x, z)); B.push([x, g + 450 + r() * 1050, z, g, r() * 6.28]); } }
+      const im = new THREE.InstancedMesh(geo, mat, B.length), M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), V = new THREE.Vector3(), S1 = new THREE.Vector3(2.4, 2.4, 2.4), Y = new THREE.Vector3(0, 1, 0);
+      const cp = new Float32Array(B.length * 6);
+      B.forEach(([x, y, z, g, h], i) => { cp.set([x, g, z, x, y - 6, z], i * 6); W.collider({ type: 'sphere', x, y, z, hx: 16, hy: 16, hz: 16, rot: 0 }); });
+      const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(cp, 3));
+      W.scene.add(new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: 0x2a2624, transparent: true, opacity: .2 })));
+      im.frustumCulled = false; W.scene.add(im);
+      W.animate((dt, t) => { B.forEach(([x, y, z, g, h], i) => { im.setMatrixAt(i, M4.compose(V.set(x, y + Math.sin(t * .4 + h) * 2, z), Q4.setFromAxisAngle(Y, Math.sin(t * .05 + h) * .5 + h), S1)); }); im.instanceMatrix.needsUpdate = true; });
+      W.balloonCount = B.length;
+    }
+    // ---- searchlights: coned groups over the City and the docks, sweeping beams from the parks and the river banks ----
+    { const L = (p, n, sp) => Array.from({ length: n }, () => { const x = p[0] + (r() - .5) * sp, z = p[1] + (r() - .5) * sp; return [x, Math.max(0, W.height(x, z)) + 3, z]; });
+      ldSearch(W, [
+        { lamps: L(ldAt(P.stpauls, 1200, 900), 4, 1400), cone: [spx, spz, 0, .05, 0] },
+        { lamps: L(P.victoriapark, 3, 1200), cone: [...P.westindia, 0, .06, 2] },
+        { lamps: L(P.greenwich, 3, 1200), cone: [...P.surrey, 0, .045, 4] },
+        { lamps: [...L(P.hydepark, 2, 1400), ...L(P.regents, 2, 1000), ...L(P.woolwich, 2, 1400), ...L(P.beckton, 2, 1400), ...L(P.allypally, 2, 1200), ...L(P.epping, 2, 1600)] },
+      ], 980);
+    }
     riverBoats(W, f.G.rivers[0], 18, 35, 'barge');
   },
 };

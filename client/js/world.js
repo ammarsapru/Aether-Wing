@@ -185,9 +185,9 @@ export function gateGeo(w, h, d, holes, segs = 10) {
 // panes and 3.5 m mullions on glass (default 0 keeps the original look exactly)
 function windowShader(m, night, pal = {}, glass = false) {
   m.userData.uNight = { value: night };
-  const uDay = { value: pal.winDay ?? .68 }, uStyle = { value: pal.winStyle ?? 0 }, uGlass = { value: glass ? 1 : 0 };
+  const uDay = { value: pal.winDay ?? .68 }, uStyle = { value: pal.winStyle ?? 0 }, uGlass = { value: glass ? 1 : 0 }, uLit = { value: pal.winLit ?? .5 };
   m.onBeforeCompile = sh => {
-    sh.uniforms.uNight = m.userData.uNight; sh.uniforms.uWinDay = uDay; sh.uniforms.uWinStyle = uStyle; sh.uniforms.uGlass = uGlass;
+    sh.uniforms.uNight = m.userData.uNight; sh.uniforms.uWinDay = uDay; sh.uniforms.uWinStyle = uStyle; sh.uniforms.uGlass = uGlass; sh.uniforms.uWinLit = uLit;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 wq = vec4(transformed, 1.0); mat3 nm = mat3(modelMatrix);
@@ -195,7 +195,7 @@ function windowShader(m, night, pal = {}, glass = false) {
           wq = instanceMatrix * wq; nm = nm * mat3(instanceMatrix);
         #endif
         vWP = (modelMatrix * wq).xyz; vWN = normalize(nm * objectNormal);`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uNight; uniform float uWinDay; uniform float uWinStyle; uniform float uGlass;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uNight; uniform float uWinDay; uniform float uWinStyle; uniform float uGlass; uniform float uWinLit;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         vec3 an = abs(vWN);
         if (an.y < 0.5) {
@@ -206,7 +206,7 @@ function windowShader(m, night, pal = {}, glass = false) {
           float win = step(0.16, f.x) * step(f.x, 0.84) * step(0.2, f.y) * step(f.y, 0.86);
           float far = mix(smoothstep(0.1, 0.3, fw), smoothstep(0.25, 0.6, fw), uWinStyle);
           float rnd = fract(sin(dot(id + floor(vWP.xz / 40.0) * 7.0, vec2(12.9898, 78.233))) * 43758.5453);
-          float lit = mix(win * step(0.5, rnd), 0.16, far);
+          float lit = mix(win * step(1.0 - uWinLit, rnd), 0.32 * uWinLit, far); // pal.winLit: share of windows lit at night (default .5)
           float band = step(0.2, f.y) * step(f.y, 0.86) * 0.72; // the storeys as stripes when the windows blur
           win = mix(win, mix(0.5, mix(band, 0.5, smoothstep(0.35, 0.7, fwidth(g.y))), uWinStyle), far);
           diffuseColor.rgb *= mix(1.0, uWinDay, win);
@@ -275,9 +275,9 @@ export class World {
     const P = this.pal, col = h => new THREE.Color(h);
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { uSun: { value: SUN_DIR }, uZen: { value: col(P.zen) }, uMid: { value: col(P.mid) }, uHor: { value: col(P.hor) }, uHorSun: { value: col(P.horSun) }, uLow: { value: col(P.fog) }, uToon: toonOn },
+      uniforms: { uSun: { value: SUN_DIR }, uZen: { value: col(P.zen) }, uMid: { value: col(P.mid) }, uHor: { value: col(P.hor) }, uHorSun: { value: col(P.horSun) }, uLow: { value: col(P.fog) }, uToon: toonOn, uBand: { value: P.skyBand ?? 1 } },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
-      fragmentShader: `uniform vec3 uSun, uZen, uMid, uHor, uHorSun, uLow; uniform float uToon; varying vec3 vD;
+      fragmentShader: `uniform vec3 uSun, uZen, uMid, uHor, uHorSun, uLow; uniform float uToon, uBand; varying vec3 vD;
         vec3 grad(float h, float sa){
           vec3 hor = mix(uHor, uHorSun, pow(sa, 3.0) * (1.0 - smoothstep(0.0, 0.35, h)));
           vec3 c = h > 0.0 ? mix(hor, uMid, smoothstep(0.0, 0.28, h)) : mix(hor, uLow, smoothstep(0.0, -0.08, h));
@@ -292,7 +292,7 @@ export class World {
             // painted sky: flat value bands with soft edges and a stepped sun halo instead of a Gaussian
             float hn = normalize(vD).y, hk = max(hn, 0.0) * 9.0;
             float hb = (floor(hk) + smoothstep(0.8, 1.0, fract(hk)) + 0.5) / 9.0;
-            c = mix(c, grad(h > 0.0 ? hb : h, sa), 0.55);
+            c = mix(c, grad(h > 0.0 ? hb : h, sa), 0.55 * uBand);
             float sn = max(dot(normalize(vD), uSun), 0.0);
             c += uHorSun * (smoothstep(0.955, 0.958, sn) * 0.08 + smoothstep(0.985, 0.9865, sn) * 0.1 + pow(sn, 12.0) * 0.12) + vec3(1.0) * smoothstep(0.9972, 0.9976, sn) * 0.3 + vec3(1.0) * smoothstep(0.9993, 0.9995, sn) * 5.0;
           } else
@@ -663,12 +663,13 @@ export class World {
     const tex = cloudTexture();
     const r = rng(5);
     const list = [];
-    for (let c = 0; c < CL.n; c++) {
-      const cx = (r() - .5) * 32000, cz = (r() - .5) * 28000, cy = CL.alt + r() * 1400;
-      const puffs = 5 + Math.floor(r() * 7), size = 450 + r() * 550;
+    const at = CL.at ?? []; // CL.at: extra clusters placed at [x, z] (after the random ones, so the random draw is unchanged)
+    for (let c = 0; c < CL.n + at.length; c++) {
+      const cx = c < CL.n ? (r() - .5) * 32000 : at[c - CL.n][0] + (r() - .5) * 600, cz = c < CL.n ? (r() - .5) * 28000 : at[c - CL.n][1] + (r() - .5) * 600, cy = CL.alt + r() * (CL.spread ?? 1400);
+      const puffs = 5 + Math.floor(r() * 7), size = 450 + r() * 550, fl = CL.flat ?? 1; // CL.spread: altitude range; CL.flat: puff height factor (sheets of stratus below 1)
       for (let i = 0; i < puffs; i++) {
         const sc = size * (0.8 + r() * .9);
-        list.push([cx + (r() - .5) * size * 2.2, cy + (r() - .3) * size * .5, cz + (r() - .5) * size * 1.6, sc * 1.4, sc, .9 + r() * .1]);
+        list.push([cx + (r() - .5) * size * 2.2 / Math.sqrt(fl), cy + (r() - .3) * size * .5 * fl, cz + (r() - .5) * size * 1.6 / Math.sqrt(fl), sc * 1.4 / Math.sqrt(fl), sc * fl, .9 + r() * .1]);
       }
     }
     if (CL.mist) for (let i = 0; i < CL.mist; i++) { const sc = 800 + r() * 900; list.push([(r() - .5) * 30000, 120 + r() * 160, (r() - .5) * 28000, sc * 2.8, sc * .35, .9]); }
@@ -681,14 +682,18 @@ export class World {
     g.setAttribute('iPos', new THREE.InstancedBufferAttribute(ip, 3));
     g.setAttribute('iScale', new THREE.InstancedBufferAttribute(is, 2));
     g.setAttribute('iShade', new THREE.InstancedBufferAttribute(ish, 1));
+    // CL.under: clouds lit from below (fires): undersides go from CL.lit to CL.under near the CL.glow points [x, z, r], tops CL.shade
+    const iw = new Float32Array(list.length);
+    if (CL.under) list.forEach((c, i) => { let w = 0; for (const [gx, gz, gr, gk = 1] of CL.glow ?? []) w = Math.max(w, gk * (1 - smooth(gr * .35, gr, Math.hypot(c[0] - gx, c[2] - gz)))); iw[i] = w; });
+    g.setAttribute('iWarm', new THREE.InstancedBufferAttribute(iw, 1));
     g.instanceCount = g.userData.n = list.length;
     const mat = new THREE.ShaderMaterial({
       fog: true, transparent: true, depthWrite: false,
-      uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: tex }, uLit: { value: new THREE.Color(CL.lit) }, uShade: { value: new THREE.Color(CL.shade) } }]), uToon: toonOn },
-      vertexShader: `attribute vec3 iPos; attribute vec2 iScale; attribute float iShade; varying vec2 vUv; varying float vShade; varying float vNear; varying float vFar;
+      uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: tex }, uLit: { value: new THREE.Color(CL.lit) }, uShade: { value: new THREE.Color(CL.shade) }, uUnder: { value: new THREE.Color(CL.under ?? 0) } }]), uToon: toonOn },
+      vertexShader: `attribute vec3 iPos; attribute vec2 iScale; attribute float iShade; attribute float iWarm; varying vec2 vUv; varying float vShade; varying float vNear; varying float vFar; varying float vWarm;
         #include <fog_pars_vertex>
         void main(){
-          vUv = uv; vShade = iShade;
+          vUv = uv; vShade = iShade; vWarm = iWarm;
           vec3 toCam = cameraPosition - iPos; float d = length(toCam); toCam /= d;
           vec3 right = normalize(cross(vec3(0.0,1.0,0.0), toCam) + vec3(1e-4,0.0,0.0));
           vec3 up = normalize(cross(toCam, right));
@@ -699,25 +704,34 @@ export class World {
           gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
         }`,
-      fragmentShader: `uniform sampler2D uMap; uniform vec3 uLit, uShade; uniform float uToon; varying vec2 vUv; varying float vShade; varying float vNear; varying float vFar;
+      fragmentShader: `uniform sampler2D uMap; uniform vec3 uLit, uShade, uUnder; uniform float uToon; varying vec2 vUv; varying float vShade; varying float vNear; varying float vFar; varying float vWarm;
         #include <fog_pars_fragment>
-        void main(){ vec4 t = texture2D(uMap, vUv); vec3 c = mix(uShade, uLit, smoothstep(0.55, 1.0, t.r)) * vShade;
+        void main(){ vec4 t = texture2D(uMap, vUv);
+          vec3 L0 = uShade, L1 = uLit;
+          vec3 c = mix(L0, L1, smoothstep(0.55, 1.0, t.r)) * vShade;
           float a = t.a * 0.85;
           if (uToon > 0.5 && vFar > 0.0) {
             // cel cloud (eases back to soft when the camera is inside or right next to a puff)
             // three flat tones, a cool violet shade, a darker wash at the edge and a harder silhouette
             vec3 c0 = c; float a0 = a;
             float band = t.r < 0.6 ? 0.0 : (t.r < 0.8 ? 0.55 : 1.0);
-            c = mix(uShade * vec3(0.9, 0.9, 1.06), uLit, band) * vShade;
+            c = mix(L0 * vec3(0.9, 0.9, 1.06), L1, band) * vShade;
             float rim = smoothstep(0.1, 0.2, t.a) - smoothstep(0.22, 0.4, t.a);
             c = mix(c, uShade * vec3(0.7, 0.7, 0.84), rim * 0.55);
             a = smoothstep(0.08, 0.28, t.a) * 0.92;
             c = mix(c0, c, vFar); a = mix(a0, a, vFar);
           }
+          #ifdef UNDER
+            // lit from below (fires): the lower part of each puff takes the under colour near the glow points, a grey-blue elsewhere
+            float ub = 1.0 - smoothstep(0.16, 0.58, vUv.y);
+            if (uToon > 0.5) ub = mix(ub, 1.0 - smoothstep(0.3, 0.42, vUv.y), vFar); // one soft cel step
+            c = mix(c, mix(uLit * 1.2, uUnder, vWarm) * vShade, ub * (0.45 + 0.35 * vWarm));
+          #endif
           gl_FragColor = vec4(c, a * vNear);
           #include <fog_fragment>
         }`,
     });
+    if (CL.under) mat.defines = { UNDER: 1 };
     const m = new THREE.Mesh(g, mat); m.frustumCulled = false;
     this.scene.add(m); this.cloudGroup = m;
   }
