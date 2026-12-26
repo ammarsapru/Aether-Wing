@@ -1,32 +1,32 @@
-import { view, pt, local } from './view.js?v=128';
+import { view, pt, local } from './view.js?v=129';
 // Team sortie, up to 20 v 20: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=128';
-import { registerCustom, cleanCustom } from './custom.js?v=128';
+import { battleModel, useCustomModel } from './models.js?v=129';
+import { registerCustom, cleanCustom } from './custom.js?v=129';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=128';
-import { FX } from './fx.js?v=128';
-import { PlaneLOD } from './lod.js?v=128';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=128';
-import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=128';
-import { startEngine, flightAudio, machOf } from './flightaudio.js?v=128';
-import { callout, hush } from './voice.js?v=128';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=128';
-import { makeMode, botRole, seatUsed } from './modes.js?v=128';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=128';
-import { ARSENAL } from './arsenal.js?v=128';
-import { GroundForce, GroundView, PADS } from './ground.js?v=128';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=128';
-import { Landing } from './landing.js?v=128';
-import { NetSync } from './netsync.js?v=128';
-import { cmProgram, cmLength } from './cm.js?v=128';
-import { hudStyle } from './hudstyle.js?v=128';
-import { Hud } from './hud.js?v=128';
-import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=128';
-import { engineOf } from './traits.js?v=128';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=128';
-import { MedalTracker, drawMedal } from './medals.js?v=128';
+import { World, SECTORS, SUN_DIR } from './world.js?v=129';
+import { FX } from './fx.js?v=129';
+import { PlaneLOD } from './lod.js?v=129';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=129';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=129';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=129';
+import { callout, hush } from './voice.js?v=129';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=129';
+import { makeMode, botRole, seatUsed } from './modes.js?v=129';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=129';
+import { ARSENAL } from './arsenal.js?v=129';
+import { GroundForce, GroundView, PADS } from './ground.js?v=129';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=129';
+import { Landing } from './landing.js?v=129';
+import { NetSync } from './netsync.js?v=129';
+import { cmProgram, cmLength } from './cm.js?v=129';
+import { hudStyle } from './hudstyle.js?v=129';
+import { Hud } from './hud.js?v=129';
+import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=129';
+import { engineOf } from './traits.js?v=129';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=129';
+import { MedalTracker, drawMedal } from './medals.js?v=129';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -52,7 +52,7 @@ const ROLL_LEAD = .1, ROLL_GAIN = 5;   // mouse-aim roll: anticipate the roll la
 const ROLL_COORD = 1;                   // share of the roll flown about the flight path (sideslip-free roll)
 const ROLL_STOP = 20;                   // stick centred: roll-rate decay (1/s, × resp; was 14: ~12 deg coasting after a key tap)
 const PITCH_LEAD = .5, PITCH_GAIN = 7.2; // AoA loop: fraction of the pitch lag anticipated (damps nose bob), gain (was 5)
-const DECOY_K = .65, CAM_LEAN = .4, G_ONSET = .7, ARCADE_DRAG = .015, ARCADE_G = .75; // s for the pull to build to the G limit; speed cost of the game-feel turn rate (per s, full pull); that turn rate as a share of the jet's own max-G turn rate (so each jet keeps its character)
+const BOMB_PROX = 28, DECOY_K = .65, CAM_LEAN = .4, G_ONSET = .7, ARCADE_DRAG = .015, ARCADE_G = .75; // s for the pull to build to the G limit; speed cost of the game-feel turn rate (per s, full pull); that turn rate as a share of the jet's own max-G turn rate (so each jet keeps its character)
 const COBRA_QN = .62, COBRA_AOA = 1.95; // cobra entry: below this fraction of corner-speed dynamic pressure; nose to ~112 deg AoA
 // flight-model scratch vectors (fly() only): body axes, velocity dir, lift/side dirs, accel, path rotation
 const fF = V(), fU = V(), fL = V(), fV = V(), fLd = V(), fSd = V(), fA = V(), fW = V(), fQ = new THREE.Quaternion(), fQ2 = new THREE.Quaternion();
@@ -1429,6 +1429,9 @@ export class Battle {
     const gnd = K?.ag || m.rocket; // ground-attack stores and rockets: hit units directly, blast on impact
     if (gnd && m.life > 0 && !m.hit && this.ground.any) {
       if (this.ground.hitTest(prev, m.pos, m.team, K?.ag ? 2 : 1) || (m.target?.isUnit && m.pos.distanceTo(m.target.pos) < 7)) m.life = 0;
+      // free-fall bombs carry a proximity (airburst) fuze: passing within ~28 m of an enemy unit sets them off, so a
+      // run that's a little wide over a hilltop target doesn't sail past the crest and burst far down the slope
+      else if (K?.ag === 'bomb' && m.t > 1) { for (const u of this.ground.units) if (u.alive && u.team !== m.team && u.pos.distanceToSquared(m.pos) < BOMB_PROX * BOMB_PROX) { m.life = 0; break; } }
     }
     if (m.life > 0 && (m.pos.y < this.world.height(m.pos.x, m.pos.z) || this.world.collide(m.pos))) m.life = 0;
     if (m.life <= 0) {

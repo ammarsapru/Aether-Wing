@@ -2,11 +2,11 @@
 // air-to-ground missiles, SAM launches, ground lock, CCIP and the airbase rearm. Game logic only (plain data
 // on planes, units and projectiles); installed onto Battle.prototype by battle.js.
 import * as THREE from 'three';
-import { WEAPONS, AG, ammoFor } from './weapons.js?v=128';
-import { ARSENAL } from './arsenal.js?v=128';
-import { UNIT } from './ground.js?v=128';
-import { BAY_T } from './data.js?v=128';
-import { sfx } from './audio.js?v=128';
+import { WEAPONS, AG, ammoFor } from './weapons.js?v=129';
+import { ARSENAL } from './arsenal.js?v=129';
+import { UNIT } from './ground.js?v=129';
+import { BAY_T } from './data.js?v=129';
+import { sfx } from './audio.js?v=129';
 
 const V = () => new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
@@ -236,11 +236,16 @@ export const Arms = {
   // Continuously computed impact point of a bomb released now (drag included).
   ccip(p) {
     const pos = a1.copy(p.pos), vel = a2.copy(UP).applyQuaternion(p.q).multiplyScalar(-EJECT).add(p.vel), cd = AGK.bomb.cd, W = this.world;
-    let t = 0;
+    let t = 0; const AT = p.bombArm?.T, ay = AT ? AT.pos.y + 4 : null, aimP = (p._bombAimP ??= V()); let aimSet = false;
     for (; t < 40; t += CCIP_DT) {
-      const sp = vel.length(); vel.y -= 9.8 * CCIP_DT; vel.addScaledVector(vel, -cd * sp * CCIP_DT); pos.addScaledVector(vel, CCIP_DT);
+      const sp = vel.length(), py = pos.y; vel.y -= 9.8 * CCIP_DT; vel.addScaledVector(vel, -cd * sp * CCIP_DT); pos.addScaledVector(vel, CCIP_DT);
+      // automatic release aims where the fall passes the TARGET's height, not where it meets the ground: diving down
+      // a slope the path runs nearly parallel to the hillside, so a couple of metres of height moved the impact by
+      // 100 m (a run onto a hillside SAM landed 90 m long)
+      if (AT && !aimSet && pos.y <= ay) { const f = (py - ay) / Math.max(py - pos.y, 1e-3); aimP.copy(pos).addScaledVector(vel, -CCIP_DT * (1 - f)); aimSet = true; }
       if (pos.y < W.height(pos.x, pos.z)) break;
     }
+    if (AT && !aimSet) aimP.copy(pos);
     p.ccipT = t; const out = (p.ccipP ??= V()).copy(pos);
     const A = p.bombArm; // automatic release: drop as the fall point passes over the target
     if (A) {
@@ -248,10 +253,10 @@ export const Arms = {
       A.t += this.rawDt || 1 / 60;
       if (!A.T.alive || p.groups[p.sel] !== A.g || A.t > 30 || this.groupAmmo(p, A.g) <= 0) { p.bombArm = null; if (p.isPlayer) this.toast('Bomb release cancelled', 'sub'); }
       else {
-        const miss = Math.hypot(out.x - A.T.pos.x, out.z - A.T.pos.z), hv = Math.hypot(p.vel.x, p.vel.z) || 1;
+        const ap = p._bombAimP, miss = Math.hypot(ap.x - A.T.pos.x, ap.z - A.T.pos.z), hv = Math.hypot(p.vel.x, p.vel.z) || 1;
         // along-track error (+ = the fall point is past the target): release as it reaches the target, not as soon
         // as it is within reach (that dropped them ~30 m long); a run passing wide still drops at its closest
-        const along = ((out.x - A.T.pos.x) * p.vel.x + (out.z - A.T.pos.z) * p.vel.z) / hv, cross = Math.sqrt(Math.max(0, miss * miss - along * along));
+        const along = ((ap.x - A.T.pos.x) * p.vel.x + (ap.z - A.T.pos.z) * p.vel.z) / hv, cross = Math.sqrt(Math.max(0, miss * miss - along * along));
         if ((along > -4 && cross < blast * 1.2) || (A.min < blast * 1.1 && miss > A.min + 6)) { p.bombArm = null; p._bombGo = true; p.ordT = 0; this.fireAG(p, A.g); p._bombGo = false; }
         A.min = Math.min(A.min, miss);
       }
