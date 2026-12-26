@@ -1,29 +1,30 @@
-import { view, pt, local } from './view.js?v=103';
+import { view, pt, local } from './view.js?v=108';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=103';
-import { registerCustom, cleanCustom } from './custom.js?v=103';
+import { battleModel, useCustomModel } from './models.js?v=108';
+import { registerCustom, cleanCustom } from './custom.js?v=108';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=103';
-import { FX } from './fx.js?v=103';
-import { PlaneLOD } from './lod.js?v=103';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=103';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=103';
-import { callout, hush } from './voice.js?v=103';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=103';
-import { makeMode, botRole, seatUsed } from './modes.js?v=103';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=103';
-import { ARSENAL } from './arsenal.js?v=103';
-import { GroundForce, GroundView, PADS } from './ground.js?v=103';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=103';
-import { Landing } from './landing.js?v=103';
-import { NetSync } from './netsync.js?v=103';
-import { cmProgram, cmLength } from './cm.js?v=103';
-import { hudStyle } from './hudstyle.js?v=103';
-import { engineOf } from './traits.js?v=103';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=103';
-import { MedalTracker, drawMedal } from './medals.js?v=103';
+import { World, SECTORS, SUN_DIR } from './world.js?v=108';
+import { FX } from './fx.js?v=108';
+import { PlaneLOD } from './lod.js?v=108';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=108';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=108';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=108';
+import { callout, hush } from './voice.js?v=108';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=108';
+import { makeMode, botRole, seatUsed } from './modes.js?v=108';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=108';
+import { ARSENAL } from './arsenal.js?v=108';
+import { GroundForce, GroundView, PADS } from './ground.js?v=108';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=108';
+import { Landing } from './landing.js?v=108';
+import { NetSync } from './netsync.js?v=108';
+import { cmProgram, cmLength } from './cm.js?v=108';
+import { hudStyle } from './hudstyle.js?v=108';
+import { engineOf } from './traits.js?v=108';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=108';
+import { MedalTracker, drawMedal } from './medals.js?v=108';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -158,7 +159,7 @@ export class Battle {
     this.mode = makeMode(setup.mode || 'sector', this); // rules: scoring, respawns, end of match, AI goals
     this.groundView = new GroundView(this.scene, this.ground); // render side
     this.bind(); this.netInit();
-    engineSound(true, byId(setup.aircraft).era);
+    startEngine(byId(setup.aircraft));
   }
 
   // ---------- setup ----------
@@ -375,6 +376,7 @@ export class Battle {
   // the nose, so pushing the mouse further just holds the turn and stopping lets the nose catch up.
   // (Only on mouse movement: clamping every frame dragged the point along behind a jet that couldn't reach it.)
   clampAim() {
+    this._mouseT = performance.now(); // (the mouse moved: it takes over from a key hold at once)
     const p = this.player; if (!p?.alive) return;
     const cp = Math.cos(this.aimPitch), dir = tvA.set(Math.sin(this.aimYaw) * cp, -Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cp);
     const nose = tvB.copy(FWD).applyQuaternion(p.q), a = nose.angleTo(dir);
@@ -435,7 +437,7 @@ export class Battle {
         p._rudKey = false;
         if (this._keyHeld) {
           // just let go of the keys: the jet carries on toward the aim point, which rode along with it
-          this._keyHeld = false;
+          this._keyHeld = false; this._holdT = 2.5; this._mouseT = -1;
           // if the mouse didn't move the marker away from the nose meanwhile, aim along the flight path: the nose
           // may be yawed off it (rudder) and chasing that made the jet bank hard right after you let go
           if (p.speed > 40 && tvA.copy(FWD).applyQuaternion(p.q).angleTo(dir) < .1) { this.aimFromDir(tvB.copy(p.vel).normalize()); const cq = Math.cos(this.aimPitch); dir.set(Math.sin(this.aimYaw) * cq, -Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cq); }
@@ -443,7 +445,12 @@ export class Battle {
           // (no forced roll-out or pitch limit any more: it fought the player, e.g. rolling a deliberate inverted
           // dive back upright; the instructor only levels the wings once the mouse has been still for a moment)
         }
-        this.aimSteer(p, dir);
+        if (this._holdT > 0 && this._mouseT < 0) {
+          // just let go of a key: the stick centres and the jet holds the attitude and bank you gave it (the
+          // flight controls keep the flight path) instead of the autopilot undoing your input; the aim point rides
+          // along with the nose until you move the mouse, or 2.5 s pass
+          this._holdT -= dt; this.aimFromNose(p); c.p = 0; c.r = 0; c.y = 0;
+        } else { this._holdT = 0; this.aimSteer(p, dir); }
         if (this._lvlT > 0) {
           this._lvlT -= dt;
           const u = tvB.set(0, 1, 0).applyQuaternion(tq2.copy(p.q).invert());
@@ -514,7 +521,7 @@ export class Battle {
     const n0 = raw ? 1 : clamp(ly + wl * (Math.min(cg2 / Math.max(ly, .2), Math.max(ly, 1.3)) - ly), F.gmin * .5, 1.5);
     const nCmd = c.p >= 0 ? n0 + c.p * (F.gmax - n0) : n0 - c.p * (F.gmin - n0);
     const aLim = F.alphaS * (raw ? 1.2 : .97); // no AoA limiter with assistance off: you can stall it
-    const thr = F.T0 * F.shape(v) * Math.pow(rho, .7) * (boosting ? F.ab : 1) * (c.brake ? .3 : 1);
+    const thr = F.T0 * F.shape(v) * Math.pow(rho, .7) * (boosting ? F.ab * (F.abRam ? F.abRam(v / machA(p.pos.y)) : 1) : 1) * (c.brake ? .3 : 1);
     const aCmd = clamp((nCmd * g - thr * Math.sin(alpha)) / Math.max(qd * F.CLa, 1e-3), -aLim * .6, aLim);
     // AoA slew authority (rad/s): mushy when slow, but past the stall the nose always falls through to the airflow
     // (thrust vectoring keeps the nose obedient when slow; fly-by-wire / heavy types differ in onset: F.resp)
@@ -522,12 +529,12 @@ export class Battle {
     const auth = Math.abs(alpha) > F.alphaS * 1.15 ? Math.max(1.1, auth0) : auth0;
     w.qa += (clamp(5 * (aCmd - alpha), -auth, auth) - w.qa) * Math.min(1, dt * 10 * F.resp);
     // --- yaw: rudder → small sideslip, otherwise auto-coordinated (beta → 0) ---
-    const bCmd = c.y * (p.isPlayer && p._rudKey ? .17 : .07) * clamp(qn * 2, .3, 1); // (Q/E: full rudder, a real yaw kick)
+    const bCmd = c.y * (p.isPlayer && p._rudKey ? .17 * clamp(F.resp, .6, 1.1) : .07) * clamp(qn * 2, .3, 1); // (Q/E: full rudder, a real yaw kick)
     w.qb += (clamp((raw ? 2 : 4) * (bCmd - beta), -auth * .5, auth * .5) - w.qb) * Math.min(1, dt * 8);
     // --- roll: authority from dynamic pressure, a little lazier past top speed ---
     const qr = rho * v * v / (F.vRoll * F.vRoll);
     const rLo = F.tvc ? .35 : .12, rAuth = F.rollMax * clamp(rLo + (1 - rLo) * qr, rLo, 1) * (1 - .3 * clamp((v / s.speed - 1) / .3, 0, 1));
-    w.r += (c.r * rAuth - w.r) * Math.min(1, dt * 6 * F.resp);
+    w.r += (c.r * rAuth - w.r) * Math.min(1, dt * (Math.abs(c.r) < .05 ? 14 : 6) * F.resp); // (stick centred: the roll stops crisply, no coasting 40 deg past)
     // --- aerodynamic coefficients from the actual AoA ---
     const aa = Math.abs(alpha);
     let cl = aa <= F.alphaS ? F.CLa * alpha : Math.sign(alpha) * F.CLmax * Math.max(.3, 1 - (aa - F.alphaS) * 1.4);
@@ -535,7 +542,7 @@ export class Battle {
     const sw = F.swing ? clamp((v / s.speed - .55) / .3, 0, 1) : .5; // variable sweep: spread when slow, swept when fast
     if (F.swing) cl *= lerp(1.08, .93, sw);
     const sa = Math.sin(Math.min(aa, Math.PI / 2)), sS = Math.sin(F.alphaS);
-    const cd = F.CD0 * (F.swing ? lerp(1.06, .86, sw) : 1) * (c.brake ? 3.6 : 1) + this.gearDrag(p) + F.Ki * cl * cl + .5 * beta * beta + .9 * Math.max(0, sa * sa - sS * sS);
+    const cd = F.CD0 * (F.wave ? waveDrag(v / machA(p.pos.y)) : 1) * (F.swing ? lerp(1.06, .86, sw) : 1) * (c.brake ? 3.6 : 1) + this.gearDrag(p) + F.Ki * cl * cl + .5 * beta * beta + .9 * Math.max(0, sa * sa - sS * sS);
     // --- forces (accelerations) ---
     const a = fA.set(0, -g, 0).addScaledVector(fwd, thr).addScaledVector(ld, qd * cl).addScaledVector(sd, -qd * 1.6 * beta).addScaledVector(vh, -qd * cd);
     if (F.vtol && p.nozT) a.addScaledVector(up, g * p.nozT * .8).addScaledVector(fwd, -thr * p.nozT * .7); // VTOL in transition: nozzles part-way down
@@ -603,13 +610,14 @@ export class Battle {
     const toLevel = wrapPI(Math.atan2(u.y, u.x) - Math.PI / 2);
     // a point a little below the nose is reached by pushing (bank so it sits under the canopy floor), not by
     // rolling inverted; anything further off is reached by banking toward it and pulling
-    const push = off < .45 && Math.abs(toTgt) > 2.2, toT = push ? wrapPI(toTgt + Math.PI) : toTgt;
+    // (with hysteresis: flipping between "push" and "roll to it" every frame made an inverted jet fishtail)
+    const push = p._push = off < .45 && Math.abs(toTgt) > (p._push ? 1.8 : 2.4), toT = push ? wrapPI(toTgt + Math.PI) : toTgt;
     // bank only as much as the SIDEWAYS part of the error asks for: a point straight above or below the nose
     // is reached with pitch alone, a point off to the side tilts the wings in proportion (full bank past ~7 deg)
     // fine aim (gunnery): the rudder swings the nose up to ~4 deg sideways with the wings held where they are,
     // so small mouse movements never rock the wings; only the part of the error the rudder can't take banks
     // (the flight path's own error = the nose's plus the sideslip the rudder is holding: that part is banked away)
-    const side = Math.max(0, off * Math.abs(Math.sin(wrapPI(toT - toLevel))) + Math.abs(p.beta || 0) - AIM_RUDDER);
+    const side = Math.max(0, off * Math.abs(Math.sin(wrapPI(toT - toLevel))) - AIM_RUDDER); // (sideslip no longer feeds back into bank: that loop made heavy jets wing-rock)
     // (inverted or near vertical, e.g. over the top of a loop, there is no horizon to level to: just pull to the point)
     // With no horizon the bank to the point is all there is, but its direction is noise when the point sits
     // on the nose (straight up, the slightest mouse tremor swung it round the clock and the jet rocked): it is
@@ -633,14 +641,16 @@ export class Battle {
       // the bank that holds the flight path level at the current G is acos(1/G); lean further when the path is
       // above the point (to bring it down) and less when below; far off in pitch, no limit
       const vy = p.vel.y / p.speed, es = Math.asin(clamp(vy, -1, 1)) - Math.asin(clamp(dir.y, -1, 1)), ev = Math.abs(es);
-      const b0 = clamp(Math.acos(1 / F.gmax) + clamp(es * 2.5, -.4, .4), .9, 1.6); // (at the G the jet can pull, not the G it's at yet: that held the first bank back and the turn started late)
+      const nAv = clamp(F.Lk * Math.exp(-(p.pos.y - F.href) / F.H) * p.speed * p.speed * F.CLmax / F.g, 1.1, F.gmax), b0 = clamp(Math.acos(1 / nAv) + clamp(es * 2.5, -.4, .4), .6, 1.6); // (at the G the jet can make at this speed: more bank than that and a level turn climbs or sinks)
       const maxB = b0 + clamp((ev - .3) / .4, 0, 1) * (Math.PI - b0), bank = -toLevel;
       if (Math.abs(bank) < 1.75) { const nb = clamp(wrapPI(bank + rollErr), -maxB, maxB); rollErr = wrapPI(nb - bank); } // (already past ~100 deg, e.g. diving down inverted on purpose: leave it)
     }
     // roll: ask for a roll RATE of ~5 rad/s per rad of error, as a fraction of what the jet can do right now
     const v = p.speed, rho = Math.exp(-(p.pos.y - F.href) / F.H);
     const rAuth = F.rollMax * clamp(.12 + .88 * rho * v * v / (F.vRoll * F.vRoll), .12, 1);
-    c.r = clamp(rollErr * 5 / Math.max(rAuth, .5), -1, 1);
+    // (gain scaled to how quickly this airframe answers: a fixed high gain made the slow-responding heavies
+    // overshoot and rock their wings, and the fast rollers fishtail)
+    c.r = clamp(rollErr * 3.2 * Math.min(F.resp, 1.3) / Math.max(rAuth, .5), -1, 1);
     // pitch: flight-path rate ~2.4 rad/s per rad of error, turned into a load factor and then a stick fraction
     const pErr = off < 1.2 ? Math.atan2(d.y, Math.max(d.z, .05)) : off * clamp(Math.cos(toTgt) * 1.5 - .3, 0, 1);
     const dn = 2.1 * pErr * Math.max(v, 60) / F.g;
@@ -964,7 +974,7 @@ export class Battle {
     if (jet && target && !target.isUnit) m.tgt0 = target;
     if (jet && target?.isPlayer) { sfx('launchWarn'); this.say('missile'); }
     this.missiles.push(m); this.netSendFire(m, jet ? w.cls : 'RKT');
-    if (p.isPlayer) sfx('missile'); else if (this.camDist(pos) < 1500) sfx('missile', .3);
+    { const s = jet ? 'missile' : 'rocket', d = this.camDist(pos); if (p.isPlayer) sfx(s); else if (d < 1500) sfx(s, .45 * (1 - d / 1500)); }
   }
 
   dropFlares(p) {
@@ -1440,7 +1450,7 @@ export class Battle {
     this.groundView.update(dt, this.camera);
     this.fx.tracers(this.bullets, this.camera.position);
     this.fx.update(dt, this.camera);
-    engineUpdate(P.alive ? (P.ctl.boost ? 1 : .7) : 0, P.speed / P.stats.speed, P.boosting);
+    flightAudio(this);
     // threat audio: missile warning beeps faster as impact nears; RWR chirp while an enemy holds a lock on us
     const rwr0 = this._rwrAny; this._rwrAny = P.alive && (this.planes.some(e => e.alive && e.team !== P.team && e.target === P && e.locked) || this.ground.units.some(u => u.alive && u.target === P && u.locked));
     if (this._rwrAny && !rwr0) { sfx('rwrSpike'); this.say('spike'); }
@@ -1496,8 +1506,9 @@ export class Battle {
       this.fx.smoke.emit(pos, tv2.copy(p.vel).multiplyScalar(.1), { life: 2.2, size: 4, grow: 10, c0: hpf < .3 ? [.1, .1, .1, .8] : [.6, .6, .6, .5], c1: [.5, .5, .5, 0] });
       if (hpf < .3) this.fx.glow.emit(pos, V(), { life: .15, size: 6, c0: [3, 1.5, .4, 1], c1: [1, .2, 0, 0] });
     }
-    // anime shock ring when breaking through top speed on boost
-    if (p.boosting && p.speed > p.stats.speed * 1.08 && !p._sonic) {
+    // anime shock ring when a jet goes through Mach 1 (its sound is in flightaudio.js), or a prop passes its top speed on boost
+    const jet = p.ac.era === 'jet';
+    if (!p._sonic && (jet ? machOf(p) >= 1 : p.boosting && p.speed > p.stats.speed * 1.08)) {
       p._sonic = true;
       const f = tv1.copy(FWD).applyQuaternion(p.q), r = tv2.copy(LEFT).applyQuaternion(p.q), u = tv3.copy(UP).applyQuaternion(p.q);
       for (let i = 0; i < 48; i++) {
@@ -1505,9 +1516,9 @@ export class Battle {
         const dir = V().addScaledVector(r, Math.cos(a)).addScaledVector(u, Math.sin(a));
         this.fx.glow.emit(V().copy(p.pos).addScaledVector(f, -p.info.length * .2), dir.multiplyScalar(60).addScaledVector(p.vel, .7), { life: .6, size: 5, grow: 8, drag: 2, c0: [1.4, 1.6, 2, .8], c1: [1, 1, 1, 0] });
       }
-      if (p.isPlayer) { sfx('boom', .35); this.camShake = Math.max(this.camShake, .25); }
+      if (p.isPlayer) { this.camShake = Math.max(this.camShake, .25); }
     }
-    if (p.speed < p.stats.speed * .98) p._sonic = false;
+    if (jet ? machOf(p) < .95 : p.speed < p.stats.speed * .98) p._sonic = false;
     // boosting prop gets glowing exhaust
     // (afterburner glow now lives in the plume shader, see fx.updateFlame)
   }
@@ -1634,20 +1645,6 @@ export class Battle {
     cam.updateProjectionMatrix();
     const Pl = this.player;
     Pl.mesh.visible = Pl.alive || Pl.dying > 0 ? this.camMode !== 1 || !Pl.alive || !!spec : false;
-  }
-
-  // The mood the soundtrack follows (score.js): plain numbers read from the match, nothing else.
-  musicState() {
-    const P = this.player, live = this.state === 'live';
-    let dn = 1e9; if (P.alive) for (const e of this.planes) if (e.alive && e.team !== P.team) dn = Math.min(dn, e.pos.distanceToSquared(P.pos));
-    dn = Math.sqrt(dn);
-    const prox = 1 - clamp((dn - 900) / 5000, 0, 1), tgt = P.target?.alive && P.target.pos.distanceTo(P.pos) < 3000 ? .15 : 0;
-    this._mBump = Math.max(0, (this._mBump ?? 0) - (this.rawDt ?? .016) * .08);
-    if (P.ctl?.fire) this._mBump = Math.max(this._mBump, .2);
-    if ((this._mHp ?? P.hp) > P.hp) this._mBump = Math.max(this._mBump, .3); this._mHp = P.hp;
-    const I = live ? clamp(.22 + .5 * prox + tgt + this._mBump, 0, 1) : this.state === 'intro' ? .2 : .15;
-    const D = !P.alive || !live ? 0 : this._mwarn ? 1 : this._rwr || this._rwrAny ? .6 : P.hp < P.stats.hp * .3 ? .45 : 0;
-    return { scene: 'battle', I, D, alive: P.alive, kills: this.stats.kills, over: this.state === 'over', win: !!this.win, era: P.ac.era === 'jet' ? 'jet' : 'prop' };
   }
 
   // cockpit voice: language follows the jet's HUD (Russian cockpits speak Russian when a Russian voice is installed)
@@ -2107,7 +2104,7 @@ export class Battle {
         c.fillStyle = col; c.font = '600 10px "Chakra Petch",system-ui'; c.fillText(label, x, y - r - 10);
         if (sub) c.fillText(sub, x, y + 22); c.restore();
       };
-      const vmax = P.ac.era === 'jet' ? (kt ? 700 : 1300) : (kt ? 450 : 850);
+      const vmax = P.ac.era === 'jet' ? (kt ? 1400 : 2600) : (kt ? 450 : 850); // (jets now reach their real top speeds, Mach 2+ up high)
       dial(cx - 240, S.cyr ? 'СКОРОСТЬ' : 'AIRSPEED', spd, clamp(spd / vmax, 0, 1) * .9, spC, su);
       dial(cx + 240, S.cyr ? 'ВЫСОТА' : 'ALTITUDE', alt, (alt % 1000) / 1000, alC, au + '×1000');
       gx = cx - 280; gy = cy + 220;

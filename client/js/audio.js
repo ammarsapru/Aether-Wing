@@ -1,31 +1,44 @@
-// Small synthesized sound kit (no external files).
-let ctx, master, noiseBuf, engine;
+// Game audio: plays the rendered effects (soundgen.js), the engine and the guns, plus short cockpit and menu tones.
+import { SOUNDS, render, gunLoop, gunTail, gunFar } from './soundgen.js?v=108';
+
+let ctx, master, engBus, engine;
 export let muted = false;
+const VOL = .6, bufs = new Map();
 
 export function initAudio() {
   if (ctx) { ctx.resume?.(); return; }
   try {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
-    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    master = ctx.createGain(); master.gain.value = muted ? 0 : VOL;
+    // limiter: several loud sounds at once are held back instead of clipping (clipping is heard as crackle)
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 14; lim.attack.value = .002; lim.release.value = .16;
+    master.connect(lim).connect(ctx.destination);
+    engBus = ctx.createGain(); engBus.connect(master);
+    // render the effects one at a time in the background, so nothing hitches the first time it is heard
+    const todo = [...SOUNDS], step = () => { const n = todo.shift(); if (!n) return; sound(n); setTimeout(step, 30); };
+    setTimeout(step, 200);
   } catch { ctx = null; }
 }
-// the shared context and output, for the built-in score (score.js); null until the first user gesture
-export function audioOut() { return ctx ? { ctx, master } : null; }
-export function setSuspended(on) { if (!ctx) return; on ? ctx.suspend() : ctx.resume(); }
-export function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.5; }
+export function setMuted(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : VOL, ctx.currentTime, .02); }
 
-function noise(dur, { f = 1000, q = 1, type = 'lowpass', vol = .5, attack = .005, decay, rate = 1 } = {}) {
-  if (!ctx) return;
-  const t = ctx.currentTime;
-  const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = rate;
-  const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
-  const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.001, t + (decay ?? dur));
-  s.connect(fl).connect(g).connect(master); s.start(t, Math.random()); s.stop(t + dur + .05);
-  return { fl, g };
+function buffer(key, make) {
+  let b = bufs.get(key);
+  if (!b) { const x = make(ctx.sampleRate); b = ctx.createBuffer(1, x.length, ctx.sampleRate); b.copyToChannel(x, 0); bufs.set(key, b); }
+  return b;
 }
+const sound = name => buffer(name, sr => render(name, sr));
+
+let live = 0;
+// play a rendered buffer once; vary = random pitch spread, so repeats don't sound stamped out
+function play(b, vol = 1, { rate = 1, vary = .04, at = 0 } = {}) {
+  if (!ctx || muted || vol < .01 || live > 28) return;
+  const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.playbackRate.value = rate * (1 + (Math.random() - .5) * 2 * vary); g.gain.value = vol;
+  s.connect(g).connect(master); s.start(ctx.currentTime + at); live++;
+  s.onended = () => { live--; g.disconnect(); };
+}
+// dip the engine for a moment so a big one-shot reads clearly over it
+function duck(to, hold) { if (!ctx) return; const t = ctx.currentTime, g = engBus.gain; g.cancelScheduledValues(t); g.setTargetAtTime(to, t, .015); g.setTargetAtTime(1, t + hold, .3); }
+
 function tone(freq, dur, { type = 'sine', vol = .2, slide = 0, attack = .005 } = {}) {
   if (!ctx) return;
   const t = ctx.currentTime;
@@ -37,79 +50,104 @@ function tone(freq, dur, { type = 'sine', vol = .2, slide = 0, attack = .005 } =
 
 export function sfx(name, vol = 1) {
   if (!ctx || muted) return;
+  const fx = (n, v, o) => play(sound(n), v * vol, o);
   switch (name) {
+    // ---- menus ----
     case 'click': tone(1400, .05, { type: 'square', vol: .05 * vol }); break;
-    case 'hover': tone(2200, .03, { vol: .03 * vol }); break;
-    case 'whoosh': noise(.5, { f: 900, q: 2, type: 'bandpass', vol: .35 * vol, attack: .25, decay: .5 }); break;
-    case 'clank': noise(.3, { f: 2500, q: 6, type: 'bandpass', vol: .5 * vol, decay: .25 }); tone(180, .3, { type: 'triangle', vol: .3 * vol, slide: -80 }); tone(1200, .15, { vol: .08 * vol }); break;
+    case 'whoosh': fx('whoosh', .5); break;
+    case 'clank': fx('clank', .6); break;
     case 'buy': tone(880, .12, { type: 'triangle', vol: .15 }); setTimeout(() => tone(1320, .2, { type: 'triangle', vol: .15 }), 90); break;
     case 'deny': tone(200, .2, { type: 'square', vol: .08 }); break;
-    case 'gun': noise(.09, { f: 1800, q: .7, vol: .22 * vol, decay: .08, rate: 1.4 }); break;
-    case 'mg': noise(.06, { f: 2600, q: .9, vol: .16 * vol, decay: .05, rate: 1.8 }); break;
-    case 'missile': noise(1.2, { f: 1400, q: 1.2, type: 'bandpass', vol: .35 * vol, attack: .05, decay: 1.2 }); break;
-    case 'boom': noise(1.6, { f: 400, q: .5, vol: .9 * vol, decay: 1.5, rate: .5 }); tone(60, 1, { type: 'sine', vol: .5 * vol, slide: -30 }); break;
-    case 'hit': noise(.08, { f: 3500, q: 3, type: 'bandpass', vol: .25 * vol, decay: .07 }); break;
-    case 'lockTone': tone(1046, .07, { type: 'square', vol: .05 }); break;
-    case 'locked': tone(1568, .25, { type: 'square', vol: .09 }); break;
-    // seeker growl: vol carries lock progress 0..1 and raises the pitch
-    case 'growl': tone(330 + 520 * vol, .1, { type: 'sawtooth', vol: .045, slide: 40 }); break;
-    case 'lockSolid': tone(1568, .2, { type: 'triangle', vol: .07 }); break;
-    case 'rwr': tone(1180, .06, { type: 'square', vol: .06 }); setTimeout(() => tone(880, .06, { type: 'square', vol: .06 }), 80); break;
-    case 'warn': tone(740, .12, { type: 'sawtooth', vol: .09 }); break;
-    case 'flare': noise(.4, { f: 3000, q: 1, type: 'highpass', vol: .2, decay: .35 }); break;
     case 'xp': tone(1200 + Math.random() * 400, .08, { type: 'triangle', vol: .06 }); break;
     case 'medal': [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => tone(f, i === 3 ? .45 : .12, { type: 'triangle', vol: .08 }), i * 90)); break; // rising arpeggio and a held top note
-    // ---- combat cues ----
-    case 'flareOut': noise(.12, { f: 600, q: .8, vol: .35 * vol, decay: .1 }); noise(.6, { f: 4200, q: .7, type: 'highpass', vol: .18 * vol, attack: .02, decay: .55 }); break; // dispenser pop + burning hiss
-    case 'chaff': for (let i = 0; i < 4; i++) setTimeout(() => noise(.09, { f: 6500 + Math.random() * 2500, q: 4, type: 'bandpass', vol: .16 * vol, decay: .08 }), i * 35); tone(95, .12, { type: 'square', vol: .06 * vol, slide: -30 }); break; // cartridge thump + foil crackle
-    case 'kill': tone(880, .1, { type: 'triangle', vol: .12 }); setTimeout(() => tone(1320, .12, { type: 'triangle', vol: .12 }), 90); setTimeout(() => tone(1760, .25, { type: 'triangle', vol: .1 }), 180); noise(1.2, { f: 220, q: .6, vol: .5, decay: 1.1, rate: .5 }); break;
-    case 'hitConfirm': tone(2200, .05, { type: 'square', vol: .05 }); break;
-    case 'airburst': noise(.5, { f: 1400, q: .5, vol: .55 * vol, decay: .45, rate: .8 }); tone(120, .35, { type: 'sine', vol: .3 * vol, slide: -60 }); break;
-    case 'impact': noise(2.2, { f: 160, q: .4, vol: .95 * vol, attack: .01, decay: 2.0, rate: .45 }); tone(42, 1.4, { type: 'sine', vol: .55 * vol, slide: -18 }); noise(.25, { f: 2400, q: .8, vol: .25 * vol, decay: .2 }); break; // ground shock: crack + long rumble
-    case 'bombRelease': tone(140, .12, { type: 'square', vol: .1 * vol, slide: -50 }); noise(.15, { f: 1800, q: 3, type: 'bandpass', vol: .2 * vol, decay: .12 }); break;
+    // ---- weapons ----
+    case 'missile': fx('missile', 1); if (vol > .6) duck(.45, .7); break;
+    case 'rocket': fx('rocket', .75, { vary: .08 }); break;
+    case 'bombRelease': fx('bombRelease', .7); break;
+    case 'boom': fx('boom', .95, { vary: .1 }); break;
+    case 'airburst': fx('airburst', .75, { vary: .1 }); break;
+    case 'impact': fx('impact', 1); break; // ground shock: crack + long rumble
+    case 'nukeFlash': fx('nuke', 1.2); break;
+    case 'hit': fx('hit', .6, { vary: .12 }); break;
+    case 'flareOut': fx('flare', .5); break;
+    case 'chaff': fx('chaff', .4); break;
+    // ---- the aircraft ----
+    case 'mach1': fx('mach1', 1, { vary: 0 }); duck(.3, 1); break;
+    case 'mach2': fx('mach2', 1.1, { vary: 0 }); duck(.25, 1.6); break;
+    case 'flyby': fx('flyby', .9, { vary: .08 }); break;
+    case 'gear': fx('gear', .5, { vary: 0 }); break;
+    // ---- cockpit cues ----
+    case 'locked': tone(1568, .25, { type: 'square', vol: .09 }); break;
+    // seeker growl: vol carries lock progress 0..1 and raises the pitch
+    case 'growl': tone(330 + 520 * vol, .1, { type: 'triangle', vol: .06, slide: 40 }); break;
+    case 'lockSolid': tone(1568, .2, { type: 'triangle', vol: .07 }); break;
+    case 'lockLost': tone(900, .14, { type: 'triangle', vol: .05, slide: -400 }); break;
+    case 'rwr': tone(1180, .06, { type: 'square', vol: .06 }); setTimeout(() => tone(880, .06, { type: 'square', vol: .06 }), 80); break;
     case 'rwrSpike': for (let i = 0; i < 3; i++) setTimeout(() => tone(1950, .07, { type: 'square', vol: .08 }), i * 95); break; // new radar lock on you
     case 'launchWarn': for (let i = 0; i < 6; i++) setTimeout(() => tone(i % 2 ? 1250 : 1650, .06, { type: 'square', vol: .1 }), i * 70); break; // missile launch at you
-    case 'lockLost': tone(900, .14, { type: 'triangle', vol: .05, slide: -400 }); break;
-    case 'nukeFlash': noise(4, { f: 90, q: .3, vol: 1.2, attack: .3, decay: 3.8, rate: .35 }); tone(30, 3.5, { type: 'sine', vol: .7, slide: -10, attack: .4 }); break;
+    case 'warn': tone(740, .12, { type: 'triangle', vol: .13 }); break;
+    case 'hitConfirm': tone(2200, .05, { type: 'square', vol: .05 }); break;
+    case 'kill': tone(880, .1, { type: 'triangle', vol: .12 }); setTimeout(() => tone(1320, .12, { type: 'triangle', vol: .12 }), 90); setTimeout(() => tone(1760, .25, { type: 'triangle', vol: .1 }), 180); break;
   }
 }
 
-// Continuous engine drone for the player
-export function engineSound(on, era) {
+// ---------- the player's engine ----------
+// jet: a deep roar and a quiet turbine tone that follow the throttle, and a separate afterburner layer that
+// lights with a thump. prop: the firing of the cylinders, faster with speed and power.
+// opts: { era, burner: has an afterburner, thrust: dry kN (bigger engines sound deeper), gun: gun voice id }
+export function engineSound(on, { era = 'jet', burner = true, thrust = 80, gun } = {}) {
   if (!ctx) return;
-  if (!on) { if (engine) { engine.g.gain.setTargetAtTime(0, ctx.currentTime, .2); const e = engine; setTimeout(() => { try { e.o.stop(); e.n.stop(); } catch { } }, 800); engine = null; } return; }
-  if (engine) return;
-  const g = ctx.createGain(); g.gain.value = 0; g.connect(master);
-  const o = ctx.createOscillator(); o.type = era === 'jet' ? 'sawtooth' : 'sawtooth'; o.frequency.value = era === 'jet' ? 90 : 55;
-  const of = ctx.createBiquadFilter(); of.type = 'lowpass'; of.frequency.value = era === 'jet' ? 500 : 300;
-  const og = ctx.createGain(); og.gain.value = era === 'jet' ? .12 : .35;
-  o.connect(of).connect(og).connect(g);
-  const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
-  const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = era === 'jet' ? 1200 : 400; nf.Q.value = .6;
-  const ng = ctx.createGain(); ng.gain.value = era === 'jet' ? .5 : .25;
-  n.connect(nf).connect(ng).connect(g);
-  o.start(); n.start();
-  g.gain.setTargetAtTime(.35, ctx.currentTime, .5);
-  engine = { g, o, of, n, nf, era };
-}
-export function engineUpdate(throttle, speedFrac, boost) {
-  if (!engine || !ctx) return;
   const t = ctx.currentTime;
-  if (engine.era === 'jet') {
-    engine.o.frequency.setTargetAtTime(70 + throttle * 60, t, .1);
-    engine.nf.frequency.setTargetAtTime(700 + throttle * 1600 + (boost ? 1200 : 0), t, .1);
-  } else {
-    engine.o.frequency.setTargetAtTime(40 + throttle * 50, t, .1);
-    engine.of.frequency.setTargetAtTime(220 + throttle * 300, t, .1);
-    engine.nf.frequency.setTargetAtTime(300 + speedFrac * 600, t, .1);
+  if (!on) {
+    if (!engine) return;
+    engine.g.gain.setTargetAtTime(0, t, .15); for (const s of engine.src) s.stop(t + 1); engine = null; return;
   }
-  engine.g.gain.setTargetAtTime(muted ? 0 : (.25 + throttle * .2 + (boost ? .15 : 0)), t, .1);
+  if (engine) return;
+  const g = ctx.createGain(); g.gain.value = 0; g.connect(engBus);
+  const src = [], layer = (name, stereo) => { // one looping layer; stereo = two different stretches of it, left and right
+    const lg = ctx.createGain(); lg.gain.value = 0;
+    const b = sound(name), m = stereo ? ctx.createChannelMerger(2) : lg, rates = [];
+    for (let c = 0; c < (stereo ? 2 : 1); c++) { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; stereo ? s.connect(m, 0, c) : s.connect(m); s.start(t, c * b.duration * .47); src.push(s); rates.push(s.playbackRate); }
+    return { in: m, g: lg, rates };
+  };
+  engine = { g, src, era, burner, pitch: Math.min(1.25, Math.max(.82, (80 / thrust) ** .22)), lit: false, litT: -9, thr: 0 };
+  if (era === 'jet') {
+    engine.dry = layer('jet', true); engine.tone = ctx.createBiquadFilter(); engine.tone.type = 'lowpass'; engine.tone.frequency.value = 300; engine.tone.Q.value = .5;
+    engine.dry.in.connect(engine.tone).connect(engine.dry.g).connect(g);
+    engine.whine = layer('turbine'); engine.whine.g.connect(g);
+    if (burner) { engine.ab = layer('burner', true); engine.ab.in.connect(engine.ab.g).connect(g); }
+  } else { engine.dry = layer('piston'); engine.dry.g.connect(g); }
+  if (gun) gunBufs(gun);
+}
+// every frame: throttle 0..1 (0 = silent: dead or paused), speed as a fraction of top speed, burner lit, Mach number
+export function engineUpdate(throttle, speedFrac, boost, mach = 0) {
+  if (!engine || !ctx) return;
+  const t = ctx.currentTime, E = engine, to = (p, v, k) => p.setTargetAtTime(v, t, k);
+  to(E.g.gain, throttle > 0 ? 1 : 0, throttle > 0 ? .25 : .08);
+  if (E.era !== 'jet') {
+    to(E.dry.rates[0], .62 + throttle * .32 + speedFrac * .16 + (boost ? .08 : 0), .25); to(E.dry.g.gain, .3 + throttle * .22 + (boost ? .1 : 0), .15);
+    return;
+  }
+  const lit = boost && E.burner && throttle > 0, sup = mach > 1 ? 1 : 0; // supersonic: the jet outruns its own noise, so the cockpit goes quieter and duller
+  E.dry.rates.forEach((r, i) => to(r, E.pitch * (.8 + throttle * .3) * (i ? .97 : 1), .35));
+  to(E.tone.frequency, (220 + throttle * 620) * (sup ? .7 : 1), .3);
+  to(E.dry.g.gain, (.2 + throttle * .34 + (boost && !E.burner ? .12 : 0)) * (sup ? .8 : 1), .25);
+  to(E.whine.rates[0], E.pitch * (.55 + throttle * .5), .5); to(E.whine.g.gain, .012 + throttle * .02, .3);
+  if (E.ab) {
+    E.ab.rates.forEach((r, i) => to(r, E.pitch * (i ? .96 : 1), .2));
+    if (lit !== E.lit) {
+      if (lit && t - E.litT > .45) { play(sound('abLight'), .9, { rate: E.pitch, vary: .03 }); E.litT = t; } // quick taps don't stack thumps
+      else if (!lit && throttle > 0 && t - E.litT > .45) play(sound('abOff'), .45, { rate: E.pitch });
+      E.lit = lit;
+    }
+    to(E.ab.g.gain, lit ? .62 * (sup ? .8 : 1) : 0, lit ? .22 : .1);
+  }
 }
 
 // ---------- guns: each type's own voice ----------
-// shot: a single-round report repeated at the gun's real cadence (rps): crack (noise band) + body (thump).
-// rotary: Gatling and very fast twin-barrel guns, where rounds blur into one tearing tone: a looping noise
-// band chopped at the firing rate, plus a growl at that rate, spinning up when the trigger is pulled.
+// shot: single-barrel and revolver cannon, where you can pick out the rounds. rotary: Gatling and very fast
+// twin-barrel guns, where they run together into one tearing buzz (spin = seconds to reach full rate).
+// soundgen.js builds each from whole rounds: crack/band = brightness (Hz), body = thump pitch (Hz), dec = ring (s).
 export const GUN_VOICES = {
   mg303:   { name: '.303 / 7.7 mm machine guns', kind: 'shot', rps: 30, crack: 3400, q: 1.1, cv: .16, body: 260, bv: .05, dec: .045 },
   mg50:    { name: '12.7 mm Browning battery', kind: 'shot', rps: 24, crack: 2600, q: .9, cv: .2, body: 190, bv: .09, dec: .06 },
@@ -146,47 +184,34 @@ export const GUN_OF = {
 };
 export const gunVoiceOf = (id, era) => GUN_OF[id] ?? (era === 'jet' ? 'aden' : 'mg50');
 
-function shot(V, vol) {
-  const j = .9 + Math.random() * .2;
-  noise(V.dec * 1.3, { f: V.crack * j, q: V.q, type: 'bandpass', vol: V.cv * vol, attack: .002, decay: V.dec, rate: 1.2 });
-  if (V.bv) tone(V.body * j, V.dec * 1.6, { type: 'triangle', vol: V.bv * vol, slide: -V.body * .45, attack: .002 });
-}
-// One round heard from another aircraft (distance-scaled by the caller); rotary guns give a short tear.
+const roundOf = id => { const V = GUN_VOICES[id] ?? GUN_VOICES.aden; return V.kind === 'rotary' ? { ...V, crack: V.band, body: Math.max(70, V.lp * .16), bv: V.growl, dec: .08 } : V; };
+const gunBufs = id => { const V = roundOf(id); return { V, loop: buffer('loop:' + id, sr => gunLoop(V, sr)), tail: buffer('tail:' + id, sr => gunTail(V, sr)) }; };
+
+// Another aircraft's gun, called for its rounds (volume scaled by distance by the caller): overlapping bursts, not
+// one sound per round.
+const farT = {};
 export function gunShot(id, vol = 1) {
-  if (!ctx || muted) return;
-  const V = GUN_VOICES[id] ?? GUN_VOICES.aden;
-  if (V.kind === 'shot') shot(V, vol);
-  else noise(.12, { f: V.band, q: V.q, type: 'bandpass', vol: V.nv * vol * .8, attack: .01, decay: .11, rate: 1.2 });
+  if (!ctx || muted || ctx.currentTime - (farT[id] ?? -9) < .11) return;
+  farT[id] = ctx.currentTime;
+  play(buffer('far:' + id, sr => gunFar(roundOf(id), sr)), vol, { vary: .05 });
 }
-// The player's gun, called every frame with the trigger state.
+// The player's gun, called every frame with the trigger state: a loop of whole rounds at the gun's real rate.
 let gunLive = null, gunWatch = null;
-export function gunUpdate(id, firing, dt) {
+export function gunUpdate(id, firing) {
   if (!ctx) return;
-  let V = GUN_VOICES[gunLive?.id ?? id] ?? GUN_VOICES.aden; const t = ctx.currentTime;
+  const t = ctx.currentTime;
   if (gunLive) gunLive.seen = performance.now();
-  if (gunLive && (gunLive.id !== id || !firing)) { // release: rotary guns spin down, shots just stop
-    const L = gunLive; gunLive = null;
-    if (L.rot) { L.g.gain.setTargetAtTime(0, t, .05); L.osc.frequency.setTargetAtTime(V.rps * .3, t, .12); L.chop.frequency.setTargetAtTime(V.rps * .3, t, .12); setTimeout(() => { try { L.n.stop(); L.osc.stop(); L.chop.stop(); } catch { } }, 600); }
+  if (gunLive && (gunLive.id !== id || !firing || muted)) { // release: the round being fired finishes, then the echo
+    const { V, t0, g, s, tail } = gunLive; gunLive = null;
+    const end = V.kind === 'rotary' ? t + .02 : Math.max(t + .01, t0 + Math.ceil((t - t0) * V.rps) / V.rps);
+    g.gain.setValueAtTime(.55, end - .008); g.gain.linearRampToValueAtTime(0, end + .012); s.stop(end + .03);
+    play(tail, .4, { at: end - t });
   }
-  if (!firing || muted) return;
-  V = GUN_VOICES[id] ?? GUN_VOICES.aden;
-  if (!gunLive) {
-    gunLive = { id, acc: 1 / V.rps, rot: V.kind === 'rotary', seen: performance.now() };
-    gunWatch ??= setInterval(() => { if (gunLive && performance.now() - gunLive.seen > 200) gunUpdate(gunLive.id, false, 0); }, 100); // no frames (paused, died, left): fall silent
-    if (gunLive.rot) { // noise band x (0.5 + 0.5 square at the firing rate) plus a sawtooth growl at the firing rate
-      const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + .03); g.connect(master);
-      const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; n.playbackRate.value = 1.3;
-      const bf = ctx.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = V.band; bf.Q.value = V.q;
-      const am = ctx.createGain(); am.gain.value = V.nv * .55;
-      const chop = ctx.createOscillator(); chop.type = 'square'; const cg = ctx.createGain(); cg.gain.value = V.nv * .45; chop.connect(cg).connect(am.gain);
-      n.connect(bf).connect(am).connect(g);
-      const osc = ctx.createOscillator(); osc.type = 'sawtooth'; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = V.lp; const og = ctx.createGain(); og.gain.value = V.growl;
-      osc.connect(lp).connect(og).connect(g);
-      for (const o of [chop, osc]) { o.frequency.setValueAtTime(V.rps * (V.spin ? .35 : 1), t); o.frequency.linearRampToValueAtTime(V.rps, t + V.spin + .01); }
-      n.start(t, Math.random()); chop.start(t); osc.start(t);
-      Object.assign(gunLive, { g, n, chop, osc });
-      shot({ crack: V.band, q: V.q, cv: V.nv, body: V.lp * .2, bv: V.growl, dec: .08 }, 1); // the first round's bark
-    }
-  }
-  if (!gunLive.rot) { gunLive.acc += dt; const step = 1 / V.rps; let k = 0; while (gunLive.acc >= step && k++ < 4) { gunLive.acc -= step; shot(V, .9); } }
+  if (!firing || muted || gunLive) return;
+  const { V, loop, tail } = gunBufs(id), s = ctx.createBufferSource(), g = ctx.createGain();
+  s.buffer = loop; s.loop = true; g.gain.value = .55; s.connect(g).connect(master);
+  if (V.spin) { s.playbackRate.setValueAtTime(.6, t); s.playbackRate.linearRampToValueAtTime(1, t + V.spin); } // barrels spinning up
+  s.start(t);
+  gunLive = { id, V, t0: t, g, s, tail, seen: performance.now() };
+  gunWatch ??= setInterval(() => { if (gunLive && performance.now() - gunLive.seen > 200) gunUpdate(gunLive.id, false); }, 100); // no frames (paused, died, left): fall silent
 }

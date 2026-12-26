@@ -1,33 +1,32 @@
-import { boardHTML } from './scoreboard.js?v=103';
+import { boardHTML } from './scoreboard.js?v=108';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=103';
-import { setStyle, inkU } from './materials.js?v=103';
-import { Hangar } from './hangar.js?v=103';
-import { Battle, makeRoster } from './battle.js?v=103';
-import { Net, DEFAULT_SERVER } from './net.js?v=103';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=103';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=103';
-import { MODES, modeInfo } from './modes.js?v=103';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=103';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=103';
-import { initAudio, sfx, setMuted, muted, setSuspended } from './audio.js?v=103';
-import { STAGES } from './stages.js?v=103';
-import { view, updateView } from './view.js?v=103';
-import { TouchControls, isTouch } from './touch.js?v=103';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=103';
-import { Q, setQuality, probeQuality } from './quality.js?v=103';
-import { initMusic } from './music.js?v=103';
-import { setVoice } from './voice.js?v=103';
-import { Score } from './score.js?v=103';
-import { MEDALS, medalById, medalImg } from './medals.js?v=103';
-import { ratingOf, rankOf, notesOf } from './character.js?v=103';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=103';
-import { useCustomModel } from './models.js?v=103';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=103';
-const score = new Score(), music = initMusic(score);
+import { GradePass, gradeU } from './grade.js?v=108';
+import { setStyle, inkU } from './materials.js?v=108';
+import { Hangar } from './hangar.js?v=108';
+import { Battle, makeRoster } from './battle.js?v=108';
+import { Net, DEFAULT_SERVER } from './net.js?v=108';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=108';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=108';
+import { MODES, modeInfo } from './modes.js?v=108';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=108';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=108';
+import { initAudio, sfx, setMuted, muted } from './audio.js?v=108';
+import { STAGES } from './stages.js?v=108';
+import { view, updateView } from './view.js?v=108';
+import { TouchControls, isTouch } from './touch.js?v=108';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=108';
+import { Q, setQuality, probeQuality } from './quality.js?v=108';
+import { initMusic } from './music.js?v=108';
+import { setVoice } from './voice.js?v=108';
+import { MEDALS, medalById, medalImg } from './medals.js?v=108';
+import { ratingOf, rankOf, notesOf } from './character.js?v=108';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=108';
+import { useCustomModel } from './models.js?v=108';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=108';
+const music = initMusic();
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1267,7 +1266,6 @@ function frame(now) {
     hangar.update(dt, T);
     rp.scene = hangar.scene; rp.camera = hangar.camera;
   }
-  score.update(dt, mode === 'battle' && battle && !peek ? battle.musicState() : { scene: 'home' });
   bloom.enabled = Q.bloom && (Q.name === 'high' || dynScale > 0.7);
   const inBattle = mode === 'battle' && !peek;
   bloom.strength = inBattle ? .22 : .45; bloom.threshold = inBattle ? .97 : .92;
@@ -1335,7 +1333,7 @@ function boot() {
   refreshHome(true);
   $('loading').classList.add('out'); setTimeout(() => $('loading').remove(), 900);
   requestAnimationFrame(frame);
-  window.__game = { get battle() { return battle; }, get net() { return net; }, get hangar() { return hangar; }, save, score, startLobby, startBattle, selectSlot, endBattle, Q, renderer, get dynScale() { return dynScale; }, setQuality: q => { save.qSel = q; applyQuality(); } };
+  window.__game = { get battle() { return battle; }, get net() { return net; }, get hangar() { return hangar; }, save, startLobby, startBattle, selectSlot, endBattle, Q, renderer, get dynScale() { return dynScale; }, setQuality: q => { save.qSel = q; applyQuality(); } };
 }
 try { boot(); } catch (e) { $('loading').textContent = 'Could not start WebGL: ' + e.message; console.error(e); }
 

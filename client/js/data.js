@@ -1,8 +1,8 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=103';
-import { airframeOf } from './airframes.js?v=103';
-import { COMBAT } from './combat.js?v=103';
+import { traitsOf } from './traits.js?v=108';
+import { airframeOf } from './airframes.js?v=108';
+import { COMBAT } from './combat.js?v=108';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.
@@ -750,7 +750,7 @@ export function effectiveStats(ac, parts) {
   s.roll *= 1 + 0.1 * t('wings');
   s.hp *= 1 + 0.12 * t('airframe') + (jet ? 0 : 0.15 * t('armor'));
   s.armor = jet ? 1 - 0.06 * t('airframe') : 1 - 0.1 * t('armor'); // damage multiplier
-  s.boostTime = 7 * (1 + 0.4 * t('fuel'));
+  s.boostTime = (ac.era === 'jet' ? 150 : 7) * (1 + 0.4 * t('fuel')); // (afterburner tank, s: jets need the time to reach their real top speed)
   if (jet) {
     s.gun *= 1 + 0.2 * t('gun');
     s.gunRate = [22, 26, 17][t('gun')];
@@ -823,6 +823,18 @@ export function flightModel(ac, s) {
 //   ×ab with afterburner). Zero-lift drag is solved so the afterburner top speed is the game's top speed. Upgrades
 //   scale thrust (accel), lift (turn) and roll as before. Heavier jets answer the stick more slowly.
 const RHO0 = 1.06; // kg/m³ at the reference combat altitude
+const FM_TOP = 7000; // m: the top of the game's airspace
+const FM_MARGIN = 1.25; // Mach-rated jets: solve a little past the real figure, since speed creeps up near the top (subsonic ones use theirs as is)
+export const machA = y => 20.05 * Math.sqrt(Math.max(216.65, 288.15 - .0065 * y)); // speed of sound, m/s
+// zero-lift drag multiplier against Mach: flat subsonic, a rise through the sound barrier (enough that dry thrust stalls
+// near Mach 1 and only the afterburner goes through), then easing so a jet keeps accelerating toward Mach 2
+export const waveDrag = M => M < .8 ? 1 : M < 1.1 ? 1 + 1.8 * ((M - .8) / .3) ** 2 : Math.max(1.7, 2.8 - .9 * (M - 1.1));
+// top speed from the real figure in ac.real.speed: 'Mach 2.05' (at altitude) or '1,106 km/h'
+function realTopSpeed(ac) {
+  const t = ac.real?.speed ?? ''; let m = t.match(/Mach\s*([\d.]+)/i);
+  if (m) return +m[1] * machA(FM_TOP);
+  m = t.match(/([\d,]+)\s*km\/h/); return m ? +m[1].replace(/,/g, '') / 3.6 : null;
+}
 function realFlightModel(ac, s, R) {
   const b = ac.stats, T = traitsOf(ac);
   const up = { t: s.accel / b.accel, l: Math.pow(s.turn / b.turn, .5), r: s.roll / b.roll };
@@ -831,11 +843,15 @@ function realFlightModel(ac, s, R) {
   const CLmax = R.cl * up.l, alphaS = R.aoa * Math.PI / 180, CLa = CLmax / alphaS;
   const gmax = Math.min(R.g + 1, R.g * Math.pow(up.l, .6));
   const T0 = R.Td * 1000 / R.m * up.t, ab = Math.max(1.1, R.T / R.Td); // (no afterburner: boost is a short over-rev)
-  const shape = v => 1 + .15 * v / s.speed;
-  const va = 1.2 * s.speed, qq = va * va * Lk, cla = FM_G / qq;
-  const CD0 = Math.max(.012, T0 * ab * shape(va) / qq - Ki * cla * cla);
+  const shape = () => 1, abRam = M => 1 + .6 * Math.max(0, M - .5); // dry thrust flat with speed; the afterburner gains from ram air past Mach .5 (so turning fights use the real static thrust)
+  // real top speed: 'Mach 2.05' is reached on afterburner at the top of the game's airspace (7,000 m), where
+  // the air is thin; lower down the same jet is slower, as in reality. Past Mach ~0.85 wave drag climbs steeply
+  // (the transonic drag rise), so a jet needs its afterburner to go supersonic and the last tenths come slowly.
+  const v7 = (realTopSpeed(ac) ?? 1.2 * s.speed) * (/Mach/i.test(ac.real?.speed ?? '') ? FM_MARGIN : 1), rho7 = Math.exp(-(FM_TOP - FM_HREF) / FM_H), a7 = machA(FM_TOP);
+  const q7 = Lk * rho7 * v7 * v7, cl7 = FM_G / q7;
+  const CD0 = Math.max(.003, (T0 * ab * abRam(v7 / a7) * Math.pow(rho7, .7) / q7 - Ki * cl7 * cl7) / waveDrag(v7 / a7));
   const mass = Math.min(1.2, Math.max(.72, Math.pow(12000 / R.m, .25)));
-  return { jet: true, real: R, CLa, CLmax, alphaS, gmax, gmin: -3, Lk, Ki, CD0, T0, ab, shape,
+  return { jet: true, real: R, wave: true, abRam, CLa, CLmax, alphaS, gmax, gmin: -3, Lk, Ki, CD0, T0, ab, shape,
     rollMax: R.roll * Math.PI / 180 * up.r, vRoll: .55 * b.speed, g: FM_G, H: FM_H, href: FM_HREF,
     tvc: !!T.tvc, swing: !!T.swing, vtol: !!T.vtol, resp: (T.fbw ? 1.35 : 1) * (T.heavy ? .85 : 1) * mass };
 }
