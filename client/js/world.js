@@ -666,13 +666,14 @@ export class World {
     const at = CL.at ?? []; // CL.at: extra clusters placed at [x, z] (after the random ones, so the random draw is unchanged)
     for (let c = 0; c < CL.n + at.length; c++) {
       const cx = c < CL.n ? (r() - .5) * 32000 : at[c - CL.n][0] + (r() - .5) * 600, cz = c < CL.n ? (r() - .5) * 28000 : at[c - CL.n][1] + (r() - .5) * 600, cy = CL.alt + r() * (CL.spread ?? 1400);
-      const puffs = 5 + Math.floor(r() * 7), size = 450 + r() * 550, fl = CL.flat ?? 1; // CL.spread: altitude range; CL.flat: puff height factor (sheets of stratus below 1)
+      const puffs = c < CL.n ? 5 + Math.floor(r() * 7) : Math.max(2, Math.round((5 + Math.floor(r() * 7)) * (CL.atK ?? 1))), size = 450 + r() * 550, fl = CL.flat ?? 1; // CL.spread: altitude range; CL.flat: puff height factor (sheets of stratus below 1)
       for (let i = 0; i < puffs; i++) {
         const sc = size * (0.8 + r() * .9);
         list.push([cx + (r() - .5) * size * 2.2 / Math.sqrt(fl), cy + (r() - .3) * size * .5 * fl, cz + (r() - .5) * size * 1.6 / Math.sqrt(fl), sc * 1.4 / Math.sqrt(fl), sc * fl, .9 + r() * .1]);
       }
     }
     if (CL.mist) for (let i = 0; i < CL.mist; i++) { const sc = 800 + r() * 900; list.push([(r() - .5) * 30000, 120 + r() * 160, (r() - .5) * 28000, sc * 2.8, sc * .35, .9]); }
+    if (CL.clear) for (let i = list.length - 1; i >= 0; i--) if (CL.clear.some(([x, z, rr]) => Math.hypot(list[i][0] - x, list[i][2] - z) < rr)) list.splice(i, 1); // CL.clear: [x, z, r] kept free of puffs (none by default)
     if (!list.length) return;
     const g = new THREE.InstancedBufferGeometry();
     const base = new THREE.PlaneGeometry(1, 1);
@@ -689,7 +690,7 @@ export class World {
     g.instanceCount = g.userData.n = list.length;
     const mat = new THREE.ShaderMaterial({
       fog: true, transparent: true, depthWrite: false,
-      uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: tex }, uLit: { value: new THREE.Color(CL.lit) }, uShade: { value: new THREE.Color(CL.shade) }, uUnder: { value: new THREE.Color(CL.under ?? 0) } }]), uToon: toonOn },
+      uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: tex }, uLit: { value: new THREE.Color(CL.lit) }, uShade: { value: new THREE.Color(CL.shade) }, uUnder: { value: new THREE.Color(CL.under ?? 0) }, uCel: { value: CL.toon ?? 1 } }]), uToon: toonOn },
       vertexShader: `attribute vec3 iPos; attribute vec2 iScale; attribute float iShade; attribute float iWarm; varying vec2 vUv; varying float vShade; varying float vNear; varying float vFar; varying float vWarm;
         #include <fog_pars_vertex>
         void main(){
@@ -704,7 +705,7 @@ export class World {
           gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
         }`,
-      fragmentShader: `uniform sampler2D uMap; uniform vec3 uLit, uShade, uUnder; uniform float uToon; varying vec2 vUv; varying float vShade; varying float vNear; varying float vFar; varying float vWarm;
+      fragmentShader: `uniform sampler2D uMap; uniform vec3 uLit, uShade, uUnder; uniform float uToon, uCel; varying vec2 vUv; varying float vShade; varying float vNear; varying float vFar; varying float vWarm;
         #include <fog_pars_fragment>
         void main(){ vec4 t = texture2D(uMap, vUv);
           vec3 L0 = uShade, L1 = uLit;
@@ -719,13 +720,13 @@ export class World {
             float rim = smoothstep(0.1, 0.2, t.a) - smoothstep(0.22, 0.4, t.a);
             c = mix(c, uShade * vec3(0.7, 0.7, 0.84), rim * 0.55);
             a = smoothstep(0.08, 0.28, t.a) * 0.92;
-            c = mix(c0, c, vFar); a = mix(a0, a, vFar);
+            c = mix(c0, c, vFar * uCel); a = mix(a0, a, vFar * uCel); // CL.toon: share of the cel look (default 1)
           }
           #ifdef UNDER
             // lit from below (fires): the lower part of each puff takes the under colour near the glow points, a grey-blue elsewhere
-            float ub = 1.0 - smoothstep(0.16, 0.58, vUv.y);
-            if (uToon > 0.5) ub = mix(ub, 1.0 - smoothstep(0.3, 0.42, vUv.y), vFar); // one soft cel step
-            c = mix(c, mix(uLit * 1.2, uUnder, vWarm) * vShade, ub * (0.45 + 0.35 * vWarm));
+            // driven by the puff's own thinness (t.r) and faded over its lower third: no horizontal cut, no flat band
+            float ub = (1.0 - smoothstep(0.45, 0.95, t.r)) * (1.0 - smoothstep(0.25, 0.7, vUv.y)) * smoothstep(0.12, 0.45, t.a); // not on the thin outer fringe
+            c = mix(c, mix(uLit * 1.1, uUnder, vWarm) * vShade, ub * (0.12 + 0.23 * vWarm));
           #endif
           gl_FragColor = vec4(c, a * vNear);
           #include <fog_fragment>
@@ -810,9 +811,9 @@ export class World {
       fog: true, transparent: true, depthWrite: false,
       uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
         uMap: { value: tex }, uT: { value: 0 }, uLit: { value: new THREE.Color(o.lit ?? 0xe8eef4) }, uShade: { value: new THREE.Color(o.shade ?? 0xaab6c4) },
-        uPulse: { value: o.pulse ?? .06 }, uRate: { value: o.rate ?? .25 }, uDrift: { value: o.drift ?? .08 },
+        uPulse: { value: o.pulse ?? .06 }, uRate: { value: o.rate ?? .25 }, uDrift: { value: o.drift ?? .08 }, uNearD: { value: o.near ?? 0 },
       }]),
-      vertexShader: `attribute vec3 iPos; attribute vec2 iScale; attribute float iA; uniform float uT, uPulse, uRate, uDrift; varying vec2 vUv; varying float vA;
+      vertexShader: `attribute vec3 iPos; attribute vec2 iScale; attribute float iA; uniform float uT, uPulse, uRate, uDrift, uNearD; varying vec2 vUv; varying float vA;
         #include <fog_pars_vertex>
         void main(){
           vUv = uv;
@@ -831,6 +832,9 @@ export class World {
             vec3 wp = c + right * position.x * sc.x + up * position.y * sc.y;
             vA = iA * (1.0 - uPulse * 0.8 * (k * 0.5 + 0.5)) * smoothstep(sc.y * 0.25, sc.y * 1.3, d);
           #endif
+          #ifdef NEARF
+            vA *= smoothstep(uNearD * 0.3, uNearD, d); // opts.near: fades out within this distance of the camera
+          #endif
           vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
           gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
@@ -843,6 +847,7 @@ export class World {
         }`,
     });
     if (o.flat) { mat.defines = { FLAT: 1 }; mat.side = THREE.DoubleSide; }
+    if (o.near) mat.defines = { ...(mat.defines || {}), NEARF: 1 };
     const m = new THREE.Mesh(g, mat); m.frustumCulled = false;
     this.scene.add(m);
     this.anims.push((dt, t) => { mat.uniforms.uT.value = t; });
