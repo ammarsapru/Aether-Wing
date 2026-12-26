@@ -5,6 +5,7 @@
 // along your own runway to repair and rearm. Ground units (flak, SAM sites, search radars, tanks, trucks)
 // are deployed only when the mode asks for them (Ground strike, campaign missions).
 import * as THREE from 'three';
+import { unitModel } from './unitgeo.js?v=116';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = THREE.MathUtils.clamp;
@@ -12,7 +13,9 @@ const t1 = V(), t2 = V(), t3 = V();
 
 // Airbases: team 0 spawns at -z and flies +z, team 1 the mirror. Runway along z, threshold toward the map.
 export const BASES = [{ team: 0, x: 0, z: -11200, len: 1900, w: 70 }, { team: 1, x: 0, z: 11200, len: 1900, w: 70 }];
-export const PADS = BASES.map(b => ({ x: b.x, z: b.z, hx: b.w / 2 + 140, hz: b.len / 2 + 120, blend: 450 }));
+// app: the side the approach comes in from (the map side); world.js keeps hills and scenery out of it
+// (wide enough for the taxiways, shelters, fuel farm and tower beside the runway)
+export const PADS = BASES.map(b => ({ x: b.x, z: b.z, hx: b.w / 2 + 470, hz: b.len / 2 + 160, blend: 450, app: -Math.sign(b.z) }));
 
 // hp, radius (m, for hits), points (Ground strike score), name
 export const UNIT = {
@@ -27,7 +30,7 @@ export class GroundForce {
   constructor(world, era = 'jet') {
     this.era = era; // propeller-era matches field flak instead of SAM sites
     this.world = world; this.units = []; this.nid = 0; this.any = false; // any = some unit alive (refreshed each update)
-    this.bases = BASES;
+    this.bases = BASES; this.baseUp = [false, false];
   }
   // a dry, open, not-too-steep spot near (x, z): spiral search, rejecting water, slopes and buildings
   spot(x, z, r = 0, seed = 1) {
@@ -53,8 +56,7 @@ export class GroundForce {
   deploy(team, opts = {}) {
     const s = team === 0 ? -1 : 1, B = this.bases[team];
     const put = (type, x, z, r = 0, extra) => { const p = this.spot(x, z, r, this.nid * 1.7); return p ? this.add(type, team, p, extra) : null; };
-    // airbase defence
-    put('sam', B.x - 420, B.z - s * 300); put('aaa', B.x + 260, B.z + s * 500); put('aaa', B.x - 260, B.z - s * 700); put('radar', B.x + 500, B.z - s * 200);
+    this.deployBase(team); // (already up in every match; see deployBase)
     // forward line
     const fz = s * (opts.forward ?? 4200);
     for (const x of [-8000, -4000, 0, 4000, 8000]) {
@@ -67,6 +69,16 @@ export class GroundForce {
       const p = a.clone().lerp(b, .08 * i);
       this.add('truck', team, p, { path: [a, b], pi: 1 });
     }
+  }
+  // Every airbase is defended in every mode: two SAM batteries on the flanks, flak round the runway and a
+  // search radar (field flak only in propeller-era matches). Deployed once per team, the same on every peer.
+  deployBase(team) {
+    if (this.baseUp[team]) return; this.baseUp[team] = true;
+    const s = team === 0 ? -1 : 1, B = this.bases[team];
+    const put = (type, x, z) => { const p = this.spot(x, z, 0, this.nid * 1.7); return p ? this.add(type, team, p, { baseDef: true, yaw: team ? Math.PI : 0 }) : null; };
+    put('sam', B.x - 700, B.z + s * 200); put('sam', B.x + 720, B.z - s * 350);
+    put('aaa', B.x - 260, B.z - s * 820); put('aaa', B.x + 330, B.z + s * 700); put('aaa', B.x - 320, B.z + s * 560); put('aaa', B.x + 270, B.z - s * 1080);
+    put('radar', B.x - 460, B.z + s * 520);
   }
   alive(team) { return this.units.filter(u => u.alive && (team == null || u.team === team)); }
 
@@ -158,10 +170,10 @@ export class GroundForce {
   }
   hurt(u, dmg) { if (!u.alive) return false; u.hp -= dmg; if (u.hp <= 0) { u.hp = 0; u.alive = false; u.vel.set(0, 0, 0); return true; } return false; }
   // Best enemy unit for a guided weapon: inside the cone round dir, inside range, nearest to the boresight.
-  pick(team, pos, dir, coneDeg, range) {
+  pick(team, pos, dir, coneDeg, range, skip) {
     let best = null, bs = Infinity; const cc = Math.cos(coneDeg * Math.PI / 180);
     for (const u of this.units) {
-      if (!u.alive || u.team === team) continue;
+      if (!u.alive || u.team === team || skip?.has(u)) continue;
       const to = t1.copy(u.pos).sub(pos), d = to.length();
       if (d > range) continue;
       const c = to.dot(dir) / Math.max(d, 1);
@@ -187,45 +199,151 @@ export class GroundView {
     this.root = new THREE.Group(); scene.add(this.root);
     const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .8, metalness: .1, ...o });
     this.mat = { body: [M(0x5d6b52), M(0x6b5a4c)], team: TEAMC.map(c => M(c)), dark: M(0x262a2e), wreck: M(0x1c1c1c, { roughness: 1 }),
-      run: M(0x3a3d42, { roughness: .95 }), mark: M(0xe8e8e8, { roughness: .9 }), hangar: M(0x8a9096), glass: M(0x99c8e8, { metalness: .5, roughness: .2 }) };
+      run: M(0x3a3d42, { roughness: .95 }), mark: M(0xe8e8e8, { roughness: .9 }), hangar: M(0x8a9096), glass: M(0x99c8e8, { metalness: .5, roughness: .2 }),
+      runOld: M(0x5a5a54, { roughness: 1 }), shelter: M(0x7d7f76, { roughness: .95 }), berm: M(0x5f6a42, { roughness: 1 }), white: M(0xe4e6e2, { roughness: .6 }),
+      hut: M(0x5d6352, { roughness: .8, metalness: .3 }), watch: M(0xd8d2c2), hesco: M(0xb59c74, { roughness: 1 }), canvas: M(0xc8b896, { roughness: .95 }),
+      fence: M(0x7a7e80, { transparent: true, opacity: .45 }) };
     this.bases();
   }
   bases() {
-    const W = this.force.world;
+    const W = this.force.world, style = W.def.base?.style ?? 'modern';
     for (const B of this.force.bases) {
       const g = new THREE.Group(), y = W.height(B.x, B.z) + .25;
       g.position.set(B.x, y, B.z);
-      const run = new THREE.Mesh(new THREE.BoxGeometry(B.w, .5, B.len), this.mat.run); run.receiveShadow = true; g.add(run);
-      for (let i = -B.len / 2 + 80; i < B.len / 2 - 80; i += 60) { const m = new THREE.Mesh(new THREE.BoxGeometry(1.2, .52, 28), this.mat.mark); m.position.z = i; g.add(m); }
-      for (const e of [-1, 1]) for (let k = -3; k <= 3; k++) { const m = new THREE.Mesh(new THREE.BoxGeometry(3, .52, 40), this.mat.mark); m.position.set(k * 8, 0, e * (B.len / 2 - 40)); g.add(m); }
-      // apron, hangars and a tower beside the runway
-      const ap = new THREE.Mesh(new THREE.BoxGeometry(160, .45, 420), this.mat.run); ap.position.set(B.w / 2 + 110, 0, 0); g.add(ap);
-      for (let k = 0; k < 3; k++) {
-        const h = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 50, 12, 1, false, 0, Math.PI), this.mat.hangar);
-        h.rotation.set(0, 0, Math.PI / 2); h.rotation.order = 'ZXY'; h.rotation.x = Math.PI / 2;
-        h.position.set(B.w / 2 + 170, 0, -140 + k * 140); g.add(h);
-      }
-      const tw = new THREE.Mesh(new THREE.BoxGeometry(8, 26, 8), this.mat.hangar); tw.position.set(B.w / 2 + 60, 13, 230); g.add(tw);
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(12, 5, 12), this.mat.glass); cab.position.set(B.w / 2 + 60, 28, 230); g.add(cab);
-      const fl = new THREE.Mesh(new THREE.BoxGeometry(6, 3.5, .2), this.mat.team[B.team]); fl.position.set(B.w / 2 + 60, 34, 230); g.add(fl);
+      if (B.team === 1) g.rotation.y = Math.PI; // the apron and shelters sit on the same hand for both teams
+      this.baseKit(g, B, style);
       this.root.add(g);
+      const L = new THREE.Group(); L.position.copy(g.position); this.lights(L, B, y); this.root.add(L);
     }
   }
+  // Runway, taxiways, apron, tower and the base's own buildings. style: modern (shelters, fuel farm, radome),
+  // ww2 (grass field with blast pens, Nissen huts and a watch office) or fob (HESCO walls, clamshells, an aerostat).
+  baseKit(g, B, style) {
+    const M = this.mat, L = B.len / 2;
+    const box = (m, w, h, d, x, y, z, ry = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.y = ry; o.receiveShadow = true; g.add(o); return o; };
+    const cyl = (m, r, h, x, y, z, seg = 14) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), m); o.position.set(x, y, z); g.add(o); return o; };
+    const arch = (m, r, len, x, y, z, ry = 0) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 16, 1, false, -Math.PI / 2, Math.PI), m); o.rotation.set(Math.PI / 2, 0, 0); const p = new THREE.Group(); p.add(o); p.position.set(x, y, z); p.rotation.y = ry; g.add(p); return p; };
+    const run = style === 'ww2' ? M.runOld : M.run;
+    box(run, B.w, .5, B.len, 0, 0, 0);
+    for (let i = -L + 80; i < L - 80; i += 60) box(M.mark, 1.2, .52, 28, 0, 0, i);
+    for (const e of [-1, 1]) for (let k = -3; k <= 3; k++) box(M.mark, 3, .52, 40, k * 8, 0, e * (L - 40));
+    // parallel taxiway with links at both ends and the middle, and the apron
+    box(run, 23, .45, B.len - 60, 120, 0, 0);
+    for (const z of [-L + 40, 0, L - 40]) box(run, 90, .44, 23, 75, 0, z);
+    box(run, 200, .45, 460, 240, 0, 0);
+    // tower beside the apron, team flag
+    const tw = style === 'ww2' ? 9 : 28;
+    box(M.hangar, 9, tw, 9, 175, tw / 2, 290); box(M.glass, 13, 5, 13, 175, tw + 2.5, 290);
+    box(M.dark, 15, .6, 15, 175, tw + 5.3, 290);
+    cyl(M.dark, .25, 14, 188, 7, 300, 6); box(M.team[B.team], 6, 3.5, .2, 191, 12.5, 300);
+    const add = { modern: () => this.kitModern(g, B, box, cyl, arch), ww2: () => this.kitWW2(g, B, box, cyl, arch), fob: () => this.kitFob(g, B, box, cyl, arch) };
+    (add[style] ?? add.modern)();
+  }
+  kitModern(g, B, box, cyl, arch) {
+    const M = this.mat, L = B.len / 2;
+    // maintenance hangars behind the apron
+    for (let k = -1; k <= 1; k++) { box(M.hangar, 70, 18, 60, 385, 9, k * 150); arch(M.hangar, 30, 60, 385, 18, k * 150, Math.PI / 2); box(M.dark, 2, 16, 52, 349, 8, k * 150); }
+    // hardened aircraft shelters across the runway, each on a taxi stub off a western taxiway
+    box(M.run, 20, .45, B.len - 300, -150, 0, 0);
+    for (let k = 0; k < 6; k++) {
+      const z = -L + 260 + k * (B.len - 520) / 5;
+      box(M.run, 120, .44, 22, -230, 0, z);
+      arch(M.shelter, 14, 34, -310, 0, z, Math.PI / 2); box(M.shelter, 3, 9, 30, -326, 4.5, z); box(M.dark, 1, 8, 22, -292.6, 4, z);
+    }
+    for (const z of [-L + 160, L - 160]) box(M.run, 120, .44, 20, -95, 0, z);
+    // fuel farm in its bund, radome, perimeter fence
+    for (let k = 0; k < 4; k++) cyl(M.white, 11, 12, 420 + (k % 2) * 30, 6, -560 - Math.floor(k / 2) * 30);
+    box(M.berm, 90, 2.4, 90, 435, 1.2, -575).material = M.berm;
+    box(M.hangar, 10, 10, 10, -400, 5, 640); const dome = new THREE.Mesh(new THREE.SphereGeometry(9, 16, 10), M.white); dome.position.set(-400, 14, 640); g.add(dome);
+    this.fence(g, box, 490, L + 140);
+  }
+  kitWW2(g, B, box, cyl, arch) {
+    const M = this.mat, L = B.len / 2;
+    // dispersal: U-shaped earth blast pens, Nissen huts, a sandbagged gun pit
+    for (const side of [-1, 1]) for (let k = 0; k < 5; k++) {
+      const x = side * 230 + (side > 0 ? 160 : 0), z = -L + 220 + k * 340;
+      if (side > 0 && Math.abs(z) < 330) continue;
+      box(M.berm, 26, 4, 4, x, 2, z - 13); box(M.berm, 26, 4, 4, x, 2, z + 13); box(M.berm, 4, 4, 30, x - side * 13, 2, z);
+    }
+    for (let k = 0; k < 8; k++) arch(M.hut, 4.5, 16, 330 + (k % 4) * 16, 0, 360 + Math.floor(k / 4) * 26);
+    for (let k = -1; k <= 1; k++) { box(M.hangar, 40, 10, 34, 380, 5, k * 110); arch(M.hangar, 17, 34, 380, 10, k * 110, Math.PI / 2); }
+    box(M.watch, 22, 7, 14, 200, 3.5, -340); box(M.white, 24, .6, 16, 200, 7.3, -340); // the watch office
+    this.fence(g, box, 480, L + 140);
+  }
+  kitFob(g, B, box, cyl, arch) {
+    const M = this.mat, L = B.len / 2;
+    // HESCO walls round the ramp and the perimeter, clamshell hangars, guard towers and the surveillance aerostat
+    for (const side of [-1, 1]) for (let z = -L - 120; z < L + 120; z += 12) box(M.hesco, 1.6, 2.2, 12, side * 480, 1.1, z);
+    for (const z of [-L - 120, L + 120]) for (let x = -480; x < 480; x += 12) box(M.hesco, 12, 2.2, 1.6, x, 1.1, z);
+    for (let k = -1; k <= 1; k++) { arch(M.canvas, 20, 50, 380, 0, k * 160, Math.PI / 2); for (let x = 350; x <= 410; x += 12) box(M.hesco, 12, 2.6, 1.6, x, 1.3, k * 160 + 36); }
+    for (let k = 0; k < 6; k++) { const z = -L + 200 + k * 300; box(M.hesco, 2, 4, 30, -250, 2, z); box(M.hesco, 30, 4, 2, -265, 2, z - 15); box(M.hesco, 30, 4, 2, -265, 2, z + 15); }
+    for (const [x, z] of [[470, L + 110], [-470, L + 110], [470, -L - 110], [-470, -L - 110], [470, 0], [-470, 0]]) { box(M.hangar, 4, 10, 4, x, 5, z); box(M.hangar, 6, 3, 6, x, 11.5, z); }
+    for (let k = 0; k < 6; k++) box(M.hesco, 14, 3, 6, 420, 1.5, -420 - k * 14); // container stacks
+    // aerostat on its tether (persistent surveillance balloon), 600 m up
+    const blimp = new THREE.Group(), env = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), M.white); env.scale.set(7, 7, 17); blimp.add(env);
+    for (let e = 0; e < 3; e++) { const f = new THREE.Mesh(new THREE.BoxGeometry(.4, 6, 7), M.white); f.position.set(Math.sin(e * 2.09) * 4, Math.cos(e * 2.09) * 4, -15); f.rotation.z = -e * 2.09; blimp.add(f); }
+    const pod = new THREE.Mesh(new THREE.SphereGeometry(1.4, 10, 8), M.dark); pod.position.y = -7.5; blimp.add(pod);
+    blimp.position.set(-380, 600, -L - 40); g.add(blimp);
+    const teth = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, 600, 4), M.dark); teth.position.set(-380, 300, -L - 40); g.add(teth);
+    (this.spin ??= []).push(blimp);
+  }
+  fence(g, box, hx, hz) {
+    const m = this.mat.fence;
+    for (const s of [-1, 1]) { box(m, .3, 2.6, 2 * hz, s * hx, 1.3, 0); box(m, 2 * hx, 2.6, .3, 0, 1.3, s * hz); }
+  }
+  // Runway lighting: white edge lights, green threshold bar on the approach end, red end bar, an approach
+  // light line with crossbars 900 m out over the corridor (on poles where the ground falls away), and a
+  // PAPI beside the touchdown zone whose four lamps turn red/white with the camera's glide angle (update).
+  lights(g, B, y) {
+    const W = this.force.world, app = -Math.sign(B.z) || 1, L = B.len / 2;
+    const lamp = new THREE.SphereGeometry(.55, 6, 4), pole = new THREE.CylinderGeometry(.12, .12, 1, 5);
+    const cols = { w: new THREE.MeshBasicMaterial({ color: 0xfff2cc }), g: new THREE.MeshBasicMaterial({ color: 0x40ff80 }), r: new THREE.MeshBasicMaterial({ color: 0xff4040 }), a: new THREE.MeshBasicMaterial({ color: 0xffe08a }) };
+    const pts = { w: [], g: [], r: [], a: [] }, poles = [];
+    for (let z = -L; z <= L + .1; z += 60) for (const sx of [1, -1]) pts.w.push([sx * (B.w / 2 + 3), .6, z]);
+    for (let x = -B.w / 2; x <= B.w / 2 + .1; x += 5) { pts.g.push([x, .6, app * (L + 2)]); pts.r.push([x, .6, -app * (L + 2)]); }
+    for (let d = 60; d <= 900; d += 30) {
+      const bar = d === 300 || d === 600 ? 9 : 1;
+      for (let k = -bar + 1; k < bar; k += 2) {
+        const x = k * 2.2, z = app * (L + d), gh = W.height(B.x + x, B.z + z) - y, ly = Math.max(.6, gh + .6);
+        if (ly - gh > 14) continue; // (no lamps on towers where the ground drops away)
+        pts.a.push([x, ly, z]);
+        if (ly - gh > 1.2) poles.push([x, (ly + gh) / 2, z, ly - gh]);
+      }
+    }
+    for (const k in pts) {
+      if (!pts[k].length) continue;
+      const m = new THREE.InstancedMesh(lamp, cols[k], pts[k].length), M4 = new THREE.Matrix4();
+      pts[k].forEach((p, i) => m.setMatrixAt(i, M4.makeTranslation(p[0], p[1], p[2])));
+      g.add(m);
+    }
+    if (poles.length) {
+      const m = new THREE.InstancedMesh(pole, this.mat.dark, poles.length), M4 = new THREE.Matrix4(), S = new THREE.Matrix4();
+      poles.forEach((p, i) => m.setMatrixAt(i, M4.makeTranslation(p[0], p[1], p[2]).multiply(S.makeScale(1, p[3], 1))));
+      g.add(m);
+    }
+    // PAPI: 4 boxes left of the runway (the lamp nearest the runway turns white last) 300 m in from the threshold, aimed at 2.5 / 2.83 / 3.17 / 3.5 deg
+    const papi = [];
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 1.2), cols.w.clone());
+      m.position.set(-app * (B.w / 2 + 18 + i * 9), 1, app * (L - 300)); g.add(m); papi.push(m);
+    }
+    (this.papis ??= []).push({ papi, z: B.z + app * (L - 300), y: y + 1, app, ang: [3.5, 3.17, 2.83, 2.5].map(a => a * Math.PI / 180) });
+  }
   build(u) {
-    const g = new THREE.Group(), M = this.mat, body = M.body[u.team], tm = M.team[u.team];
-    const box = (w, h, d, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
-    const cylr = (r, h, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
-    if (u.type === 'tank') { box(3.6, 1.2, 6.5, body, 0, .9); box(3.9, .9, 6.8, M.dark, 0, .45); cylr(1.4, .9, body, 0, 1.9, -.3); const gun = box(.25, .25, 4.5, body, 0, 2, 2.4); gun.userData.gun = 1; box(1, .15, 1, tm, 0, 2.4, -.6); }
-    else if (u.type === 'truck') { box(2.4, 1.8, 2.2, body, 0, 1.4, 2.4); box(2.5, 2.2, 4.6, tm, 0, 1.8, -1); box(2.6, .8, 7.4, M.dark, 0, .5, .3); }
-    else if (u.type === 'aaa') { box(4, .7, 4, M.dark, 0, .35); cylr(1.2, 1.4, body, 0, 1.4); const b1 = box(.18, .18, 3.6, M.dark, .35, 2.4, 1.6); const b2 = box(.18, .18, 3.6, M.dark, -.35, 2.4, 1.6); b1.rotation.x = b2.rotation.x = -.5; box(.8, .2, .8, tm, 0, 2.2, -.6); }
-    else if (u.type === 'sam') { box(3, 1.2, 6, body, 0, .8); const r = new THREE.Group(); r.position.set(0, 1.8, -1); r.rotation.x = -.55; g.add(r);
-      for (const x of [-.7, .7]) for (const y of [0, .7]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, 5.4, 8), M.hangar); t.rotation.x = Math.PI / 2; t.position.set(x, y, 2.4); r.add(t); }
-      box(1.2, .2, 1.2, tm, 0, 1.5, -2.6); }
-    else if (u.type === 'radar') { box(3, 2, 3, body, 0, 1); cylr(.25, 4, M.dark, 0, 4); const d = box(6, 2.4, .3, M.hangar, 0, 6.6); d.userData.spin = 1; box(1, .2, 1, tm, 0, 2.1, 0); }
-    g.scale.setScalar(1.6); // readable from the air
+    const g = unitModel(u.type, u.team, this.mat); // unitgeo.js
+    if (u.type === 'sam' || u.type === 'aaa' || u.type === 'radar') { // an earth revetment round the emplacement
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(u.type === 'aaa' ? 5.5 : 8, 1.6, 6, 18), this.mat.berm); ring.rotation.x = Math.PI / 2; ring.scale.z = .7; ring.position.y = .4; g.add(ring);
+    }
+    g.scale.setScalar(1.35); // a little over life size so they read from the air
+    g.userData.turret = g.children.find(o => o.userData.turret) ?? null;
     this.root.add(g); return g;
   }
   update(dt, cam) {
+    for (const b of this.spin ?? []) { b.userData.t = (b.userData.t ?? 0) + dt; b.rotation.y = Math.sin(b.userData.t * .05) * .5; b.position.y = 600 + Math.sin(b.userData.t * .3) * 3; }
+    for (const P of this.papis ?? []) { // red below each lamp's angle, white above: 2 white + 2 red = on the path
+      const d = (cam.position.z - P.z) * P.app, el = Math.atan2(cam.position.y - P.y, Math.max(d, 1));
+      P.papi.forEach((m, i) => m.material.color.setHex(d > 0 && el > P.ang[i] ? 0xfff2cc : 0xff3030));
+    }
     for (const u of this.force.units) {
       let g = this.objs.get(u);
       const near = cam.position.distanceToSquared(u.pos) < 9000 * 9000;
@@ -233,9 +351,12 @@ export class GroundView {
       g.visible = near;
       if (!near) continue;
       g.position.copy(u.pos); g.rotation.y = u.yaw;
-      if (u.type === 'radar' && u.alive) g.children.forEach(o => { if (o.userData.spin) o.rotation.y += dt * 1.5; });
+      const T = g.userData.turret;
+      if (T && u.alive) {
+        if (T.userData.spin) T.rotation.y += dt * 1.5; // search radar
+        else if (u.target) { const want = Math.atan2(u.target.pos.x - u.pos.x, u.target.pos.z - u.pos.z) - u.yaw, d = Math.atan2(Math.sin(want - T.rotation.y), Math.cos(want - T.rotation.y)); T.rotation.y += Math.sign(d) * Math.min(Math.abs(d), dt * 1.2); }
+      }
       if (!u.alive && !g.userData.dead) { g.userData.dead = 1; g.traverse(o => { if (o.isMesh) o.material = this.mat.wreck; }); g.rotation.z = (Math.random() - .5) * .3; g.position.y -= .6; }
-      if (u.alive && u.target && u.type === 'aaa') g.rotation.y = Math.atan2(u.target.pos.x - u.pos.x, u.target.pos.z - u.pos.z);
     }
   }
   dispose() { this.scene.remove(this.root); }
