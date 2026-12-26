@@ -1,31 +1,31 @@
-import { boardHTML } from './scoreboard.js?v=125';
+import { boardHTML } from './scoreboard.js?v=129';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=125';
-import { setStyle, inkU } from './materials.js?v=125';
-import { Hangar } from './hangar.js?v=125';
-import { Battle, makeRoster } from './battle.js?v=125';
-import { Net, DEFAULT_SERVER } from './net.js?v=125';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=125';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=125';
-import { MODES, modeInfo, TEAM_MAX, cleanSize, sideSize, seatUsed, sizeFixed } from './modes.js?v=125';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=125';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=125';
-import { initAudio, sfx, setMuted, muted } from './audio.js?v=125';
-import { STAGES } from './stages.js?v=125';
-import { view, updateView } from './view.js?v=125';
-import { TouchControls, isTouch } from './touch.js?v=125';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=125';
-import { Q, setQuality, probeQuality } from './quality.js?v=125';
-import { initMusic } from './music.js?v=125';
-import { setVoice } from './voice.js?v=125';
-import { MEDALS, medalById, medalImg } from './medals.js?v=125';
-import { ratingOf, rankOf, notesOf } from './character.js?v=125';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=125';
-import { useCustomModel } from './models.js?v=125';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=125';
+import { GradePass, gradeU } from './grade.js?v=129';
+import { setStyle, inkU } from './materials.js?v=129';
+import { Hangar } from './hangar.js?v=129';
+import { Battle, makeRoster } from './battle.js?v=129';
+import { Net, DEFAULT_SERVER } from './net.js?v=129';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=129';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=129';
+import { MODES, modeInfo, TEAM_MAX, cleanSize, sideSize, seatUsed, sizeFixed } from './modes.js?v=129';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=129';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=129';
+import { initAudio, sfx, setMuted, muted } from './audio.js?v=129';
+import { STAGES } from './stages.js?v=129';
+import { view, updateView } from './view.js?v=129';
+import { TouchControls, isTouch } from './touch.js?v=129';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=129';
+import { Q, setQuality, probeQuality } from './quality.js?v=129';
+import { initMusic } from './music.js?v=129';
+import { setVoice } from './voice.js?v=129';
+import { MEDALS, medalById, medalImg } from './medals.js?v=129';
+import { ratingOf, rankOf, notesOf } from './character.js?v=129';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=129';
+import { useCustomModel } from './models.js?v=129';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=129';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -664,10 +664,10 @@ $('tabFleet').addEventListener('click', () => { if (ui.tab === 'fleet') return; 
 $('favBtn').addEventListener('click', () => { const id = viewingId(); if (save.fleet[id]) toggleFav(id); });
 $('muteBtn').addEventListener('click', () => { initAudio(); setMuted(!muted); renderTop(); });
 $('medalBtn').addEventListener('click', openMedals);
-$('setBtn').addEventListener('click', () => { $('callsign').value = save.callsign; $('invert').checked = save.invert; $('quality').value = save.qSel; $('perfOn').checked = !!save.perfHud; $('styleOn').checked = save.style; $('sens').value = save.sens; $('mouseLook').checked = save.mouseLook; $('ctlMode').value = save.ctlMode; $('assist').value = save.assist; $('turnHold').value = save.turnHold ?? 'full'; $('gAssist').checked = !!save.gAssist; $('voiceOn').checked = save.voice !== false; $('tracers').value = save.tracers; $('tracerCol').value = save.tracerCol; $('settings').classList.add('on'); });
+$('setBtn').addEventListener('click', () => { $('callsign').value = save.callsign; $('invert').checked = save.invert; $('quality').value = save.qSel; $('perfOn').checked = !!save.perfHud; $('styleOn').checked = save.style; $('sens').value = save.sens; $('mouseLook').checked = save.mouseLook; $('ctlMode').value = save.ctlMode; $('gAssist').checked = !!save.gAssist; $('voiceOn').checked = save.voice !== false; $('tracers').value = save.tracers; $('tracerCol').value = save.tracerCol; $('settings').classList.add('on'); });
 $('setClose').addEventListener('click', () => {
   save.callsign = ($('callsign').value.trim() || 'Ace').slice(0, 12); save.invert = $('invert').checked; save.qSel = $('quality').value; save.perfHud = $('perfOn').checked; showPerf(save.perfHud); save.style = $('styleOn').checked; save.sens = +$('sens').value || 1; if ($('ctlMode').value !== save.ctlMode) { save.ctlMode = $('ctlMode').value; save.binds = defaultBinds(save.ctlMode); }
-  save.mouseLook = $('mouseLook').checked; save.assist = $('assist').value; save.turnHold = $('turnHold').value; save.arcade = save.assist === 'full'; save.gAssist = $('gAssist').checked; save.voice = $('voiceOn').checked; save.tracers = $('tracers').value; save.tracerCol = $('tracerCol').value; setVoice(save.voice); setStyle(save.style);
+  save.mouseLook = $('mouseLook').checked; save.gAssist = $('gAssist').checked; save.voice = $('voiceOn').checked; save.tracers = $('tracers').value; save.tracerCol = $('tracerCol').value; setVoice(save.voice); setStyle(save.style);
   persist(); $('settings').classList.remove('on'); applyQuality();
 });
 let resetArm = false;
@@ -910,7 +910,7 @@ function beginBattle() {
     $('help').style.display = 'block';
   }
   const online = netMatch; netMatch = null;
-  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, livery: liveryOf(testId || save.current), custom: designOf(testId || save.current), invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, assist: save.assist, turnHold: save.turnHold ?? 'full', gAssist: !!save.gAssist, tracers: save.tracers, tracerCol: save.tracerCol, onTracers: v => { save.tracers = v; persist(); }, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, size: save.size, pick: curPick(), load: curLoad() }, endBattle);
+  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, livery: liveryOf(testId || save.current), custom: designOf(testId || save.current), invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, gAssist: !!save.gAssist, tracers: save.tracers, tracerCol: save.tracerCol, onTracers: v => { save.tracers = v; persist(); }, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, size: save.size, pick: curPick(), load: curLoad() }, endBattle);
   battle.resize(view.w, view.h);
   renderer.shadowMap.enabled = false;
 }

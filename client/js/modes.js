@@ -2,11 +2,11 @@
 // few hooks, so a match server can own the same state later. Rendering bits (the boundary wall, beacons)
 // are read from that state in render(); nothing in the rules depends on them.
 import * as THREE from 'three';
-import { SECTORS } from './world.js?v=125';
-import { UNIT } from './ground.js?v=125';
-import { missionById } from './campaign.js?v=125';
-import { AGK } from './arms.js?v=125';
-import { sfx } from './audio.js?v=125';
+import { SECTORS } from './world.js?v=129';
+import { UNIT } from './ground.js?v=129';
+import { missionById } from './campaign.js?v=129';
+import { AGK } from './arms.js?v=129';
+import { sfx } from './audio.js?v=129';
 
 const clamp = THREE.MathUtils.clamp;
 const TEAM = ['#5fb4ff', '#ff4d5e'], NEUTRAL = '#ffd34d';

@@ -1,32 +1,32 @@
-import { view, pt, local } from './view.js?v=125';
+import { view, pt, local } from './view.js?v=129';
 // Team sortie, up to 20 v 20: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=125';
-import { registerCustom, cleanCustom } from './custom.js?v=125';
+import { battleModel, useCustomModel } from './models.js?v=129';
+import { registerCustom, cleanCustom } from './custom.js?v=129';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=125';
-import { FX } from './fx.js?v=125';
-import { PlaneLOD } from './lod.js?v=125';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=125';
-import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=125';
-import { startEngine, flightAudio, machOf } from './flightaudio.js?v=125';
-import { callout, hush } from './voice.js?v=125';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=125';
-import { makeMode, botRole, seatUsed } from './modes.js?v=125';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=125';
-import { ARSENAL } from './arsenal.js?v=125';
-import { GroundForce, GroundView, PADS } from './ground.js?v=125';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=125';
-import { Landing } from './landing.js?v=125';
-import { NetSync } from './netsync.js?v=125';
-import { cmProgram, cmLength } from './cm.js?v=125';
-import { hudStyle } from './hudstyle.js?v=125';
-import { Hud } from './hud.js?v=125';
-import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=125';
-import { engineOf } from './traits.js?v=125';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=125';
-import { MedalTracker, drawMedal } from './medals.js?v=125';
+import { World, SECTORS, SUN_DIR } from './world.js?v=129';
+import { FX } from './fx.js?v=129';
+import { PlaneLOD } from './lod.js?v=129';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=129';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=129';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=129';
+import { callout, hush } from './voice.js?v=129';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=129';
+import { makeMode, botRole, seatUsed } from './modes.js?v=129';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=129';
+import { ARSENAL } from './arsenal.js?v=129';
+import { GroundForce, GroundView, PADS } from './ground.js?v=129';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=129';
+import { Landing } from './landing.js?v=129';
+import { NetSync } from './netsync.js?v=129';
+import { cmProgram, cmLength } from './cm.js?v=129';
+import { hudStyle } from './hudstyle.js?v=129';
+import { Hud } from './hud.js?v=129';
+import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=129';
+import { engineOf } from './traits.js?v=129';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=129';
+import { MedalTracker, drawMedal } from './medals.js?v=129';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -52,9 +52,10 @@ const ROLL_LEAD = .1, ROLL_GAIN = 5;   // mouse-aim roll: anticipate the roll la
 const ROLL_COORD = 1;                   // share of the roll flown about the flight path (sideslip-free roll)
 const ROLL_STOP = 20;                   // stick centred: roll-rate decay (1/s, × resp; was 14: ~12 deg coasting after a key tap)
 const PITCH_LEAD = .5, PITCH_GAIN = 7.2; // AoA loop: fraction of the pitch lag anticipated (damps nose bob), gain (was 5)
+const BOMB_PROX = 28, DECOY_K = .65, CAM_LEAN = .4, G_ONSET = .7, ARCADE_DRAG = .015, ARCADE_G = .75; // s for the pull to build to the G limit; speed cost of the game-feel turn rate (per s, full pull); that turn rate as a share of the jet's own max-G turn rate (so each jet keeps its character)
 const COBRA_QN = .62, COBRA_AOA = 1.95; // cobra entry: below this fraction of corner-speed dynamic pressure; nose to ~112 deg AoA
 // flight-model scratch vectors (fly() only): body axes, velocity dir, lift/side dirs, accel, path rotation
-const fF = V(), fU = V(), fL = V(), fV = V(), fLd = V(), fSd = V(), fA = V(), fW = V(), fQ = new THREE.Quaternion();
+const fF = V(), fU = V(), fL = V(), fV = V(), fLd = V(), fSd = V(), fA = V(), fW = V(), fQ = new THREE.Quaternion(), fQ2 = new THREE.Quaternion();
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 const wrapPI = a => Math.atan2(Math.sin(a), Math.cos(a));
 const tvA = V(), tvB = V(), ZV = V();
@@ -149,9 +150,9 @@ export class Battle {
     this.score = [0, 0]; this.sectorOwn = SECTORS.map(() => 0); this.sectorTick = 0; this.sectorPoint = 0;
     this.keys = {}; this.mouse = { x: 0, y: 0, locked: false, cx: 0, cy: 0, over: false };
     this.binds = bindsFrom(setup.binds); this.sens = setup.sens || 1;
-    this.mouseLook = setup.mouseLook !== false; this.assist = setup.assist ?? (setup.arcade === false ? 'reduced' : 'full'); this.arcade = this.assist === 'full';
+    this.mouseLook = setup.mouseLook !== false; this.assist = 'reduced'; this.arcade = false; // (how a jet flies is its own, from its flight data: no assistance setting; old saves are ignored)
     // extra stick pitch rate (see fly): full arcade, two thirds of it with reduced assistance, none with it off
-    this.arcadeK = { full: .3, reduced: 0, off: 0 }[this.assist] ?? 0; // (the extra pitch rate swung the jet like a pointer: real flight by default)
+    this.arcadeK = 1; // scale on each jet's own game-feel turn rate (F.resp: fly-by-wire jets more, heavies less); the lab can set 0 for real-only
     // mouse aim (War Thunder style): the mouse sets an aim direction, the jet's autopilot flies toward it
     this.aim = setup.ctlMode === 'aim' && !setup.touch; this.aimYaw = null; this.aimPitch = 0; this.lookOffY = 0; this.lookOffP = 0;
     this.camMode = 0; this.camShake = 0; this.hitFlash = 0;
@@ -484,16 +485,28 @@ export class Battle {
       // turn hold: once you've swung the marker into a turn, it keeps sliding round with the jet's own turn, so a
       // banked turn carries on with the mouse still (setting: full, light = eases out, off = War Thunder style).
       // A flick of the mouse back against the turn (or rolling out / a key) ends it.
-      const TH = { full: 1, light: .75, off: 0 }[this.setup.turnHold ?? 'full'] ?? 1, mdA = this._mdA || 0; this._mdA = 0;
+      const TH = 1, mdA = this._mdA || 0; this._mdA = 0;
       if (TH && p.speed > 40 && Math.abs(p.vel.y) < p.speed * .8) {
         const vy = Math.atan2(p.vel.x, p.vel.z), dY = this._thVy == null ? 0 : wrapPI(vy - this._thVy);
         const bank = Math.abs(Math.atan2(tvA.set(1, 0, 0).applyQuaternion(p.q).y, tvB.set(0, 1, 0).applyQuaternion(p.q).y));
         if (Math.abs(mdA) > 1e-4) { if (Math.sign(mdA) === Math.sign(dY) && Math.abs(dY) > dt * .05) this._thArm = Math.sign(dY); else if (Math.sign(mdA) !== Math.sign(dY)) this._thArm = 0; }
-        if (this._keyHeld || bank < .35 || bank > 2.8) this._thArm = 0;
         this._mStill = Math.abs(mdA) > 1e-4 ? 0 : (this._mStill || 0) + dt; // (while the mouse is moving you aim directly: tracking a target doesn't run away)
-        if (this._thArm && this._mStill > .2 && Math.sign(dY) === this._thArm) this.aimYaw = wrapPI(this.aimYaw + dY * TH);
+        const inBank = bank >= .35 && bank <= 2.8; // (a swipe arms the hold even before the bank has built up: slow jets caught the marker before it armed and the turn died)
+        if (this._keyHeld || (!inBank && this._mStill > .6)) this._thArm = 0;
+        // the lead the swipe left (marker ahead of the flight path) when the hand stopped is kept for the rest of the
+        // turn: without it the jet closed the gap, the marker fell inside the roll-out zone and a short swipe's turn
+        // died in about a second (real mouse input; the scripted tests swiped further and missed it). Tiny nudges
+        // (under ~6 deg) are aiming, not turning, and are left alone.
+        if (this._mStill > .2 && !(this._mStillP > .2)) { const o = Math.abs(wrapPI(this.aimYaw - vy)); this._thLead = o > .1 ? Math.min(Math.max(o, .18), .45) : 0; }
+        this._mStillP = this._mStill;
+        p._thHold = !!(this._thArm && inBank && (this._thLead || this._mStill <= .2)); // (a turn in hand: the instructor doesn't level the wings)
+        if (this._thArm && inBank && this._mStill > .2 && Math.sign(dY) === this._thArm) {
+          this.aimYaw = wrapPI(this.aimYaw + dY * TH);
+          const o = wrapPI(this.aimYaw - vy);
+          if (this._thLead && Math.sign(o) !== -this._thArm && Math.abs(o) < this._thLead) this.aimYaw = wrapPI(vy + this._thArm * (Math.abs(o) + (this._thLead - Math.abs(o)) * Math.min(1, dt * 4)));
+        }
         this._thVy = vy;
-      } else { this._thArm = 0; this._thVy = null; }
+      } else { this._thArm = 0; this._thVy = null; p._thHold = false; }
       this._pay = this.aimYaw; this._pap = this.aimPitch; (this._pq ||= new THREE.Quaternion()).copy(p.q);
       c.p = clamp(c.p, -1, 1); c.r = clamp(c.r, -1, 1); c.y = clamp(c.y, -1, 1);
       c.boost = this.held('boost') || !!k.ShiftRight; c.brake = this.held('brake'); c.fire = this.held('fire');
@@ -554,14 +567,17 @@ export class Battle {
     // jet is trimmed for 1 G along its lift vector, so a banked jet sinks unless you pull
     const raw = p.isPlayer && this.assist === 'off';
     const n0 = raw ? 1 : clamp(ly + wl * (Math.min(cg2 / Math.max(ly, .2), Math.max(ly, 1.3)) - ly), F.gmin * .5, 1.5);
-    const nCmd = c.p >= 0 ? n0 + c.p * (F.gmax - n0) : n0 - c.p * (F.gmin - n0);
+    let nCmd = c.p >= 0 ? n0 + c.p * (F.gmax - n0) : n0 - c.p * (F.gmin - n0);
+    // G onset: the pull builds up over about a second (G_ONSET) instead of slamming to the limit on the first
+    // touch of the mouse or key, so a light or short input gives a light turn; letting go is immediate
+    { const up0 = Math.max(n0, 1), nc = p._nC ?? up0; p._nC = nCmd > nc ? Math.min(nCmd, nc + (F.gmax - 1) * F.resp / G_ONSET * dt) : nCmd; nCmd = p._nC; } // (each jet's own onset: fly-by-wire quicker, heavies slower)
     const aLim = F.alphaS * (raw ? 1.2 : .97); // no AoA limiter with assistance off: you can stall it
     const thr = F.T0 * F.shape(v) * Math.pow(rho, .7) * (boosting ? F.ab * (F.abRam ? F.abRam(v / machA(p.pos.y)) : 1) : 1) * (c.brake ? .3 : 1) * (p.gearCmd && !boosting && !p.landed ? .15 : 1); // (gear down: approach power, so you can slow down for landing; BOOST for a go-around)
     // Pugachev's cobra: on cobra-capable jets (F.cobra: thrust vectoring or a famously high-AoA airframe) with the
-    // limiter off (assist off), airbrake/throttle back (B) plus full aft stick (S) below ~0.75x corner speed (~480 km/h
+    // gear up, airbrake/throttle back (B) plus full aft stick (S or a hard mouse pull) below ~0.75x corner speed (~480 km/h
     // at 3,000 m) the flight controls stop holding AoA and let the nose pitch past the vertical; it stays in while S is
     // held (B can be let go); release S and the nose falls back to the airflow. Plain S turns are unchanged.
-    const cobra = p.cobra = raw && !!F.cobra && c.p > .9 && qn < COBRA_QN && (p.cobra || c.brake);
+    const cobra = p.cobra = p.isPlayer && !!F.cobra && !p.gearCmd && c.p > .9 && qn < COBRA_QN && (p.cobra || c.brake);
     const aCmd = cobra ? COBRA_AOA : clamp((nCmd * g - thr * Math.sin(alpha)) / Math.max(qd * F.CLa, 1e-3), -aLim * .6, aLim);
     // AoA slew authority (rad/s): mushy when slow, but past the stall the nose always falls through to the airflow
     // (thrust vectoring keeps the nose obedient when slow; fly-by-wire / heavy types differ in onset: F.resp)
@@ -604,11 +620,15 @@ export class Battle {
     if (this.arcadeK && c.p) {
       // Arcade handling: an extra pitch rate straight from the stick that turns the nose and the flight path
       // together (about +45°/s at full stick with full assistance, +30°/s reduced, above corner-ish speed, fading out toward the stall), paid for in drag.
-      const ap = .8 * this.arcadeK * c.p * clamp(qn * 1.6, 0, 1) * dt;
+      const ap = this.arcadeK * ARCADE_G * clamp(F.resp, .8, 1.25) * F.gmax * g / Math.max(v, 60) * Math.min(c.p, clamp(((p._nC ?? 1) - 1) / (F.gmax - 1), 0, 1)) * clamp(qn * 1.6, 0, 1) * dt; // (builds with the G onset)
       const wq = tq2.copy(p.q).multiply(tq.setFromAxisAngle(LEFT, -ap)).multiply(fQ.copy(p.q).invert());
       p.vel.applyQuaternion(wq);
       tq.setFromAxisAngle(LEFT, -ap); p.q.multiply(tq);
-      p.vel.multiplyScalar(1 - .045 * Math.abs(c.p) * clamp(qn, 0, 1.5) * dt);
+      p.vel.multiplyScalar(1 - ARCADE_DRAG * Math.abs(c.p) * clamp(qn, 0, 1.5) * dt);
+    }
+    if (p._fy || p._fp) { // fine pointing (aimControl): turn the nose and the flight path together
+      const k = clamp(qn * 2, 0, 1) * dt, wq = tq2.copy(p.q).multiply(tq.setFromAxisAngle(UP, p._fy * k)).multiply(fQ.setFromAxisAngle(LEFT, -p._fp * k)).multiply(fQ2.copy(p.q).invert());
+      p.vel.applyQuaternion(wq); p.q.premultiply(wq); p._fy = p._fp = 0;
     }
     p.q.normalize();
     p.vel.addScaledVector(a, dt);
@@ -673,14 +693,14 @@ export class Battle {
     // inverted in near-level flight there is a horizon, so the wings come back upright once the point is
     // reached (keying it off the lift vector left the jet flying on its back after a rolling dive onto a target).
     const noHz = vert && off <= .5, tw = clamp((off - .015) / .07, 0, 1);
-    const t = off > .5 || vert ? 1 : clamp(side / .12, 0, 1), lat = t * (2 - t);
+    const t = off > .5 || vert ? 1 : clamp(side / .2, 0, 1), lat = t * t * (3 - 2 * t); // (a small nudge banks a little and the rudder does the rest; it used to bank ~50 deg for a 4 deg nudge and rock back)
     // while the mouse is moving, a point straight above or below the canopy is reached by holding the bank you
     // have (inverted stays inverted, a 30 deg bank stays 30 deg); the wings only come level once it's been still
-    const idle = clamp(1.5 - (p._aimMv || 0) / .1, 0, 1), base = toLevel * idle; // (smooth, so hand tremor doesn't flip it)
+    const idle = p._thHold ? 0 : clamp(1.5 - (p._aimMv || 0) / .1, 0, 1), base = toLevel * idle; // (smooth, so hand tremor doesn't flip it)
     let rollErr = noHz ? toT * tw : base + wrapPI(toT - base) * lat;
     // once the flight path is near the point (within ~8 deg), roll the wings level briskly instead of letting the
     // AoA and sideslip hold a lingering bank (it took 2-3 s to roll out after a turn)
-    if (!vert && p.speed > 1) { const fe = tvB.copy(p.vel).normalize().angleTo(dir); if (fe < .14) rollErr += (toLevel - rollErr) * Math.min(1, 1.5 * (1 - fe / .14)) * clamp(1.5 - (p._aimMv || 0) / .1, 0, 1); } // (not while the mouse is moving: a steady sweep banked late, in a jerk)
+    if (!vert && p.speed > 1) { const fe = tvB.copy(p.vel).normalize().angleTo(dir); if (fe < .14) rollErr += (toLevel - rollErr) * Math.min(1, 1.5 * (1 - fe / .14)) * (p._thHold ? 0 : clamp(1.5 - (p._aimMv || 0) / .1, 0, 1)); } // (not while the mouse is moving: a steady sweep banked late, in a jerk)
     // no over-banking in a level turn: with the point near the horizon the bank is held under ~75 deg, so the lift
     // never points below the horizon and the nose (and the camera behind it) doesn't drop into a dive mid-turn
     if (!vert && p.speed > 1) {
@@ -704,7 +724,10 @@ export class Battle {
     const pErr = off < 1.2 ? Math.atan2(d.y, Math.max(d.z, .05)) : off * clamp(Math.cos(toTgt) * 1.5 - .3, 0, 1);
     const dn = 2.1 * pErr * Math.max(v, 60) / F.g;
     c.p = clamp(dn >= 0 ? dn / (F.gmax - 1) : dn / (1 - F.gmin), -1, 1);
-    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 2, -1, 1) * (off < .08 ? 1 : .15); // (rudder only nudges: an aircraft turns by banking) // (12 made the nose twitch with every tremor)
+    // fine pointing: within ~7 deg of the marker the nose and flight path are eased straight onto it (as a
+    // fly-by-wire with a pointing mode would), so a small mouse move lands where you put it instead of creeping
+    if (p.isPlayer) { const fz = clamp((.12 - off) / .06, 0, 1) * 2.4; p._fy = Math.atan2(d.x, Math.max(d.z, .05)) * fz; p._fp = Math.atan2(d.y, Math.max(d.z, .05)) * fz; }
+    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 5, -1, 1) * (off < .1 ? 1 : .15); // (small aim nudges: the rudder brings the nose over without a big bank) // (rudder only nudges: an aircraft turns by banking) // (12 made the nose twitch with every tremor)
     // energy discipline: below corner speed ease the pull; near the stall unload (same rules as the bots)
     const vs = Math.sqrt(F.g / (F.Lk * F.CLmax * rho)), e = v / (vs * Math.sqrt(F.gmax));
     // full: the instructor nurses the energy like a bot; reduced: it only eases the pull below corner speed and
@@ -1105,7 +1128,7 @@ export class Battle {
     const closing = Math.max(80, m.vel.dot(los) - p.vel.dot(los));
     const tti = d / closing;
     const timing = tti > 4.5 ? .3 : tti > 3 ? .65 : tti < .25 ? .25 : 1;
-    let c = p.stats.decoy * timing;
+    let c = p.stats.decoy * timing * DECOY_K;
     if ((m.kind.seek ?? (m.kind.cls === 'SR' ? 'ir' : 'radar')) === 'ir') c *= (.55 + .5 * clamp(Math.abs(p.rates.p) / p.stats.turn, 0, 1)) * (m.kind.flareK ?? 1);
     else c *= (.6 + .55 * (1 - Math.abs(mv2.copy(p.vel).normalize().dot(los))) + (p.stats.ecm ? .1 : 0)) * (m.kind.chaffK ?? 1);
     return clamp(c, 0, .92);
@@ -1357,7 +1380,7 @@ export class Battle {
           const a = r.cross(vr).divideScalar(R * R).cross(rh).multiplyScalar(K.N * vc); // r (mv3) becomes the command
           a.y += 9.8;
           a.addScaledVector(dir, -a.dot(dir)); // lateral only
-          const aMax = K.gLim * Math.min(1, (speed / K.vRef) ** 2);
+          const aMax = K.gLim * (1 + ARCADE_G * .8) * Math.min(1, (speed / K.vRef) ** 2); // (jets turn harder than real G with their game-feel turn rate; missiles keep the same edge over them)
           const al = a.length(); if (al > aMax) a.multiplyScalar(aMax / al);
           // seeker/autopilot lag: a hard break timed inside ~1 s of impact outruns the response
           (m.ac ??= V()).lerp(a, 1 - Math.exp(-dt / K.tau));
@@ -1406,6 +1429,9 @@ export class Battle {
     const gnd = K?.ag || m.rocket; // ground-attack stores and rockets: hit units directly, blast on impact
     if (gnd && m.life > 0 && !m.hit && this.ground.any) {
       if (this.ground.hitTest(prev, m.pos, m.team, K?.ag ? 2 : 1) || (m.target?.isUnit && m.pos.distanceTo(m.target.pos) < 7)) m.life = 0;
+      // free-fall bombs carry a proximity (airburst) fuze: passing within ~28 m of an enemy unit sets them off, so a
+      // run that's a little wide over a hilltop target doesn't sail past the crest and burst far down the slope
+      else if (K?.ag === 'bomb' && m.t > 1) { for (const u of this.ground.units) if (u.alive && u.team !== m.team && u.pos.distanceToSquared(m.pos) < BOMB_PROX * BOMB_PROX) { m.life = 0; break; } }
     }
     if (m.life > 0 && (m.pos.y < this.world.height(m.pos.x, m.pos.z) || this.world.collide(m.pos))) m.life = 0;
     if (m.life <= 0) {
@@ -1743,7 +1769,18 @@ export class Battle {
         this._ce ||= new THREE.Euler();
         // look back (hold): swing the view round behind the jet; it eases back on release
         this._lb = (this._lb || 0) + ((this.held('lookBack') ? Math.PI : 0) - (this._lb || 0)) * (1 - Math.exp(-9 * dt));
-        this._cq.setFromEuler(this._ce.set(this.camPitch * Math.cos(this._lb), this.camYaw + this._lb, 0, 'YXZ'));
+        // lean: in a hard turn the view rolls part of the way with the jet (up to CAM_LEAN of its bank, faded in
+        // with the G and out near the vertical), so a hard banked pull doesn't look like the jet crabbing sideways
+        // across a level screen; it eases in and out smoothly and is off over the top of a loop
+        { let want = 0;
+          if (this.aim && !spec && P.alive && !this._lb) {
+            this._cq.setFromEuler(this._ce.set(this.camPitch, this.camYaw, 0, 'YXZ'));
+            const ju = tv1.set(0, 1, 0).applyQuaternion(P.q), cr = tv2.set(1, 0, 0).applyQuaternion(this._cq), cu = tv3.set(0, 1, 0).applyQuaternion(this._cq);
+            const rel = Math.atan2(ju.dot(cr), ju.dot(cu)), gk = clamp(((P.gLoad ?? 1) - 2) / 4, 0, 1), vk = clamp((1.05 - Math.abs(this.camPitch)) / .35, 0, 1);
+            if (Math.abs(rel) < 1.9) want = clamp(rel * CAM_LEAN * gk * vk, -.5, .5);
+          }
+          this._lean = (this._lean || 0) + (want - (this._lean || 0)) * (1 - Math.exp(-2.5 * dt)); }
+        this._cq.setFromEuler(this._ce.set(this.camPitch * Math.cos(this._lb), this.camYaw + this._lb, this._lean, 'YXZ'));
         const R = tq2.copy(this._cq).multiply(lq);
         cam.position.copy(tv1.set(0, up, -back).applyQuaternion(R).add(P.pos));
         const gy = this.world.height(cam.position.x, cam.position.z) + 3;
