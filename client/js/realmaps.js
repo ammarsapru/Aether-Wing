@@ -86,7 +86,7 @@ function searchlights(W, list, col = 0xfff2c8) {
   });
 }
 // ships and boats along a river polyline
-function riverBoats(W, river, n, seed, kind = 'barge') {
+function riverBoats(W, river, n, seed, kind = 'barge', y = .2) {
   const pts = river.pts, cum = [0];
   for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
   const L = cum[cum.length - 1];
@@ -108,7 +108,7 @@ function riverBoats(W, river, n, seed, kind = 'barge') {
     W.animate((dt, t) => {
       let u = (u0 + t * sp) % 1; if (u < 0) u += 1;
       const [x, z] = at(u, off), [x2, z2] = at(Math.min(.9999, Math.max(0, u + .0005 * Math.sign(sp))), off);
-      g.position.set(x, .2, z); g.rotation.y = Math.atan2(x2 - x, z2 - z);
+      g.position.set(x, y, z); g.rotation.y = Math.atan2(x2 - x, z2 - z);
     });
   }
 }
@@ -524,118 +524,473 @@ const tmp = new THREE.Color();
 
 // ====================================================================================
 // BERLIN · the divided city: the Wall, the Brandenburg Gate, the TV tower and Tempelhof
+// Bright afternoon light from the south-east. The centre is levelled (Berlin is flat), the Spree and the
+// Landwehrkanal are drawn as their own water ribbons between stone quays, and the city is zoned: mansard
+// Altbau blocks round green courtyards in the west and Mitte, Plattenbau slabs in the east, villas and
+// trees at the edge, with the Tiergarten and the Tempelhof field left open.
 // ====================================================================================
-const BL = { street: H(0x5a5c60), roofW: H(0x8a6a5a), roofE: H(0x7a7a7a), park: H(0x4a7a3a), pine: H(0x2f4a2c), field: H(0x8a9a5a), field2: H(0xa8a86a), sand: H(0xc8b890),
-  strip: H(0xd8ccaa), mud: H(0x5a6058) };
+const BL = { street: H(0x807a70), street2: H(0x787268), park: H(0x5a8a40), tier: H(0x46762f), thf: H(0x7aa04a), pine: H(0x3a5a30), field: H(0x8a9a5a), field2: H(0xa8a86a),
+  quay: H(0xb4ac9c), strip: H(0xe4d8b8), mud: H(0x5a6058) };
+const BLV = 28.5; // street level of the river corridor; the water floats .7 m above it, held in by the quay walls
+// Extra real places (lat/lon put through the same frame as GEO.berlin.pts, fitted to within 1 m)
+const BLM = { rathaus: [-3104, 3595], gedaechtnis: [1130, 5268], europa: [1018, 5141], zoofenster: [1204, 5365], upperwest: [1244, 5458], sony: [-966, 4248], dbtower: [-1054, 4129],
+  kollhoff: [-1104, 4039], esg0: [-3716, 1436], frankfurtertor: [-5068, 1694], strausberger: [-4012, 2809], parkinn: [-3533, 3752], linden_end: [-2569, 3858], altes: [-2703, 4026],
+  lustgarten: [-2701, 3928], marxengels: [-2873, 3715], gendarmenmarkt: [-2087, 3805], kanzleramt: [-1380, 5178], hbf: [-1697, 5537], treptowers: [-4166, -107], ernstreuter: [1261, 6333],
+  kudamm_e: [1277, 5273], kudamm_w: [3115, 6112] };
+let BG = null;
+function berlinFrame() { // local metres east (e) and north (n) of the Brandenburg Gate
+  if (BG) return BG;
+  const f = field('berlin'), E = f.east, c = Math.cos(E), s = Math.sin(E), [gx, gz] = f.P.brandenburg;
+  const W2L = (x, z) => { const dx = x - gx, dz = z - gz; return [dx * c - dz * s, -dx * s - dz * c]; };
+  const L2W = (e, n) => [gx + e * c - n * s, gz - e * s - n * c];
+  const [tx, tz] = f.P.thf_field, [ux, uz] = f.P.tempelhof;
+  return BG = { f, E, c, s, W2L, L2W, thf: W2L(tx + .3 * (ux - tx), tz + .3 * (uz - tz)) };
+}
+const inTiergarten = (e, n) => e > -2550 && e < -40 && n > -600 && n < (e > -380 ? 110 : 300);
+const inTHF = (e, n) => { const B = berlinFrame(), a = (e - B.thf[0]) / 1250, b = (n - B.thf[1]) / 950; return a * a + b * b < 1; };
+const segDist = (x, z, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, t = clamp01(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)); return Math.hypot(x - ax - dx * t, z - az - dz * t); };
+// mansard roof in a unit box: steep lower slope, shallow top, gable ends (ridge along x)
+const mansardGeo = (() => { const s = new THREE.Shape(); s.moveTo(-.5, 0); s.lineTo(-.4, .68); s.lineTo(0, 1); s.lineTo(.4, .68); s.lineTo(.5, 0); s.lineTo(-.5, 0); const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }); g.translate(0, 0, -.5); g.rotateY(Math.PI / 2); return g; })();
+// an instanced batch of a custom geometry, culled per cell like the engine's own batches
+function instGeo(W, geo, mat, items) {
+  if (!items.length) return;
+  const im = new THREE.InstancedMesh(geo, W.mats[mat], items.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0);
+  if (items.length > 64) items = W.cells(im, items);
+  items.forEach((it, i) => { q.setFromAxisAngle(Y, it[6]); im.setMatrixAt(i, m4.compose(v.set(it[0], it[1], it[2]), q, s.set(it[3], it[4], it[5]))); im.setColorAt(i, c.set(it[7])); });
+  im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); W.scene.add(im);
+  if (im.userData.cells) {
+    im.userData.allM = im.instanceMatrix.array.slice(); im.userData.allC = im.instanceColor.array.slice();
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; W.culled.push(im);
+  }
+}
+// small tiling ripple normal map for the river ribbons
+function rippleNormals() {
+  const N = 64, d = new Uint8Array(N * N * 4), T = Math.PI * 2 / N;
+  const h = (i, j) => Math.sin(i * T * 3 + Math.sin(j * T * 2) * 1.5) + .6 * Math.sin((i * 2 + j * 5) * T + 1) + .4 * Math.sin((j * 7 - i * 3) * T + 2) + .25 * Math.sin((i * 9 + j * 4) * T);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const dx = h(i + 1, j) - h(i - 1, j), dz = h(i, j + 1) - h(i, j - 1), l = Math.hypot(dx, dz, 2.2), o = (j * N + i) * 4;
+    d[o] = 128 - dx / l * 127; d[o + 1] = 128 - dz / l * 127; d[o + 2] = 128 + 2.2 / l * 127; d[o + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+}
+// A river as a ribbon at level y between quay walls and embankment walks. Skips points off the map or in lakes.
+function berlinRiver(W, f, river, y, mat) {
+  const runs = [[]];
+  for (const p of river.pts) { if (Math.abs(p[0]) < 15800 && Math.abs(p[1]) < 15800 && f.lake(p[0], p[1]) < .2) runs[runs.length - 1].push(p); else if (runs[runs.length - 1].length) runs.push([]); }
+  const deep = new THREE.Color(0x2a4a5a), shal = new THREE.Color(0x4a6e78);
+  for (const P of runs) {
+    if (P.length < 2) continue;
+    const pos = [], col = [], uv = [], idx = [], edges = [[], []];
+    let cum = 0;
+    for (let k = 0; k < P.length; k++) {
+      const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)], tx = b[0] - a[0], tz = b[1] - a[1], l = Math.hypot(tx, tz) || 1, nx = -tz / l, nz = tx / l, hw = P[k][2] / 2 + 1.2;
+      if (k) cum += Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]);
+      for (const [s, c] of [[-1, shal], [0, deep], [1, shal]]) { pos.push(P[k][0] + nx * hw * s, y, P[k][1] + nz * hw * s); col.push(c.r, c.g, c.b); uv.push(s * hw / 40, cum / 40); }
+      edges[0].push([P[k][0] - nx * hw, P[k][1] - nz * hw, -nx, -nz]); edges[1].push([P[k][0] + nx * hw, P[k][1] + nz * hw, nx, nz]);
+      if (k) { const o = (k - 1) * 3; idx.push(o, o + 3, o + 1, o + 1, o + 3, o + 4, o + 1, o + 4, o + 2, o + 2, o + 4, o + 5); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    { const a = idx[0] * 3, b = idx[1] * 3, c = idx[2] * 3, ux = pos[b] - pos[a], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vz = pos[c + 2] - pos[a + 2];
+      if (uz * vx - ux * vz < 0) for (let k = 0; k < idx.length; k += 3) { const t = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = t; } } // wind the faces upward
+    g.setIndex(idx); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.computeBoundingSphere();
+    W.scene.add(new THREE.Mesh(g, mat));
+    // quay walls along the ribbon edges, and the embankment walk behind them
+    for (const E of edges) for (let k = 0; k + 1 < E.length; k++) {
+      const [ax, az, nx, nz] = E[k], [bx, bz, mx, mz] = E[k + 1], L = Math.hypot(bx - ax, bz - az) + 1.5, rot = Math.atan2(bx - ax, bz - az), cx = (ax + bx) / 2, cz = (az + bz) / 2, ox = (nx + mx) / 2, oz = (nz + mz) / 2;
+      W.add('box', 'stone', cx + ox * .6, y - .4, cz + oz * .6, 2.4, 3.6, L, rot, 0xb8b0a0, false);
+      W.add('box', 'stone', cx + ox * 6.5, y - .3, cz + oz * 6.5, 10, 3, L, rot, 0xcac2b2, false);
+    }
+  }
+}
+
 const berlin = {
   pal: {
-    sun: [-.45, .38, .8], sunCol: 0xffe6cc, sunInt: 1.9, hemiSky: 0x8a9ab0, hemiGround: 0x3e423c, hemiInt: .9,
-    zen: 0x2c4268, mid: 0x5a6e8e, hor: 0xaab2bc, horSun: 0xf0d0b0, fog: 0x8e96a2, fogD: .000026,
-    water: { deep: 0x1e3040, shallow: 0x3e5a62, sky: 0x8a98a8 }, cloud: { n: 46, alt: 2000, lit: 0xd8dce2, shade: 0x5a6270 }, night: .1, exposure: .9,
+    sun: [.55, .62, -.55], sunCol: 0xfff1dc, sunInt: 2.45, hemiSky: 0xb0c0d4, hemiGround: 0x8a8270, hemiInt: 1.0,
+    zen: 0x3a64a8, mid: 0x7c9ccc, hor: 0xd4dce4, horSun: 0xffe8c8, fog: 0xb8c4d0, fogD: .000034,
+    water: { deep: 0x2a4a5a, shallow: 0x4a6e78, sky: 0xa8b8c8 }, cloud: { n: 28, alt: 2200, lit: 0xffffff, shade: 0x9aa4b4 }, night: 0, exposure: 1.0,
   },
   base: { style: 'modern', names: ['Schönefeld', 'Tegel'] }, landRim: 160,
   height(x, z) {
     const f = field('berlin');
-    return carve(f, x, z, f.h(x, z) + (fbm(x * .003, z * .003, 3) - .5) * 5, { bank: 60, quay: 3 });
+    let h = f.h(x, z);
+    const w = 1 - smooth(10000, 13500, Math.hypot(x + 2000, z - 3500)); // Berlin is flat: level the centre, keep the real hills (Teufelsberg) as gentle rises
+    h = lerp(h, 30 + .12 * (h - 40) + .85 * Math.max(0, h - 95), w) + (fbm(x * .003, z * .003, 3) - .5) * lerp(5, 1.2, w);
+    const lm = f.lake(x, z);
+    if (lm > .25) return lerp(h, -5, smooth(.25, .55, lm));
+    const [t, rw, sg] = f.riverT(x, z);
+    if (!sg || t > 420) return h;
+    if (sg[5] === 'Havel') return t < 0 ? -1.5 - 6 * smooth(0, rw * .3, -t) : lerp(Math.min(h, 1.2 + t * .03), h, smooth(3, 60, t));
+    return lerp(BLV, h, smooth(145, 420, t)); // Spree and Landwehrkanal: a level corridor; the water is its own ribbon
   },
   color(x, z, h, s, c) {
     const f = field('berlin');
     if (h < 1.5) return c.copy(BL.mud);
-    const u = f.urban(x, z), [wd, side] = f.lineD(f.G.wall, x, z);
+    const [e, n] = berlinFrame().W2L(x, z), u = f.urban(x, z), [wd] = f.lineD(f.G.wall, x, z);
     const k = hash(Math.floor(x / 160 + z / 500), Math.floor(z / 120));
     c.copy(fbm(x * .0009 + 2, z * .0009) > .55 ? BL.pine : k < .5 ? BL.field : BL.field2);
-    if (u > .15) {
-      const g = Math.abs(((x * .8 + z * .6) % 140 + 140) % 140 - 70) > 60 || Math.abs(((z * .8 - x * .6) % 140 + 140) % 140 - 70) > 60;
-      const park = fbm(x * .0013 + 9, z * .0013) > .68;
-      tmp.copy(park ? BL.park : g ? BL.street : side > 0 ? BL.roofE : BL.roofW);
-      mix(c, c, tmp, smooth(.15, .45, u));
-    }
-    if (wd < 60) mix(c, c, BL.strip, 1 - smooth(35, 60, wd)); // the death strip
+    if (u > .15) { tmp.copy(fbm(x * .0013 + 9, z * .0013) > .68 ? BL.park : k < .5 ? BL.street : BL.street2); mix(c, c, tmp, smooth(.15, .45, u)); }
+    if (inTiergarten(e, n)) c.copy(BL.tier);
+    else if (inTHF(e, n)) c.copy(BL.thf);
+    const [t, , sg] = f.riverT(x, z);
+    if (sg && sg[5] !== 'Havel' && t < 30) mix(c, c, BL.quay, 1 - smooth(10, 30, t));
+    if (wd < 70) mix(c, c, BL.strip, 1 - smooth(45, 70, wd)); // the death strip
     return c;
   },
   tree(x, z, h, s, r) {
-    const f = field('berlin'), u = f.urban(x, z);
-    if (fbm(x * .0009 + 2, z * .0009) > .55 && r() < .9 && f.lineD(f.G.wall, x, z)[0] > 70) return { type: 'cone', s: 11 + r() * 6, c: r() < .5 ? 0x2a4226 : 0x34502e };
-    if (u > .2 && fbm(x * .0013 + 9, z * .0013) > .68 && r() < .6) return { type: 'blob', s: 13 + r() * 6, c: 0x3e6430 };
+    const f = field('berlin'), u = f.urban(x, z), [e, n] = berlinFrame().W2L(x, z);
+    if (inTHF(e, n) || inTiergarten(e, n) || f.riverT(x, z)[0] < 25) return null;
+    if (fbm(x * .0009 + 2, z * .0009) > .55 && u < .5 && r() < .9 && f.lineD(f.G.wall, x, z)[0] > 70) return { type: 'cone', s: 11 + r() * 6, c: r() < .5 ? 0x2e4a2a : 0x3a5a32 };
+    if (u > .2 && fbm(x * .0013 + 9, z * .0013) > .68 && r() < .6) return { type: 'blob', s: 13 + r() * 6, c: r() < .5 ? 0x4a7434 : 0x5a8440 };
     return null;
   },
-  treeCount: 9000,
+  treeCount: 7000,
   build(W) {
-    const f = field('berlin'), P = f.P, E = f.east, NS = E + Math.PI / 2, r = rng(931), wall = f.G.wall;
-    // the city: Altbau blocks round courtyards in the west, Plattenbau slabs in the east, kept off the strip
-    let n = 0;
-    const blk = 112, ca = Math.cos(E), sa = Math.sin(E);
-    for (let a = -15600; a <= 15600; a += blk) for (let b = -15600; b <= 15600; b += blk) {
-      const x = a * ca + b * sa, z = -a * sa + b * ca, u = f.urban(x, z);
-      if (Math.abs(x) > 15200 || Math.abs(z) > 15200 || r() > u * 1.05) continue;
-      const g = W.height(x, z); if (g < 3 || W.slopeAt(x, z) > .2) continue;
-      const [t] = f.riverT(x, z); if (t < 30 || f.lake(x, z) > .15) continue;
-      const [wd, side] = f.lineD(wall, x, z); if (wd < 90) continue;
-      if (side > 0 && r() < .45) { // east: prefabricated slabs
-        const hh = 30 + r() * 36, rot = E + (r() < .5 ? 0 : Math.PI / 2);
-        W.add('box', 'building', x, g + hh / 2 - 2, z, 90, hh + 4, 14, rot, [0xa8a49a, 0xb8b0a0, 0x9a9ca0][Math.floor(r() * 3)], true);
-      } else { // a perimeter block: four wings round a courtyard
-        const hh = 18 + r() * 5, q = blk - 16, col = side > 0 ? [0x8a8074, 0x7a746c][Math.floor(r() * 2)] : [0xa8987e, 0x988a74, 0xb0a28a, 0x8a7c6a][Math.floor(r() * 4)];
-        for (let e = 0; e < 4; e++) { if (r() < .05) continue; const ang = E + e * Math.PI / 2, wx = x + Math.sin(ang) * (q / 2 - 10), wz = z + Math.cos(ang) * (q / 2 - 10); W.add('box', 'building', wx, g + hh / 2 - 2, wz, q, hh + 4, 20, ang, col, false); gable(W, wx, g + hh, wz, q, 21, 6, ang, side > 0 ? 0x5a5a5c : 0x7a4a3c); }
-      }
-      if (++n > 7000) break;
-    }
-    // the Wall: concrete segments, the inner wall, lamp posts and watchtowers along the strip
+    const B = berlinFrame(), f = B.f, P = f.P, E = B.E, NS = E + Math.PI / 2, r = rng(931), wall = f.G.wall, W2L = B.W2L, ce = B.c, se = B.s, PI = Math.PI;
+    const off = (x0, z0, de, dn) => [x0 + de * ce - dn * se, z0 - de * se - dn * ce]; // de metres east, dn north of (x0, z0)
+    const gmax = (x, z, sx, sz, rot) => { let g = W.height(x, z); const c = Math.cos(rot), s = Math.sin(rot); for (const [u, v] of [[.5, .5], [.5, -.5], [-.5, .5], [-.5, -.5]]) g = Math.max(g, W.height(x + u * sx * c + v * sz * s, z - u * sx * s + v * sz * c)); return g; };
+    const plate = (x, z, sx, sz, rot, col, lift = .3) => { const g = gmax(x, z, sx, sz, rot); W.add('box', 'stone', x, g + lift - 2, z, sx, 4, sz, rot, col, false); return g; };
+    const tree = (x, z, s, col, g = W.height(x, z)) => W.add('broad', 'tree', x, g + s * .55 - 2, z, s, s * 1.1, s, r() * 6.28, col, false);
+    const pick = a => a[Math.floor(r() * a.length)];
+    const mans = []; // mansard roofs, one instanced batch
+    const FAC_W = [0xe6d8bc, 0xd8c8a8, 0xefe4cc, 0xc8b49a, 0xdcc4a4], FAC_E = [0xd8d0c0, 0xcac2b2, 0xe0d6c2, 0xbcb4a6];
+    const roofCol = () => { const q = r(); return q < .5 ? pick([0x9c5a44, 0x8e5440, 0xa4644c, 0x946048]) : q < .93 ? pick([0x6e6c6a, 0x646260, 0x7a7774]) : 0x6a8a7c; };
+    const TREES = [0x4a7434, 0x55803c, 0x426a30, 0x5c8442];
+
+    // ---------- the Wall: a pale 80 m strip with the patrol road, the front wall facing west, the inner wall, lamps and towers ----------
+    const gate = P.brandenburg, potz = P.potsdamer;
     for (let k = 0; k + 1 < wall.length; k++) {
-      const [ax, az] = wall[k], [bx, bz] = wall[k + 1], L = Math.hypot(bx - ax, bz - az), rot = Math.atan2(bx - ax, bz - az), nx = Math.cos(rot), nz = -Math.sin(rot);
-      for (let d = 0; d < L; d += 24) {
-        const x = ax + (bx - ax) * d / L, z = az + (bz - az) * d / L, g = W.height(x, z); if (g < 1.5) continue;
-        W.add('box', 'stone', x - nx * 22, g + 1.8, z - nz * 22, 1.2, 3.6, 24.4, rot, 0xd8d4c8, false);
-        W.add('box', 'stone', x + nx * 22, g + 1.5, z + nz * 22, 1, 3, 24.4, rot, 0xc8c4b8, false);
-        if (d % 240 < 24) W.add('cylLo', 'metal', x, g + 6, z, .4, 12, .4, 0, 0x6a6a6a, false);
-        if (d % 720 < 24) { W.add('cyl', 'stone', x + nx * 10, g + 7, z + nz * 10, 3.2, 14, 3.2, 0, 0xd0ccc0); W.add('box', 'glass', x + nx * 10, g + 15, z + nz * 10, 5, 3, 5, rot, 0x4a5a6a, false); }
+      const [ax, az] = wall[k], [bx, bz] = wall[k + 1], L = Math.hypot(bx - ax, bz - az), rot = Math.atan2(bx - ax, bz - az), nx = -Math.cos(rot), nz = Math.sin(rot); // +n faces west
+      for (let d = 0; d < L; d += 40) {
+        const x = ax + (bx - ax) * (d + 20) / L, z = az + (bz - az) * (d + 20) / L;
+        if (Math.abs(x) > 15500 || Math.abs(z) > 15500) continue;
+        const g = W.height(x, z); if (g < 1.5 || f.lake(x, z) > .15) continue;
+        const [t, , sg] = f.riverT(x, z); if (sg && t < 12) continue; // the river is the border here
+        if (Math.hypot(x - gate[0], z - gate[1]) < 95 || Math.hypot(x - potz[0], z - potz[1]) < 230) continue; // the Gate stands in the strip; the 1989 opening at Potsdamer Platz
+        const gt = Math.max(gmax(x, z, 80, 41, rot), g);
+        W.add('box', 'stone', x, gt + .25 - 2, z, 80, 4, 41, rot, 0xe4d8b8, false);
+        W.add('box', 'stone', x - nx * 12, gt + .4 - 2, z - nz * 12, 6, 4, 41, rot, 0x8a8a88, false);
+        W.add('box', 'stone', x + nx * 39, gt + 1.8, z + nz * 39, 1.2, 3.6, 40.4, rot, 0xeeeae0);
+        W.add('box', 'stone', x + nx * 39, gt + 3.7, z + nz * 39, 1.6, .5, 40.4, rot, 0xd8d4c8, false);
+        W.add('box', 'stone', x - nx * 39, gt + 1.5, z - nz * 39, 1, 3, 40.4, rot, 0xd4d0c4, false);
+        if (d % 80 < 40) W.add('cylLo', 'metal', x - nx * 22, gt + 6, z - nz * 22, .5, 12, .5, 0, 0x7a7a7a, false);
+        if (d % 520 < 40) { const tx = x - nx * 16, tz = z - nz * 16; W.add('cyl', 'stone', tx, gt + 6, tz, 4.2, 12, 4.2, 0, 0xe0dcd0); W.add('box', 'glass', tx, gt + 13.5, tz, 6, 3.4, 6, rot, 0x3a4a5a, false); W.add('box', 'stone', tx, gt + 15.6, tz, 6.6, .8, 6.6, rot, 0xd8d4c8, false); }
       }
     }
-    // Brandenburg Gate with the Quadriga, the Reichstag and its dome, the Victory Column in the Tiergarten
-    { const [x, z] = P.brandenburg, g = W.height(x, z), C = 0xd8ccb0;
-      for (let k = 0; k < 6; k++) W.add('cyl', 'stone', x + Math.cos(NS) * (k - 2.5) * 11, g + 10, z - Math.sin(NS) * (k - 2.5) * 11, 3, 20, 3, 0, C);
-      W.add('box', 'stone', x, g + 23, z, 66, 6, 12, NS, C); W.add('box', 'stone', x, g + 28, z, 30, 4, 8, NS, C);
-      W.add('box', 'metal', x, g + 33, z, 8, 6, 5, NS, 0x4a7a6a, false);
+    { const [x, z] = gate, g = W.height(x, z); // the curved wall in front of the Gate
+      for (let a = -55; a <= 55; a += 10) { const t = a * PI / 180, [px, pz] = off(x, z, -78 * Math.cos(t), 78 * Math.sin(t)); W.add('box', 'stone', px, g + 1.8, pz, 1.2, 3.6, 14, E + t, 0xeeeae0); } }
+
+    // ---------- Brandenburg Gate (65.5 x 26 x 11 m) with the Quadriga, Pariser Platz and Unter den Linden ----------
+    const LE = W2L(...BLM.linden_end), lindenN = e => LE[1] * e / LE[0];
+    { const [x, z] = gate, g = plate(x, z, 30, 150, E, 0xa8a398), C = 0xf2e6ca;
+      plate(...off(x, z, 70, 0), 128, 124, E, 0xb2ada2);
+      plate(...off(x, z, -55, 0), 70, 160, E, 0xa8a398);
+      W.add('box', 'stone', x, g + 1, z, 66, 2, 13, NS, C);
+      for (const de of [-3.6, 3.6]) for (let k = 0; k < 6; k++) { const [px, pz] = off(x, z, de, (k - 2.5) * 11.6); W.add('cyl', 'stone', px, g + 9, pz, 2.6, 14, 2.6, 0, C); }
+      W.add('box', 'stone', x, g + 18.25, z, 65.5, 4.5, 11, NS, C);
+      W.add('box', 'stone', x, g + 18.25, z, 66.2, 1, 11.6, NS, 0xd8ccae, false);
+      W.add('box', 'stone', x, g + 22, z, 44, 3, 9.5, NS, C);
+      W.add('box', 'stone', x, g + 24.2, z, 30, 1.4, 8, NS, C);
+      for (const s of [-1, 1]) { const [px, pz] = off(x, z, 0, s * 38); W.add('box', 'stone', px, g + 7, pz, 10, 14, 20, NS, C); W.add('box', 'stone', px, g + 14.6, pz, 11, 1.2, 21, NS, 0xd8ccae, false); }
+      const QC = 0x3a6a58; // the Quadriga facing east: chariot, four horses, Victoria
+      { const [px, pz] = off(x, z, -.8, 0); W.add('box', 'stone', px, g + 27.4, pz, 7, 5, 4, NS, QC, false); }
+      for (let k = 0; k < 4; k++) { const [px, pz] = off(x, z, 2.6, (k - 1.5) * 1.75); W.add('box', 'stone', px, g + 26.8, pz, 1.2, 2.4, 4.2, NS, QC, false); const [hx, hz] = off(x, z, 4.6, (k - 1.5) * 1.75); W.add('box', 'stone', hx, g + 28.4, hz, .9, 1.8, 1.2, NS, QC, false); }
+      { const [px, pz] = off(x, z, -1.4, 0); W.add('box', 'stone', px, g + 31.6, pz, 1.4, 3.6, 1.4, NS, QC, false); W.add('cylLo', 'stone', px, g + 34, pz, 2.6, .5, 2.6, 0, QC, false); }
+      // Pariser Platz frontages, then Unter den Linden east to the Schlossbrücke: lime trees on the centre walk
+      for (const s of [-1, 1]) { const [px, pz] = off(x, z, 70, s * 72); W.add('box', 'building', px, g + 11 - 2, pz, 112, 26, 20, E, pick(FAC_W)); mans.push([px, g + 22, pz, 112, 5, 21, E, 0x6a6e74]); }
+      const rotL = E + Math.atan2(LE[1], LE[0]);
+      for (let e = 140; e < LE[0] - 30; e += 140) for (const s of [-1, 1]) {
+        const [px, pz] = off(x, z, e + 60, lindenN(e + 60) + s * 41), hh = 20 + r() * 5, gg = W.height(px, pz);
+        W.add('box', 'building', px, gg + hh / 2 - 2, pz, 122, hh + 4, 20, rotL, pick(FAC_W)); mans.push([px, gg + hh, pz, 122, 5.5, 21, rotL, roofCol()]);
+      }
+      for (let e = 136; e < LE[0] - 10; e += 15) for (const s of [-1, 1]) { const [px, pz] = off(x, z, e, lindenN(e) + s * 6.5); tree(px, pz, 8, pick(TREES)); }
+      const [mx, mz] = off(x, z, (130 + LE[0]) / 2, lindenN((130 + LE[0]) / 2)); plate(mx, mz, LE[0] - 130, 20, rotL, 0xc8bca0, .2);
+      // Straße des 17. Juni west through the Tiergarten to the Großer Stern and Ernst-Reuter-Platz
+      const [sx, sz] = P.siegessaeule, [ex, ez] = BLM.ernstreuter;
+      for (const [ax, az, bx, bz] of [[x, z, sx, sz], [sx, sz, ex, ez]]) { const L = Math.hypot(bx - ax, bz - az); plate((ax + bx) / 2, (az + bz) / 2, 44, L, Math.atan2(bx - ax, bz - az), 0x9a9a94, .15); }
     }
-    { const [x, z] = P.reichstag, g = W.height(x, z), C = 0xc8bca0;
-      W.add('box', 'building', x, g + 18, z, 137, 36, 97, NS, C);
-      for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) W.add('box', 'stone', x + Math.cos(NS) * u * 62 + Math.sin(NS) * v * 42, g + 24, z - Math.sin(NS) * u * 62 + Math.cos(NS) * v * 42, 16, 48, 16, NS, C);
-      W.add('sphere', 'glass', x, g + 36, z, 40, 46, 40, 0, 0x9ab8c8);
+
+    // ---------- Reichstag (137 x 97 m, 35 m) with its four corner towers, portico and the glass dome ----------
+    { const [x, z] = P.reichstag, C = 0xd8ccae, g = plate(x, z, 150, 112, NS, 0xc8c0b0);
+      plate(...off(x, z, -150, 0), 180, 230, E, 0x6c9a48, .2); // Platz der Republik
+      for (const s of [-1, 1]) { const [px, pz] = off(x, z, s * 38.5, 0); W.add('box', 'building', px, g + 17.5 - 1, pz, 137, 37, 20, NS, C); }
+      for (const s of [-1, 1]) { const [px, pz] = off(x, z, 0, s * 58.5); W.add('box', 'building', px, g + 17.5 - 1, pz, 57, 37, 20, E, C); }
+      W.add('box', 'building', x, g + 17.5 - 1, z, 57, 37, 36, E, C); // the plenary hall between the two courtyards
+      for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const [px, pz] = off(x, z, u * 41, v * 61); W.add('box', 'stone', px, g + 24 - 1, pz, 17, 50, 17, E, C); W.add('box', 'stone', px, g + 48, pz, 18.4, 2, 18.4, E, 0xc8bc9e, false); }
+      for (let k = 0; k < 6; k++) { const [px, pz] = off(x, z, -55, (k - 2.5) * 6.4); W.add('cyl', 'stone', px, g + 12, pz, 2.4, 24, 2.4, 0, C); }
+      { const [px, pz] = off(x, z, -54, 0); W.add('box', 'stone', px, g + 26, pz, 14, 4, 42, E, C); gable(W, px, g + 28, pz, 14, 42, 7, E, C); W.add('box', 'stone', px, g + 1.5, pz, 18, 3, 46, E, 0xc8bc9e); }
+      W.add('sphere', 'glass', x, g + 35, z, 38, 47, 38, 0, 0xcfe4ee);
+      W.add('cylLo', 'metal', x, g + 59, z, 7, 1.2, 7, 0, 0x4a5058, false);
+      for (const [y, rr] of [[39.5, 19.1], [45, 17.7], [50.5, 14.8]]) { const t = new THREE.TorusGeometry(rr, .7, 4, 28); t.rotateX(PI / 2); t.translate(x, g + y, z); W.geo(t, 'metal', 0x3a4048); }
     }
-    { const [x, z] = P.siegessaeule, g = W.height(x, z); W.add('cyl', 'stone', x, g + 4, z, 30, 8, 30, 0, 0xb8a888); W.add('cyl', 'stone', x, g + 36, z, 7, 58, 7, 0, 0xc8b898); W.add('cone', 'gold', x, g + 68, z, 5, 10, 5, 0, 0xffffff, false); }
-    // the Fernsehturm: concrete shaft, the steel sphere and the antenna; the Berliner Dom
-    { const [x, z] = P.tvtower, g = W.height(x, z);
-      W.add('cone', 'stone', x, g + 15, z, 30, 30, 30, 0, 0xd8d8d0);
-      W.add('cyl', 'stone', x, g + 105, z, 13, 210, 13, 0, 0xe0e0d8);
-      W.add('sphere', 'metal', x, g + 213, z, 32, 32, 32, 0, 0xb8bcc4);
-      W.add('cylLo', 'stone', x, g + 240, z, 6, 26, 6, 0, 0xe0e0d8);
-      W.add('cylLo', 'metal', x, g + 300, z, 2.5, 100, 2.5, 0, 0xc84030);
-      W.add('sphere', 'blink', x, g + 352, z, 4, 4, 4, 0, 0xffffff, false);
+
+    // ---------- Fernsehturm: tapered shaft, the steel sphere with its window band, the red and white antenna ----------
+    { const [x, z] = P.tvtower, g = plate(x, z, 300, 300, E, 0xccc4b4), C = 0xe8e6e0;
+      W.geo(new THREE.CylinderGeometry(10, 16, 122, 28).translate(x, g + 59, z), 'stone', C);
+      W.geo(new THREE.CylinderGeometry(6.8, 9.6, 134, 24).translate(x, g + 183, z), 'stone', C);
+      W.collider({ type: 'cyl', x, y: g + 125, z, hx: 13, hy: 125, hz: 13 });
+      W.add('sphere', 'metal', x, g + 216, z, 32, 32, 32, 0, 0xd4d8e0);
+      W.add('cyl', 'glass', x, g + 216, z, 33.4, 5.5, 33.4, 0, 0x34404c, false);
+      W.add('cyl', 'stone', x, g + 222, z, 32.6, 1.2, 32.6, 0, 0xc0c4cc, false);
+      W.add('cylLo', 'stone', x, g + 241, z, 8.4, 18, 8.4, 0, C, false);
+      for (let k = 0; k < 8; k++) { const rr = 3.4 - k * .3; W.add('cylLo', 'stone', x, g + 250 + k * 14.75 + 7.375, z, rr * 2, 14.8, rr * 2, 0, k % 2 ? 0xf4f4f2 : 0xd8382a, false); }
+      W.add('sphere', 'blink', x, g + 369, z, 4, 4, 4, 0, 0xffffff, false);
+      for (let k = 0; k < 6; k++) { const a = E + k * PI / 3, px = x + Math.sin(a) * 40, pz = z + Math.cos(a) * 40; W.add('pyr', 'stone', px, g + 7, pz, 44, 14, 26, a, 0xeae6de); }
+      W.add('cyl', 'stone', x, g + 1.2, z, 120, 2.4, 120, 0, 0xd8d2c4, false);
+      // Marx-Engels-Forum and the Neptune fountain lawns toward the Spree, the Rotes Rathaus beside
+      plate(...BLM.marxengels, 200, 150, E, 0x6c9a48, .25);
+      for (let k = 0; k < 40; k++) { const [px, pz] = off(...BLM.marxengels, (r() - .5) * 180, (r() - .5) * 130); tree(px, pz, 10 + r() * 4, pick(TREES)); }
     }
-    { const [x, z] = P.dom, g = W.height(x, z); W.add('box', 'stone', x, g + 18, z, 90, 36, 70, E, 0xb8ae98); W.add('sphere', 'metal', x, g + 52, z, 36, 44, 36, 0, 0x4a7a6a); W.add('cyl', 'stone', x, g + 40, z, 30, 8, 30, 0, 0xb8ae98); }
-    // Flak towers: the great concrete gun towers with a turret at each corner
+    { const [x, z] = BLM.rathaus, g = plate(x, z, 110, 100, E, 0xc8c0b0), C = 0xa04a38; // Rotes Rathaus: red brick round two courtyards, the 74 m tower
+      for (const s of [-1, 1]) { const [px, pz] = off(x, z, 0, s * 35); W.add('box', 'building', px, g + 13.5 - 1, pz, 99, 29, 18, E, C); mans.push([px, g + 27, pz, 99, 5, 19, E, 0x5e6268]); }
+      for (const s of [-1, 0, 1]) { const [px, pz] = off(x, z, s * 40.5, 0); W.add('box', 'building', px, g + 13.5 - 1, pz, 18, 29, 52, E, C); mans.push([px, g + 27, pz, 52, 5, 19, NS, 0x5e6268]); }
+      const [tx, tz] = off(x, z, 0, 40); W.add('box', 'building', tx, g + 32, tz, 16, 64, 16, E, C); W.add('box', 'stone', tx, g + 65, tz, 18, 3, 18, E, 0x8a3a2c);
+      W.add('box', 'stone', tx, g + 69, tz, 11, 6, 11, E, C); W.add('pyr', 'stone', tx, g + 74, tz, 9, 5, 9, E, 0x4a7a6a, false);
+    }
+    { const [x, z] = BLM.parkinn, g = W.height(x, z); // Alexanderplatz: Park Inn slab, Haus des Lehrers with its blue frieze, the World Clock
+      plate(...P.alex, 230, 200, E, 0xd0c8b8);
+      W.add('box', 'building', x, g + 62.5 - 1, z, 44, 127, 18, NS, 0xd8d8d4); W.add('box', 'stone', x, g + 127, z, 30, 4, 12, NS, 0xb0b0ac, false); W.add('cylLo', 'metal', x, g + 140, z, 1.2, 22, 1.2, 0, 0xd8382a, false);
+      const [hx, hz] = off(...P.alex, 150, -110), gh = W.height(hx, hz); W.add('box', 'building', hx, gh + 25, hz, 46, 54, 22, E, 0xd4d4cc); W.add('box', 'stone', hx, gh + 12, hz, 46.6, 7, 22.6, E, 0x3a6aa8, false);
+      const [wx, wz] = off(...P.alex, -40, 30); W.add('cylLo', 'metal', wx, W.height(wx, wz) + 5, wz, 1.2, 10, 1.2, 0, 0x8a8a8a, false); W.add('cylLo', 'stone', wx, W.height(wx, wz) + 11, wz, 10, 2.4, 10, 0, 0xd8b060, false);
+    }
+
+    // ---------- Museum Island: Berliner Dom (green dome 98 m), the Lustgarten and the Altes Museum ----------
+    { const [x, z] = P.dom, C = 0xb4a890, CU = 0x4a8a78, g = plate(x, z, 125, 85, NS, 0xc8c0b0);
+      W.add('box', 'stone', x, g + 16 - 1, z, 114, 34, 73, NS, C);
+      W.add('box', 'stone', x, g + 33, z, 70, 4, 50, NS, 0xa89c84, false);
+      { const [px, pz] = off(x, z, -38, 0); W.add('box', 'stone', px, g + 18, pz, 8, 38, 44, E, C); gable(W, px, g + 37, pz, 8, 44, 7, E, C); }
+      W.add('cyl', 'stone', x, g + 45, z, 40, 26, 40, 0, C);
+      W.add('cylLo', 'stone', x, g + 58.5, z, 42, 2, 42, 0, 0xa89c84, false);
+      W.add('sphere', 'stone', x, g + 58, z, 38, 46, 38, 0, CU);
+      W.add('cylLo', 'stone', x, g + 84, z, 7, 10, 7, 0, CU, false); W.add('sphere', 'stone', x, g + 89.5, z, 7, 6, 7, 0, CU, false); W.add('cone', 'gold', x, g + 95, z, 2, 6, 2, 0, 0xffffff, false);
+      for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const [px, pz] = off(x, z, u * 30, v * 50); W.add('box', 'stone', px, g + 27, pz, 13, 58, 13, E, C); W.add('cylLo', 'stone', px, g + 58, pz, 11, 4, 11, 0, C, false); W.add('sphere', 'stone', px, g + 62, pz, 11, 13, 11, 0, CU, false); W.add('cone', 'gold', px, g + 70, pz, 1.2, 3.5, 1.2, 0, 0xffffff, false); }
+      plate(...BLM.lustgarten, 130, 110, E, 0x6c9a48, .25);
+      const [ax, az] = BLM.altes, ga = W.height(ax, az); W.add('box', 'building', ax, ga + 10, az, 87, 24, 52, E, 0xe2d6bc); mans.push([ax, ga + 22, az, 87, 4, 52, E, 0x8a8a84]);
+      W.add('box', 'stone', ax, ga + 26, az, 26, 8, 26, E, 0xd8ccb2);
+      for (let k = 0; k < 18; k++) { const [px, pz] = off(ax, az, (k - 8.5) * 4.6, -28); W.add('cyl', 'stone', px, ga + 10, pz, 1.6, 20, 1.6, 0, 0xeee4cc, false); }
+    }
+
+    // ---------- Gendarmenmarkt: the two domed churches and the concert hall ----------
+    { const [x, z] = BLM.gendarmenmarkt, g = plate(x, z, 190, 110, E, 0xd0c8b8);
+      for (const s of [-1, 1]) { const [px, pz] = off(x, z, 0, s * 42); W.add('box', 'stone', px, g + 14, pz, 30, 30, 30, E, 0xd8ccb0); W.add('cyl', 'stone', px, g + 38, pz, 18, 20, 18, 0, 0xd8ccb0); W.add('sphere', 'stone', px, g + 50, pz, 17, 22, 17, 0, 0x5a8a78); W.add('cone', 'gold', px, g + 64, pz, 1.5, 6, 1.5, 0, 0xffffff, false); }
+      W.add('box', 'building', x, g + 13, z, 34, 28, 60, NS, 0xe8dcc4); gable(W, x, g + 26, z, 36, 62, 8, NS, 0xd8ccb0);
+    }
+
+    // ---------- Potsdamer Platz: the DB tower, the brick Kollhoff tower and the Sony Center tent ----------
+    { const [x, z] = BLM.dbtower, g = W.height(x, z); plate(...P.potsdamer, 220, 160, E, 0xccc4b4);
+      W.add('cyl', 'glass', x, g + 50.5, z, 44, 103, 30, NS, 0x5a7a9a); { const [px, pz] = off(x, z, 10, 0); W.add('box', 'glass', px, g + 26, pz, 30, 54, 30, E, 0x6a88a4); }
+      const [kx, kz] = BLM.kollhoff, gk = W.height(kx, kz); W.add('box', 'building', kx, gk + 40, kz, 38, 84, 30, E, 0x7a3a2a); W.add('box', 'building', kx, gk + 89, kz, 30, 14, 24, E, 0x7a3a2a); W.add('box', 'building', kx, gk + 99.5, kz, 22, 7, 18, E, 0x6e3424); W.add('box', 'stone', kx, gk + 103.5, kz, 23, 1, 19, E, 0x4a2a22, false);
+      const [sx, sz] = BLM.sony, gs = W.height(sx, sz);
+      for (let k = 0; k < 16; k++) { const a = k / 16 * PI * 2, [px, pz] = off(sx, sz, Math.cos(a) * 54, Math.sin(a) * 44); W.add('box', 'glass', px, gs + 13, pz, 24, 28, 14, E + Math.atan2(Math.sin(a) * 54, Math.cos(a) * 44) + PI / 2, 0x7a94ac); }
+      W.add('cone', 'glass', sx, gs + 38, sz, 104, 22, 104, 0, 0xdce8f0, false); W.add('cylLo', 'metal', sx, gs + 48, sz, 2, 8, 2, 0, 0x8a8a8a, false);
+      const [bx, bz] = off(sx, sz, 30, 70), gb = W.height(bx, bz); W.add('box', 'glass', bx, gb + 34, bz, 34, 70, 30, E, 0x6a88a0); // Beisheim towers
+      const [lx, lz] = off(x, z, 160, -10), gl = W.height(lx, lz); for (const s of [-1, 1]) { const [px, pz] = off(lx, lz, 0, s * 70); W.add('box', 'building', px, gl + 14, pz, 80, 32, 40, E, 0xd8d0c0); } // Leipziger Platz
+    }
+    // Checkpoint Charlie: the guard hut on Friedrichstraße, its sandbags and the sign
+    { const [x, z] = P.checkpoint, g = plate(x, z, 30, 70, E, 0xa8a8a2, .2);
+      W.add('box', 'building', x, g + 1.6, z, 4.2, 3.2, 3.2, E, 0xf0f0ea, false); W.add('box', 'stone', x, g + 3.4, z, 5, .4, 4, E, 0xd8d8d0, false);
+      for (const s of [-1, 1]) { const [px, pz] = off(x, z, s * 3.2, 0); W.add('box', 'stone', px, g + .6, pz, 1.2, 1.2, 5, E, 0xb8a880, false); }
+      const [px, pz] = off(x, z, 0, -14); W.add('cylLo', 'metal', px, g + 4, pz, .4, 8, .4, 0, 0x8a8a8a, false); W.add('box', 'emis', px, g + 9, pz, 7, 4, .3, E, 0xf4f4f0, false);
+    }
+
+    // ---------- Gedächtniskirche: the broken spire, the blue octagons; the Europa-Center and the Zoo towers ----------
+    { const [x, z] = BLM.gedaechtnis, g = plate(x, z, 170, 120, E, 0xd0c8b8), D = 0x4a4440;
+      W.add('box', 'stone', x, g + 29, z, 18, 60, 18, E, D);
+      for (const [de, dn, sx, sz, h] of [[-5, 0, 8, 18, 11], [6, -5, 6, 8, 7], [6, 6, 6, 6, 4]]) { const [px, pz] = off(x, z, de, dn); W.add('box', 'stone', px, g + 59 + h / 2, pz, sx, h, sz, E, D); }
+      { const [px, pz] = off(x, z, 22, 0); W.add('box', 'stone', px, g + 14, pz, 30, 28, 22, E, 0x5a524c); }
+      { const [px, pz] = off(x, z, -38, 0); W.add('cylLo', 'glass', px, g + 10, pz, 35, 20, 35, PI / 8, 0x2a4a8a); W.add('cylLo', 'stone', px, g + 20.4, pz, 35.6, .8, 35.6, PI / 8, 0x8a8a86, false); }
+      { const [px, pz] = off(x, z, 50, 2); W.add('cylLo', 'glass', px, g + 26.5, pz, 13, 53, 13, PI / 8, 0x2a4a8a); }
+      const [ex, ez] = BLM.europa, ge = W.height(ex, ez); W.add('box', 'building', ex, ge + 42, ez, 32, 86, 26, E, 0xc8ccd0); W.add('box', 'building', ex, ge + 8, ez, 90, 18, 70, E, 0xd0ccc4);
+      W.add('cyl', 'metal', ex, ge + 92, ez, 10, 1, 10, 0, 0xe0e0e0, false);
+      for (const k of ['zoofenster', 'upperwest']) { const [tx, tz] = BLM[k], gt = W.height(tx, tz); W.add('box', 'glass', tx, gt + 59, tz, 30, 118, 26, E + (k === 'zoofenster' ? .3 : -.2), k === 'zoofenster' ? 0x5a6a7a : 0x8aa0b4); }
+    }
+
+    // ---------- Siegessäule on the Großer Stern: red granite base, columned hall, gilded drums, Victoria ----------
+    { const [x, z] = P.siegessaeule, g = W.height(x, z);
+      W.add('cyl', 'stone', x, g - 1.6, z, 230, 4, 230, 0, 0x9a9a94, false);
+      W.add('cyl', 'stone', x, g - 1.4, z, 120, 4, 120, 0, 0x6c9a48, false);
+      W.add('box', 'stone', x, g + 4, z, 24, 8, 24, E, 0x8a3a30);
+      W.add('cyl', 'stone', x, g + 11.5, z, 17, 7, 17, 0, 0xd8ccb0);
+      W.add('cyl', 'stone', x, g + 15.5, z, 18.5, 1.2, 18.5, 0, 0xc8bc9e, false);
+      W.add('cyl', 'stone', x, g + 38, z, 7.6, 46, 7.6, 0, 0xd4c8aa);
+      for (const y of [24, 34, 44]) W.add('cyl', 'gold', x, g + y, z, 8.4, 3, 8.4, 0, 0xffffff, false);
+      W.add('cyl', 'stone', x, g + 61.5, z, 9, 1.5, 9, 0, 0xc8bc9e, false);
+      W.add('cone', 'gold', x, g + 64, z, 3.4, 6, 3.4, 0, 0xffffff, false); W.add('sphere', 'gold', x, g + 67.5, z, 2.2, 2.6, 2.2, 0, 0xffffff, false);
+      W.add('box', 'gold', x, g + 65.5, z, 7, 1.2, .6, E, 0xffffff, false); // the wings
+      W.collider({ type: 'cyl', x, y: g + 33, z, hx: 5, hy: 34, hz: 5 });
+    }
+    // the Tiergarten: dense woods west of the Gate, kept off the avenue, the Stern and the Reichstag lawn
+    { const [gx, gz] = gate, [sx, sz] = P.siegessaeule, [ex, ez] = BLM.ernstreuter;
+      for (let e = -2530; e < -60; e += 22) for (let n = -590; n < 300; n += 22) {
+        const ee = e + (r() - .5) * 16, nn = n + (r() - .5) * 16; if (!inTiergarten(ee, nn)) continue;
+        const [x, z] = B.L2W(ee, nn); if (f.riverT(x, z)[0] < 30 || Math.hypot(x - sx, z - sz) < 130) continue;
+        if (segDist(x, z, gx, gz, sx, sz) < 34 || segDist(x, z, sx, sz, ex, ez) < 34 || Math.hypot(x - P.flak_zoo[0], z - P.flak_zoo[1]) < 70 || r() < .06) continue;
+        tree(x, z, 11 + r() * 7, pick(TREES));
+      }
+    }
+
+    // ---------- Karl-Marx-Allee: 89 m wide, tiled wedding-cake blocks, Strausberger Platz and the Frankfurter Tor towers ----------
+    const [S0x, S0z] = BLM.strausberger, [F0x, F0z] = BLM.frankfurtertor, KA = [S0x + (S0x - F0x) * .45, S0z + (S0z - F0z) * .45], KB = [F0x + (F0x - S0x) * .08, F0z + (F0z - S0z) * .08];
+    { const dx = KB[0] - KA[0], dz = KB[1] - KA[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, rot = Math.atan2(-uz, ux), nx = -uz, nz = ux;
+      const sL = Math.hypot(S0x - KA[0], S0z - KA[1]), fL = Math.hypot(F0x - KA[0], F0z - KA[1]);
+      for (let d = 30; d < L - 60; d += 340) for (const s of [-1, 1]) {
+        if (Math.abs(d + 150 - sL) < 230 || Math.abs(d + 150 - fL) < 220) continue;
+        const cx = KA[0] + ux * (d + 150) + nx * s * 55, cz = KA[1] + uz * (d + 150) + nz * s * 55, g = W.height(cx, cz), hh = 30 + r() * 8;
+        W.add('box', 'building', cx, g + hh / 2 - 2, cz, 300, hh + 4, 20, rot, 0xeae2ce);
+        W.add('box', 'building', cx, g + hh + 3.5, cz, 120, 7, 17, rot, 0xe4dcc8, false);
+        W.add('box', 'building', cx, g + hh + 9, cz, 34, 6, 14, rot, 0xe4dcc8, false);
+        W.add('box', 'stone', cx, g + 3, cz, 301, 6, 20.6, rot, 0xc8b89a, false);
+      }
+      for (let d = 0; d < L; d += 24) for (const s of [-1, 1]) { if (Math.abs(d - sL) < 110) continue; tree(KA[0] + ux * d + nx * s * 36, KA[1] + uz * d + nz * s * 36, 9, pick(TREES)); }
+      { const g = W.height(S0x, S0z); W.add('cyl', 'stone', S0x, g - 1.5, S0z, 200, 4, 200, 0, 0xd0c8b8, false); W.add('cyl', 'stone', S0x, g - 1.3, S0z, 70, 4, 70, 0, 0x6c9a48, false); W.add('cyl', 'stone', S0x, g + .8, S0z, 20, 1.6, 20, 0, 0x8ab4c8, false);
+        for (const s of [-1, 1]) { const tx = S0x - ux * 90 + nx * s * 75, tz = S0z - uz * 90 + nz * s * 75; W.add('box', 'building', tx, g + 26, tz, 30, 56, 30, rot, 0xeae2ce); W.add('box', 'building', tx, g + 57, tz, 18, 6, 18, rot, 0xe4dcc8); W.add('cone', 'stone', tx, g + 64, tz, 6, 8, 6, 0, 0xd8d0bc, false); } }
+      { const g = W.height(F0x, F0z); for (const s of [-1, 1]) { const tx = F0x + nx * s * 60, tz = F0z + nz * s * 60; W.add('box', 'building', tx, g + 16, tz, 120, 36, 22, rot, 0xeae2ce); W.add('cyl', 'stone', tx, g + 30, tz, 20, 52, 20, 0, 0xeae2ce); W.add('cylLo', 'stone', tx, g + 50, tz, 16, 6, 16, 0, 0xe4dcc8); W.add('sphere', 'stone', tx, g + 53, tz, 16, 14, 16, 0, 0x5a8a78); W.add('cone', 'stone', tx, g + 60, tz, 1.6, 4, 1.6, 0, 0x5a8a78, false); } }
+    }
+
+    // ---------- Flak towers: the great concrete gun towers with a turret at each corner ----------
     for (const k of ['flak_zoo', 'flak_humboldt', 'flak_fhain']) {
       const [x, z] = P[k], g = W.height(x, z);
-      W.add('box', 'stone', x, g + 20, z, 70, 40, 70, E, 0x7a7a74);
-      for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const tx = x + Math.cos(E) * u * 30 + Math.sin(E) * v * 30, tz = z - Math.sin(E) * u * 30 + Math.cos(E) * v * 30; W.add('cyl', 'stone', tx, g + 44, tz, 16, 8, 16, 0, 0x6a6a64); W.add('cylLo', 'metal', tx, g + 50, tz + 4, 1.4, 4, 9, 0, 0x2a2a2a, false); }
+      W.add('box', 'stone', x, g + 20, z, 70, 40, 70, E, 0x9a9890);
+      for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const tx = x + Math.cos(E) * u * 30 + Math.sin(E) * v * 30, tz = z - Math.sin(E) * u * 30 + Math.cos(E) * v * 30; W.add('cyl', 'stone', tx, g + 44, tz, 16, 8, 16, 0, 0x8a8880); W.add('cylLo', 'metal', tx, g + 50, tz + 4, 1.4, 4, 9, 0, 0x3a3a3a, false); }
     }
-    // Tempelhof: the quarter-mile arc of the terminal and its field (no strip: a museum piece)
+    // ---------- Tempelhof: the quarter-mile arc of the terminal, its apron, and the open field with two pale runways ----------
     { const [cx, cz] = P.thf_field, [tx, tz] = P.tempelhof, R = Math.hypot(tx - cx, tz - cz) * 1.05, a0 = Math.atan2(tx - cx, tz - cz);
-      for (let k = -9; k <= 9; k++) { const a = a0 + k * .055, x = cx + Math.sin(a) * R, z = cz + Math.cos(a) * R, g = W.height(x, z); W.add('box', 'building', x, g + 12, z, R * .056, 24, 50, a + Math.PI / 2, 0xc8bca8); }
+      for (let k = -9; k <= 9; k++) { const a = a0 + k * .055, x = cx + Math.sin(a) * R, z = cz + Math.cos(a) * R, g = W.height(x, z); W.add('box', 'building', x, g + 12, z, R * .056, 24, 50, a + PI / 2, 0xd8ccb4); W.add('box', 'stone', cx + Math.sin(a) * (R - 90), g + 9, cz + Math.cos(a) * (R - 90), R * .058, 2, 70, a + PI / 2, 0xb8b0a0, false); }
+      for (let k = -9; k <= 9; k++) { const a = a0 + k * .055; plate(cx + Math.sin(a) * (R - 170), cz + Math.cos(a) * (R - 170), R * .06, 150, a + PI / 2, 0xbcb8ae, .15); }
+      { const [x, z] = P.tempelhof, g = W.height(x, z); W.add('box', 'building', x, g + 20, z, 80, 40, 60, a0 + PI / 2, 0xd8ccb4); }
+      for (const s of [-1, 1]) { const [x, z] = off(cx, cz, -80, s * 170 - 40); plate(x, z, 1850, 42, E + .05, 0xc8c4b8, .15); }
     }
-    // Teufelsberg: the listening station's radar domes; the Funkturm; the Olympic stadium
-    { const [x, z] = P.teufelsberg, g = W.height(x, z); W.add('box', 'building', x, g + 12, z, 60, 24, 30, E, 0xc8c8c4); for (const [u, h] of [[0, 52], [-28, 34], [28, 34]]) W.add('sphere', 'stone', x + Math.cos(E) * u, g + h, z - Math.sin(E) * u, 24, 24, 24, 0, 0xf0f0ec); W.add('cyl', 'stone', x, g + 36, z, 10, 24, 10, 0, 0xc8c8c4); }
-    { const [x, z] = P.funkturm, g = W.height(x, z); W.add('pyr', 'metal', x, g + 60, z, 20, 120, 20, E, 0x8a6a4a); W.add('cylLo', 'metal', x, g + 135, z, 2, 30, 2, 0, 0x8a6a4a); W.add('sphere', 'blink', x, g + 150, z, 3, 3, 3, 0, 0xffffff, false); }
-    { const [x, z] = P.olympia, g = W.height(x, z); for (let k = 0; k < 20; k++) { const a = k / 20 * Math.PI * 2; W.add('box', 'stone', x + Math.cos(a) * 140, g + 8, z + Math.sin(a) * 100, 46, 16, 10, -a + Math.PI / 2, 0xc8c0a8, false); } }
-    // Karl-Marx-Allee: the long wedding-cake blocks down the avenue toward the TV tower
-    { const [x, z] = P.karlmarx; for (let k = -6; k <= 6; k++) for (const s of [-1, 1]) { const px = x + Math.cos(E) * k * 140 + Math.sin(E) * s * 55, pz = z - Math.sin(E) * k * 140 + Math.cos(E) * s * 55, g = W.height(px, pz); W.add('box', 'building', px, g + 18, pz, 120, 36, 20, E, 0xe0d8c8, true); } }
-    // the Oberbaum bridge with its twin towers, and Spree bridges in the centre
-    { const b = bridge(W, f, P.oberbaum[0], P.oberbaum[1], { deck: 8, ramp: 40, width: 26, piers: 6, color: 0x9a4a38 });
-      if (b) for (const k of [-1, 1]) { const tx = b.cx + Math.sin(b.rot) * k * b.w * .1, tz = b.cz + Math.cos(b.rot) * k * b.w * .1; W.add('box', 'stone', tx, 16, tz, 8, 32, 8, b.rot, 0x9a4a38); W.add('pyr', 'stone', tx, 36, tz, 8, 8, 8, b.rot, 0x3a5a4a, false); } }
-    f.segs.filter(s => s[5] === 'Spree' && f.urban(s[0], s[1]) > .4).forEach((s, i) => { if (i % 3 === 0) bridge(W, f, s[0], s[1], { deck: 7, ramp: 20, width: 20, piers: 3, color: 0x8a8a84 }); });
-    searchlights(W, wall.filter((_, i) => i % 2).map(([x, z]) => [x, Math.max(0, W.height(x, z)) + 14, z]), 0xfff6e0);
-    riverBoats(W, f.G.rivers[0], 10, 36, 'barge');
-    riverBoats(W, f.G.rivers[1], 8, 37, 'barge');
+    // ---------- Teufelsberg listening station, the Funkturm, the Olympic stadium, the Treptowers ----------
+    { const [x, z] = P.teufelsberg, g = W.height(x, z); W.add('box', 'building', x, g + 12, z, 60, 24, 30, E, 0xd8d8d4); for (const [u, h] of [[0, 52], [-28, 34], [28, 34]]) W.add('sphere', 'stone', x + Math.cos(E) * u, g + h, z - Math.sin(E) * u, 24, 24, 24, 0, 0xf4f4f0); W.add('cyl', 'stone', x, g + 36, z, 10, 24, 10, 0, 0xd8d8d4); }
+    { const [x, z] = P.funkturm, g = W.height(x, z); W.add('pyr', 'metal', x, g + 60, z, 20, 120, 20, E, 0x9a7a5a); W.add('box', 'glass', x, g + 55, z, 12, 5, 12, E, 0x4a5a6a, false); W.add('cylLo', 'metal', x, g + 135, z, 2, 30, 2, 0, 0x9a7a5a); W.add('sphere', 'blink', x, g + 150, z, 3, 3, 3, 0, 0xffffff, false); }
+    { const [x, z] = P.olympia, g = W.height(x, z); for (let k = 0; k < 20; k++) { const a = k / 20 * PI * 2; W.add('box', 'stone', x + Math.cos(a) * 140, g + 8, z + Math.sin(a) * 100, 46, 16, 10, -a + PI / 2, 0xd8d0b8, false); } W.add('cyl', 'stone', x, g - 1.4, z, 250, 4, 180, 0, 0x6c9a48, false); }
+    { const [x, z] = BLM.treptowers, g = W.height(x, z); W.add('box', 'glass', x, g + 62, z, 30, 125, 30, E, 0x7a8ea4); { const [px, pz] = off(x, z, 60, 0); W.add('box', 'building', px, g + 18, pz, 90, 36, 20, E, 0xd8d4cc); } }
+    { const [x, z] = BLM.kanzleramt, g = plate(x, z, 120, 300, E, 0xd0c8b8); W.add('box', 'building', x, g + 18, z, 60, 36, 60, E, 0xf0eee8); for (const s of [-1, 1]) { const [px, pz] = off(x, z, 0, s * 100); W.add('box', 'building', px, g + 9, pz, 50, 18, 140, E, 0xeceae4); } }
+    { const [x, z] = BLM.hbf, g = W.height(x, z); W.add('box', 'glass', x, g + 9, z, 320, 18, 46, E, 0x8aa4b8); for (const s of [-1, 1]) { const [px, pz] = off(x, z, 0, s * 40); W.add('box', 'glass', px, g + 24, pz, 50, 46, 22, E, 0x7a94a8); } }
+
+    // ---------- the Spree and the Landwehrkanal: water ribbons with quays, embankments, bridges and barges ----------
+    const wmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, metalness: 0, envMapIntensity: .6, normalMap: rippleNormals(), normalScale: new THREE.Vector2(.22, .22) });
+    W.animate((dt, t) => wmat.normalMap.offset.set(t * .006, -t * .025));
+    const spree = f.G.rivers.find(v => v.name === 'Spree'), kanal = f.G.rivers.find(v => v.name === 'Landwehrkanal');
+    berlinRiver(W, f, spree, BLV + .7, wmat);
+    if (kanal) berlinRiver(W, f, kanal, BLV + .45, wmat);
+    const ob = P.oberbaum;
+    const bridgeB = (x, z, wd, col) => {
+      const [, w, s] = f.riverT(x, z); if (!s) return;
+      const dx = s[2] - s[0], dz = s[3] - s[1], l = Math.hypot(dx, dz) || 1, t = clamp01(((x - s[0]) * dx + (z - s[1]) * dz) / (l * l)), cx = s[0] + dx * t, cz = s[1] + dz * t, ax = -dz / l, az = dx / l, rot = Math.atan2(ax, az), L = w + 30;
+      W.add('box', 'stone', cx, BLV + 6, cz, wd, 2.4, L, rot, col);
+      W.add('box', 'stone', cx, BLV + 7.6, cz, wd + .6, .8, L, rot, 0x9a9a94, false);
+      for (const k of [-1, 1]) { W.add('box', 'stone', cx + ax * k * (L / 2 + 8), BLV + 3, cz + az * k * (L / 2 + 8), wd, 6.8, 18, rot, col, false); W.add('box', 'stone', cx + ax * k * w * .25, BLV + 2, cz + az * k * w * .25, wd + 2, 8, 5, rot, col, false); }
+    };
+    f.segs.filter(s => s[5] === 'Spree' && f.urban(s[0], s[1]) > .4 && Math.hypot(s[0] - ob[0], s[1] - ob[1]) > 400).forEach((s, i) => { if (i % 3 === 0) bridgeB(s[0], s[1], 22, 0xa8a49a); });
+    if (kanal) f.segs.filter(s => s[5] === 'Landwehrkanal').forEach((s, i) => { if (i % 2 === 0) bridgeB(s[0], s[1], 16, 0xa8a49a); });
+    // the Oberbaumbrücke: red brick, seven arches, the U-Bahn arcade on top and the twin crenellated towers
+    { const [, w, s] = f.riverT(ob[0], ob[1]);
+      if (s) {
+        const dx = s[2] - s[0], dz = s[3] - s[1], l = Math.hypot(dx, dz) || 1, t = clamp01(((ob[0] - s[0]) * dx + (ob[1] - s[1]) * dz) / (l * l)), cx = s[0] + dx * t, cz = s[1] + dz * t, ax = -dz / l, az = dx / l, fx = dx / l, fz = dz / l;
+        const L = w + 70, rotX = Math.atan2(-az, ax), C = 0xa04a38, y0 = BLV - 1;
+        const arcade = (len, hgt, n, rad, spring) => { const sh = new THREE.Shape(); sh.moveTo(-len / 2, 0); for (let k = 0; k < n; k++) { const c = -len / 2 + (k + .5) * len / n; sh.lineTo(c - rad, 0); sh.lineTo(c - rad, spring); sh.absarc(c, spring, rad, PI, 0, true); sh.lineTo(c + rad, 0); } sh.lineTo(len / 2, 0); sh.lineTo(len / 2, hgt); sh.lineTo(-len / 2, hgt); sh.lineTo(-len / 2, 0); return sh; };
+        const g1 = new THREE.ExtrudeGeometry(arcade(L, 10.5, 7, L / 7 * .36, 2.6), { depth: 26, bevelEnabled: false }); g1.translate(0, 0, -13); g1.rotateY(rotX); g1.translate(cx, y0, cz); W.geo(g1, 'stone', C);
+        const g2 = new THREE.ExtrudeGeometry(arcade(L - 20, 6.5, 24, (L - 20) / 24 * .34, 2.4), { depth: 8, bevelEnabled: false }); g2.translate(0, 0, -4); g2.rotateY(rotX); g2.translate(cx + fx * 8, y0 + 10.5, cz + fz * 8); W.geo(g2, 'stone', C);
+        W.add('box', 'stone', cx + fx * 8, y0 + 17.4, cz + fz * 8, 9, 1, L - 20, Math.atan2(ax, az), 0x8a3a2c, false);
+        W.add('box', 'stone', cx - fx * 4, y0 + 10.9, cz - fz * 4, 17, .8, L, Math.atan2(ax, az), 0x8a8a86, false);
+        W.collider({ type: 'box', x: cx, y: y0 + 9, z: cz, hx: 13, hy: 9, hz: L / 2, rot: Math.atan2(ax, az) });
+        for (const k of [-1, 1]) {
+          const tx = cx + ax * k * 11 + fx * 8, tz = cz + az * k * 11 + fz * 8;
+          W.add('box', 'stone', tx, y0 + 17, tz, 8, 34, 8, rotX, C);
+          for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) W.add('box', 'stone', tx + (u * ax + v * fx) * 3.6, y0 + 35, tz + (u * az + v * fz) * 3.6, 1.8, 2.4, 1.8, rotX, C, false);
+          W.add('pyr', 'stone', tx, y0 + 40, tz, 6.4, 11, 6.4, rotX, 0x4a8a78, false);
+        }
+        // the East Side Gallery: 1.3 km of painted Wall along the Friedrichshain bank, upstream of the bridge
+        const pts = spree.pts; let k0 = 0, best = 1e9;
+        pts.forEach((p, k) => { const d = Math.hypot(p[0] - ob[0], p[1] - ob[1]); if (d < best) { best = d; k0 = k; } });
+        const PAL = [0xe8463a, 0xf2c230, 0x3a8ad8, 0x4ab86a, 0xe87ab8, 0xf4f0e6];
+        let run = 0, colr = PAL[0];
+        for (let k = k0, walked = 0; k + 1 < pts.length && walked < 1140; k++) {
+          const [px, pz, pw] = pts[k], [qx, qz] = pts[k + 1], sl = Math.hypot(qx - px, qz - pz), ux = (qx - px) / sl, uz = (qz - pz) / sl;
+          let nx = -uz, nz = ux; if (W2L(px + nx * 50, pz + nz * 50)[1] < W2L(px - nx * 50, pz - nz * 50)[1]) { nx = -nx; nz = -nz; }
+          for (let d = 0; d < sl && walked < 1140; d += 6, walked += 6) {
+            const x = px + ux * d + nx * (pw / 2 + 16), z = pz + uz * d + nz * (pw / 2 + 16), g = W.height(x, z);
+            if (run-- <= 0) { colr = pick(PAL); run = 1 + Math.floor(r() * 4); }
+            W.add('box', 'stone', x, g + 1.8, z, .6, 3.6, 6.1, Math.atan2(ux, uz), colr, false);
+          }
+        }
+      }
+    }
+    riverBoats(W, spree, 10, 36, 'barge', BLV + .5);
+    riverBoats(W, f.G.rivers.find(v => v.name === 'Havel') ?? f.G.rivers[1], 8, 37, 'barge');
+    // the Spree and the canal on the map
+    if (W.mapPix) { const M = W.mapPix; for (let j = 0; j < M.n; j++) for (let i = 0; i < M.n; i++) { const x = -M.ext + i * M.gs, z = -M.ext + j * M.gs, [t, , s] = f.riverT(x, z); if (s && s[5] !== 'Havel' && t < 10) { const o = (j * M.n + i) * 4; M.px[o] = 58; M.px[o + 1] = 106; M.px[o + 2] = 128; } } }
+
+    // ---------- the city fabric ----------
+    const clear = [[...gate, 150], [...P.reichstag, 190], [...P.tvtower, 250], [...P.alex, 170], [...BLM.parkinn, 60], [...P.dom, 150], [...BLM.lustgarten, 110], [...BLM.altes, 90], [...BLM.rathaus, 120], [...BLM.marxengels, 140],
+      [...BLM.gendarmenmarkt, 140], [...P.potsdamer, 230], [...BLM.sony, 120], [...BLM.dbtower, 60], [...BLM.kollhoff, 60], [...BLM.gedaechtnis, 120], [...BLM.europa, 70], [...BLM.zoofenster, 50], [...BLM.upperwest, 50],
+      [...P.checkpoint, 50], [...ob, 130], [...P.flak_zoo, 80], [...P.flak_humboldt, 80], [...P.flak_fhain, 80], [...P.teufelsberg, 170], [...P.funkturm, 110], [...P.olympia, 260], [...BLM.strausberger, 170],
+      [...BLM.frankfurtertor, 120], [...BLM.kanzleramt, 170], [...BLM.hbf, 190], [...BLM.treptowers, 90], [...P.siegessaeule, 150], [...P.tempelhof, 120]];
+    const [gX, gZ] = gate, LEW = BLM.linden_end;
+    const aves = [[gX, gZ, LEW[0], LEW[1], 108], [...KA, ...KB, 125], [...BLM.kudamm_e, ...BLM.kudamm_w, 75], [gX, gZ, ...BLM.ernstreuter, 80]];
+    const blk = 112, q = blk - 18, d = 15;
+    let nb = 0, nAlt = 0, nPl = 0, nVil = 0;
+    const cand = []; // every buildable cell first, then thinned evenly so the cap never cuts off one side of the city
+    for (let a = -15400; a <= 15400; a += blk) for (let b = -15400; b <= 15400; b += blk) {
+      const x = a * ce + b * se, z = -a * se + b * ce;
+      if (Math.abs(x) > 15000 || Math.abs(z) > 15000) continue;
+      const u = f.urban(x, z); if (u < .12 || r() > u * 1.08) continue;
+      const g = W.height(x, z); if (g < 3 || W.slopeAt(x, z) > .15) continue;
+      if (f.riverT(x, z)[0] < 64 || f.lake(x, z) > .12) continue;
+      const [wd, side] = f.lineD(wall, x, z); if (wd < 100) continue;
+      const [e, n] = W2L(x, z); if (inTiergarten(e, n) || inTHF(e, n)) continue;
+      if (clear.some(([cx, cz, cr]) => (x - cx) ** 2 + (z - cz) ** 2 < (cr + 52) ** 2) || aves.some(([ax, az, bx, bz, hw]) => segDist(x, z, ax, az, bx, bz) < hw)) continue;
+      if (W.pads.length && W.onPad(x, z, 90)) continue;
+      cand.push([a, b, x, z, u, g, side, e, n]);
+    }
+    const K = 5600 / Math.max(1, cand.reduce((t, c) => t + c[4] ** 2, 0)); // thin the edge before the centre
+    for (const [a, b, x, z, u, g, side, e, n] of cand) {
+      if (r() > K * u * u) continue;
+      const east = side < 0; // lineD's side is negative east of the Wall
+      if (u < .4) { // the edge: villas in gardens
+        for (let k = 0; k < 3; k++) {
+          const hx = x + (r() - .5) * 70, hz = z + (r() - .5) * 70, gh = W.height(hx, hz), rot = E + (r() < .5 ? 0 : PI / 2), w = 10 + r() * 5, l = 12 + r() * 6;
+          W.add('box', 'building', hx, gh + 3, hz, l, 10, w, rot, pick([0xeae2d2, 0xe0d4bc, 0xf0ece4, 0xd8ccb4]), false);
+          W.add('pyr', 'stone', hx, gh + 10.5, hz, l + 1, 5, w + 1, rot, pick([0xa85a40, 0x9a5038, 0x6a6e74]), false);
+          tree(hx + (r() - .5) * 40, hz + (r() - .5) * 40, 9 + r() * 6, pick(TREES));
+        }
+        nVil++;
+      } else if (east && (e > 5200 || n > 2400 || n < -1800 || r() < .2)) { // Plattenbau: slabs and the odd tower
+        if (r() < .12) {
+          const hh = 70 + r() * 20; W.add('box', 'building', x, g + hh / 2 - 2, z, 26, hh + 4, 26, E, pick([0xd4d0c4, 0xc8ccd0])); W.add('box', 'stone', x, g + hh + 2, z, 10, 4, 8, E, 0xa8a8a4, false);
+        } else {
+          const rot = (Math.floor(a / blk / 2) + Math.floor(b / blk / 2)) % 2 ? E : NS;
+          for (const s of [-1, 1]) {
+            const hh = pick([18, 30, 30, 36, 36, 48, 60]), len = 70 + r() * 30, cx = x + Math.sin(rot) * s * 28, cz = z + Math.cos(rot) * s * 28, col = pick([0xb8b4aa, 0xaab0b4, 0xc2bcb0, 0xb2ac9e, 0xc8c2b4]);
+            W.add('box', 'building', cx, g + hh / 2 - 2, cz, len, hh + 4, 13, rot, col);
+            W.add('box', 'stone', cx, g + hh + .2, cz, len + .4, .8, 13.4, rot, 0x84827e, false);
+            W.add('box', 'stone', cx, g + hh + 1.5, cz, 9, 3, 6, rot, 0x9a9894, false);
+            if (r() < .35) { const pc = r() < .5 ? 0xc87a4a : 0x6a9ab8; for (const t of [-.25, .25]) W.add('box', 'stone', cx + Math.cos(rot) * len * t, g + hh / 2, cz - Math.sin(rot) * len * t, 4, hh, 13.8, rot, pc, false); }
+          }
+          W.add('box', 'stone', x, g - 1.45, z, 60, 3.4, 30, rot, 0x6c9448, false);
+          tree(x + (r() - .5) * 30, z + (r() - .5) * 10, 10 + r() * 4, pick(TREES));
+        }
+        nPl++;
+      } else { // an Altbau block: four wings round a courtyard, mansard roofs, a tree in the yard
+        const hh = 20 + (r() - .5) * 12, fac = east ? pick(FAC_E) : pick(FAC_W), roof = roofCol();
+        for (let k = 0; k < 4; k++) {
+          if (r() < .1) continue;
+          const ang = E + k * PI / 2, len = k % 2 ? q - 2 * d : q, o = q / 2 - d / 2, wx = x + Math.sin(ang) * o, wz = z + Math.cos(ang) * o, hw = hh + (r() - .5) * 4;
+          W.add('box', 'building', wx, g + hw / 2 - 2, wz, len, hw + 4, d, ang, fac, false);
+          mans.push([wx, g + hw, wz, len, 6.5, d + 1, ang, roof]);
+          if (r() < .25) W.add('box', 'stone', wx + Math.cos(ang) * (r() - .5) * len * .7, g + hw + 6, wz - Math.sin(ang) * (r() - .5) * len * .7, 1.6, 3, 1.2, ang, 0x8a6a5a, false);
+        }
+        W.collider({ type: 'box', x, y: g + hh / 2, z, hx: q / 2, hy: hh / 2 + 4, hz: q / 2, rot: E });
+        const yard = q - 2 * d; W.add('box', 'stone', x, g - 1.45, z, yard, 3.4, yard, E, r() < .65 ? 0x6c9448 : 0xb4ac9c, false);
+        if (r() < .6) tree(x + (r() - .5) * 20, z + (r() - .5) * 20, 10 + r() * 4, pick(TREES), g);
+        nAlt++;
+      }
+      nb++;
+    }
+    instGeo(W, mansardGeo, 'stone', mans);
+    W.cityStats = { blocks: nb, altbau: nAlt, platten: nPl, villas: nVil, roofs: mans.length };
   },
 };
 
