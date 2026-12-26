@@ -1,6 +1,6 @@
 # Aetherwing
 
-An anime-styled air-combat game that runs in the browser (Three.js r160). 20 v 20 team battles over
+An anime-styled air-combat game that runs in the browser (Three.js r160). Team battles of 1 v 1 up to 20 v 20 (you pick the size, bots fill the seats) over
 six hand-built maps, five game modes, an eight-mission offline campaign, online matches with friends,
 air-to-ground weapons and a ground war, and a generation ladder from WWII props to fifth-generation jets.
 

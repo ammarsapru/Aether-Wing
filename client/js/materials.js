@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // radome grey ahead of z.
 export const FLAG = { cz: -1.57, R1: 1.93, R2: 1.76, sOff: .335, sx: 0, sz: .05, sr: .76, tilt: .5, radome: 5.8 };
 const flagUniforms = () => ({ uFlagC: { value: new THREE.Vector4(0, FLAG.cz, FLAG.R1, FLAG.R2) }, uFlagS: { value: new THREE.Vector4(FLAG.sx, FLAG.sz, FLAG.sr, FLAG.sOff) }, uFlagT: { value: FLAG.tilt }, uFlagR: { value: FLAG.radome } });
-import { decalMaterial } from './decals.js?v=116';
+import { decalMaterial } from './decals.js?v=122';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -194,6 +194,7 @@ export function makeMaterials(paint, teamColor) {
     bandB: skinMaterial(0x6e4b2a, { metal: 0.2, rough: 0.5, panel: 0 }),
     olive: skinMaterial(0x6b7454, { metal: 0.25, rough: 0.6, panel: 0 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x0d0f12, metalness: 0.2, roughness: 0.8 }),
+    brakeIn: new THREE.MeshStandardMaterial({ color: 0x9e2b25, metalness: 0.2, roughness: 0.6 }), // speedbrake panels: red, as their insides are on most jets (only the rig reads its colour)
     glass: new THREE.MeshStandardMaterial({ color: paint.glass ?? 0x1a2a38, metalness: 0.95, roughness: 0.04, transparent: true, opacity: 0.72, envMapIntensity: 2.2 }),
     hot: new THREE.MeshStandardMaterial({ color: 0x1a0904, emissive: 0xc0401a, emissiveIntensity: .45, roughness: 0.6 }), // turbine face: a dull ember, the plume fx carries the afterburner
     navR: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.3, 0.3) }),

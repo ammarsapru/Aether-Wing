@@ -1,5 +1,5 @@
 // Game audio: plays the rendered effects (soundgen.js), the engine and the guns, plus short cockpit and menu tones.
-import { SOUNDS, render, gunLoop, gunTail, gunFar } from './soundgen.js?v=116';
+import { SOUNDS, render, gunLoop, gunTail, gunFar } from './soundgen.js?v=122';
 
 let ctx, master, engBus, engine;
 export let muted = false;
