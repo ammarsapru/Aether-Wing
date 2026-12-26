@@ -145,7 +145,7 @@ function fires(W, list, o = {}) {
 // KASHMIR · Jhelum valley and the Line of Control
 // ====================================================================================
 const KS = { paddy: H(0x7aa040), paddy2: H(0x8f9e48), flood: H(0x6a8a62), mustard: H(0xb8a848), saffron: H(0x86709a), earth: H(0x8e7a5c), bund: H(0x667a3e),
-  forest: H(0x2a4a2e), forest2: H(0x375a36), gully: H(0x152a18), marg: H(0x647a40), marg2: H(0x768046), scree: H(0x9a9284), scrub: H(0x4e6438), scrubS: H(0x465832),
+  forest: H(0x223f28), forest2: H(0x2c4c30), gully: H(0x152a18), marg: H(0x647a40), marg2: H(0x768046), scree: H(0x9a9284), scrub: H(0x4e6438), scrubS: H(0x465832),
   rock: H(0x726a5e), rock2: H(0x8e8676), rockW: H(0x7d6a55), snow: H(0xf2f5fa), snowS: H(0xcdd5df), silt: H(0x8a8a5a),
   lane: H(0x8e8672), yard: H(0x6f8a46), roofR: H(0x8a7a5e), roofG: H(0x5a7a4a), loc: H(0x8a7a5e) };
 const KT = new THREE.Color();
@@ -169,7 +169,7 @@ function beam(W, a, b, t, color, mat = 'metal') {
 }
 const kashmir = {
   pal: {
-    sun: [.5, .55, -.65], sunCol: 0xfff1dc, sunInt: 2.5, hemiSky: 0xd0cec4, hemiGround: 0x8a845e, hemiInt: 1.05, // shaded faces olive-grey, not navy
+    sun: [.5, .55, -.65], sunCol: 0xfff1dc, sunInt: 2.5, hemiSky: 0xd6cfc0, hemiGround: 0x8c845a, hemiInt: 1.05, // shaded faces olive-grey, not navy
     zen: 0x1d4fa8, mid: 0x5d8fd6, hor: 0xcfe0f2, horSun: 0xffe6c4, fog: 0xc4d4e6, fogD: .000016,
     // jade-olive valley water; white water only in the Uri-Chakothi gorge
     water: { deep: 0x2a524c, shallow: 0x557f68, sky: 0x9fb8cc, foam: .15, foamZones: [[2094, 1265, 1400], [2501, 3430, 1300], [1480, 2622, 1000]] },
@@ -201,9 +201,9 @@ const kashmir = {
     const [t] = f.riverT(x, z);
     if (t < 80 && h < 25) return mix(c, KS.silt, KS.bund, smooth(35, 80, t)); // silt bank, wide enough to hide the 100 m grid notches
     const u = f.urban(x, z), hv = hash(Math.floor(x / 25), Math.floor(z / 25));
-    // Line of Control: a cleared strip of earth that reads from altitude
-    const [ld] = f.lineD(f.G.loc, x, z), locK = 1 - smooth(25, 55, ld);
     const dg = Math.hypot(x - P.gulmarg[0], z - P.gulmarg[1]);
+    // Muzaffarabad's quarters (same gate as the house blocks in build): dusty lanes and yards between the houses
+    const muzK = x > -3500 && x < -400 && z > 10200 && z < 13400 ? smooth(.52, .7, (1 - smooth(450, 1080, t)) * (.45 + fbm(x * .0022 + 3, z * .0022, 2))) * .5 : 0;
     if (h < 90 && s < .14) { // valley floor: the paddy plots are drawn on top (build), this is bund and field earth under them
       mix(c, KS.bund, KS.paddy, .25 + hv * .25).multiplyScalar(.9);
       if (u > .2) { // town ground: lanes, kitchen gardens and roof-coloured plots, not grey
@@ -212,21 +212,25 @@ const kashmir = {
         mix(c, c, KT, smooth(.2, .45, u));
       }
       mix(c, c, KS.scrub, smooth(55, 90, h));
-      return locK > 0 ? mix(c, c, KS.loc, locK) : c;
+      return muzK > 0 ? mix(c, c, KS.lane, muzK) : c;
     }
     // slopes: open ground is scrub (margs only on gentle ground); the forest floor goes dark wherever the trees stand
     // (same mask as tree()), so the cones read as one canopy with ragged edges; rock on steep faces
     const fm = fbm(x * .0015, z * .0015, 4) + (fbm(x * .01, z * .01, 2) - .5) * .25;
-    const forK = smooth(.3, .38, fm) * smooth(95, 135, h) * (1 - smooth(720, 790, h)) * (1 - smooth(.3, .4, s)) * (dg < 1000 ? 0 : 1) * smooth(1500, 2600, Math.hypot(x - P.srinagar[0], z - P.srinagar[1]));
+    // Takht-e-Sulaiman is wooded right down to the city; Gulmarg is an open meadow bowl ringed by a conifer belt
+    const dS = Math.hypot(x - P.shankar[0], z - P.shankar[1]), hill = (1 - smooth(650, 900, dS)) * smooth(40, 70, h);
+    const belt = smooth(720, 820, dg) * (1 - smooth(1400, 1700, dg));
+    const forK = Math.max(hill, belt * smooth(95, 135, h) * (1 - smooth(.3, .45, s)) * (1 - smooth(880, 960, h)) * (.85 + fm * .3),
+      smooth(.3, .38, fm) * smooth(95, 135, h) * (1 - smooth(830, 890, h)) * (1 - smooth(.3, .4, s)) * smooth(700, 820, dg) * smooth(1500, 2600, Math.hypot(x - P.srinagar[0], z - P.srinagar[1])));
     KT.copy(KS.scrub).lerp(KS.scrubS, smooth(.12, .3, s)); c.copy(KT);
-    const margK = Math.max(smooth(580, 720, h) * (1 - smooth(900, 1000, h)), (1 - smooth(.05, .1, s)) * smooth(420, 600, h)) * (1 - smooth(.14, .2, s));
+    const margK = Math.max(smooth(800, 880, h) * (1 - smooth(1000, 1100, h)), (1 - smooth(.05, .1, s)) * smooth(420, 600, h)) * (1 - smooth(.14, .2, s));
     const ragged = fbm(x * .006, z * .006, 3);
     if (margK > 0) mix(c, c, ragged > .5 ? KS.marg2 : KS.marg, smooth(.25, .6, margK + (ragged - .5) * .8));
     if (h < 140) mix(c, c, KS.scrub, smooth(140, 60, h));
     if (forK > 0) { KT.copy(KS.forest).lerp(KS.forest2, Math.max(0, Math.min(1, fbm(x * .0025, z * .0025, 3) * 1.6 - .3))); mix(c, c, KT, forK); }
     c.multiplyScalar(.9 + hv * .2);
     mix(c, c, KS.gully, smooth(.55, .7, fbm(x * .003 + 9, z * .003, 3)) * .6);
-    if (dg < 1100) mix(c, c, H(0x82a24e), 1 - smooth(700, 1100, dg));
+    if (dg < 820) mix(c, c, H(0x82a24e), 1 - smooth(560, 820, dg));
     // scree fans at the foot of rock, then rock: faceted tone per cell (cells step with height too, so cliffs show
     // ledges rather than vertical streaks), darker crevices on ridged lines, only a touch of warm stone
     const rockK = smooth(.27, .5, s + (fbm(x * .004, z * .004, 2) - .5) * .14) + smooth(1000, 1200, h) * .4;
@@ -243,32 +247,35 @@ const kashmir = {
     const e = 60, gS = f.h(x + .55 * e, z - .65 * e) - f.h(x - .55 * e, z + .65 * e); // > 0: ground rises toward the sun, the face is shaded
     const snowLine = 820 + fbm(x * .0007, z * .0007) * 200 - 120 * smooth(0, 40, gS) + 40 * smooth(0, 40, -gS);
     if (h > snowLine - 60) {
-      const k = smooth(snowLine - 60, snowLine + 60, h) * (1 - smooth(.22, .4, s)), brk = smooth(.35, .5, ridged(x * .004, z * .004, 3));
-      if (brk > 0) mix(c, c, KS.rock, k * brk * .7); // dark rock ribs breaking through the snowfield
-      KT.copy(KS.snow).lerp(KS.snowS, smooth(.15, .4, s));
-      mix(c, c, KT, k * (1 - .92 * brk));
+      // broad, soft patches of thin snow over rock (low-frequency and smooth, so the 100 m vertex grid can't draw X shapes)
+      const k = smooth(snowLine - 60, snowLine + 60, h) * (1 - smooth(.22, .4, s)), brk = smooth(.56, .72, fbm(x * .0011 + 7, z * .0011 - 2, 3)) * .3;
+      KT.copy(KS.snow).lerp(KS.snowS, smooth(.15, .4, s)).lerp(KS.rock2, brk);
+      mix(c, c, KT, k);
     }
-    if (locK > 0) mix(c, c, KS.loc, locK * .8);
-    return c;
+    return muzK > 0 ? mix(c, c, KS.lane, muzK * (1 - smooth(.25, .4, s))) : c;
   },
   tree(x, z, h, s, r) {
-    const P = field('kashmir').P;
-    if (Math.hypot(x - P.gulmarg[0], z - P.gulmarg[1]) < 950) return null;
-    if (x > -3500 && x < -400 && z > 10200 && z < 13400 && field('kashmir').riverT(x, z)[0] < 950) return null; // Muzaffarabad's slopes are town
-    if (h > 110 && h < 740 && s < 1) { // s is the gradient here: forest up to 45 degrees
+    const f = field('kashmir'), P = f.P, dg = Math.hypot(x - P.gulmarg[0], z - P.gulmarg[1]);
+    if (dg < 780) return null; // the open meadow bowl and its huts
+    if (x > -3500 && x < -400 && z > 10200 && z < 13400 && f.riverT(x, z)[0] < 1100) return null; // Muzaffarabad's slopes are town
+    const pine = (k = 1) => ({ type: 'cone', s: (14 + r() * 10) * k, c: r() < .5 ? 0x1d3622 : 0x2a4a2c });
+    // Takht-e-Sulaiman: wooded from the city edge to the temple; Gulmarg: the conifer ring round the meadow
+    if (Math.hypot(x - P.shankar[0], z - P.shankar[1]) < 820 && h > 45 && s < 1.1) return r() < .95 ? pine(.8) : null;
+    if (dg < 1600 && h > 110 && h < 960 && s < 1) return r() < .95 ? pine() : null;
+    if (h > 110 && h < 870 && s < 1) { // s is the gradient here: forest up to 45 degrees
       const m = fbm(x * .0015, z * .0015, 4) + (fbm(x * .01, z * .01, 2) - .5) * .25; // dense forest patches with ragged edges
-      if (m > .37 && r() < .97) return { type: 'cone', s: 14 + r() * 10, c: r() < .5 ? 0x1d3622 : 0x2a4a2c };
+      if (m > .37 && r() < .97) return pine();
       if (m > .3 && r() < .15) return { type: 'cone', s: 12 + r() * 8, c: 0x2a4a2c };
       return null;
     }
     return null;
   },
-  treeCount: 8000,
+  treeCount: 13000, pineShape: 'pineL', // the lighter 36-triangle pine, so the forest can be dense
   build(W) {
     const f = field('kashmir'), P = f.P, E = f.east, r = rng(901);
     const EV = [Math.cos(E), -Math.sin(E)], NV = [-Math.sin(E), -Math.cos(E)]; // real east and north as (x, z)
     const V3 = THREE.Vector3;
-    const roofPick = () => { const k = r(); return k < .38 ? 0x4a6a50 : k < .62 ? 0x7a4232 : k < .88 ? 0x6e747a : 0x56687e; }; // weathered tin: green, rust, grey, blue
+    const roofPick = () => { const k = r(); return k < .38 ? 0x4a6a50 : k < .62 ? 0x7a4232 : k < .88 ? 0x6e6a64 : 0x5e5a56; }; // weathered tin: green, rust, warm grey, dark (no blue: grey tin read lavender under the sky light)
     const wallPick = () => [0x9a5e44, 0xa8704e, 0xc8b89a, 0xb8a888][Math.floor(r() * 4)];
     // one house: walls on a plinth down to the lowest corner (so it can stand on a slope), pitched tin roof
     const house = (x, z, w, d, hh, rot, wall, roof, minG = 1.5) => {
@@ -335,25 +342,53 @@ const kashmir = {
         if (house(x, z, 10 + r() * 7, 8 + r() * 5, 6 + r() * 6, E + Math.floor(r() * 4) * Math.PI / 2 + (r() - .5) * .3, wallPick(), roofPick())) n++;
       }
     }
-    // Muzaffarabad climbs both banks of the Neelum above its confluence with the Jhelum (the airbase sits on the flats)
+    // Muzaffarabad climbs both banks of the Neelum above its confluence with the Jhelum (the airbase sits on the flats):
+    // rows of 2-4 storey houses along lanes that follow the contours, in earth tones (beige, ochre, grey concrete),
+    // mostly flat concrete roofs darker than the walls, some pitched tin
     { let m = 0;
-      for (let a = -3400; a <= -500; a += 30) for (let b = 10300; b <= 13300; b += 30) {
-        const x = a + (r() - .5) * 14, z = b + (r() - .5) * 14, [t] = f.riverT(x, z);
-        if (t < 20 || t > 900) continue;
-        if (r() > .72 * (1 - smooth(300, 950, t)) * (.6 + .8 * fbm(x * .003, z * .003, 2))) continue;
-        const g = W.height(x, z); if (g < 3 || g > 520 || W.slopeAt(x, z) > (t > 200 ? .44 : .34)) continue;
-        const k = r(), wall = k < .3 ? 0xc8c0b0 : k < .5 ? 0xa89a88 : k < .65 ? 0xd8c4a4 : k < .8 ? 0xc4a892 : 0x9aa4a8;
-        const rot = E + Math.floor(r() * 4) * Math.PI / 2 + (r() - .5) * .3, flat = r() < .5;
-        if (flat) { if (W.onPad(x, z, 40) || g < 3) continue; const w = 10 + r() * 8, d = 9 + r() * 6, hh = 7 + r() * 8, sl = W.slopeAt(x, z) * (w + d) * .7; W.add('box', 'building', x, g + hh / 2 - 3 - sl / 2, z, w, hh + 6 + sl, d, rot, wall, false); W.add('box', 'stone', x, g + hh + .3, z, w + .6, .6, d + .6, rot, r() < .5 ? 0x5a7a5a : 0x8a8678, false); m++; }
-        else if (house(x, z, 10 + r() * 7, 9 + r() * 5, 6 + r() * 8, rot, wall, r() < .6 ? 0x3f6a4a : 0x7a8088)) m++;
-        if (m > 760) break;
+      const MW = [0x9a8668, 0x8e7452, 0x86807a, 0x7e6c56, 0xa08a6a, 0x8a6e52, 0x948a7c];
+      const flatHouse = (x, z, w, d, hh, rot, wall, roof) => {
+        if (W.onPad(x, z, 40)) return false;
+        const c = Math.cos(rot), s = Math.sin(rot); let lo = 1e9, hi = -1e9;
+        for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const g = W.height(x + (a * w * c + b * d * s) / 2, z + (-a * w * s + b * d * c) / 2); lo = Math.min(lo, g); hi = Math.max(hi, g); }
+        if (lo < 3) return false;
+        const top = hi + hh;
+        W.add('box', 'building', x, (lo - 2 + top) / 2, z, w, top - lo + 2, d, rot, wall, false);
+        W.add('box', 'stone', x, top + .35, z, w + .5, .7, d + .5, rot, roof, false);
+        return true;
+      };
+      const blocks = []; for (let a = -3400; a <= -500; a += 100) for (let b = 10300; b <= 13300; b += 100) blocks.push([a, b, r()]);
+      blocks.sort((p, q) => p[2] - q[2]); // in random order, so the house cap thins the whole town evenly
+      for (const [a, b] of blocks) {
+        const bx = a + 50 + (r() - .5) * 30, bz = b + 50 + (r() - .5) * 30, [t0] = f.riverT(bx, bz);
+        if (t0 > 1080 || (1 - smooth(450, 1080, t0)) * (.45 + fbm(bx * .0022 + 3, bz * .0022, 2)) < .6) continue; // contiguous quarters, thinning upslope
+        const gx = W.height(bx + 25, bz) - W.height(bx - 25, bz), gz = W.height(bx, bz + 25) - W.height(bx, bz - 25);
+        const rot = Math.hypot(gx, gz) > 4 ? Math.atan2(gx, gz) + Math.PI / 2 + (r() - .5) * .2 : E + Math.floor(r() * 4) * Math.PI / 2 + (r() - .5) * .3;
+        const ux = Math.sin(rot), uz = Math.cos(rot), vx = uz, vz = -ux;
+        for (let ln = -40; ln <= 40; ln += 20 + r() * 6) { // rows across the block, a lane or terrace step between them
+          let along = -50 + r() * 8;
+          while (along < 50) {
+            const nG = 2 + Math.floor(r() * 3);
+            for (let k = 0; k < nG && along < 50; k++) {
+              const w = 12 + r() * 6, d = 12 + r() * 4, x = bx + ux * (along + w / 2) + vx * ln, z = bz + uz * (along + w / 2) + vz * ln;
+              along += w + .4;
+              const [t] = f.riverT(x, z), g = W.height(x, z);
+              if (t < 22 || t > 1080 || g < 3 || g > 660 || W.slopeAt(x, z) > .5 || r() < .08) continue;
+              const hh = 6.5 + Math.floor(r() * 3) * 3.2 + r(), wall = MW[Math.floor(r() * MW.length)];
+              if (r() < .62) { KT.setHex(wall).multiplyScalar(.62 + r() * .1); if (flatHouse(x, z, w, d, hh, rot + Math.PI / 2, wall, KT.getHex())) m++; }
+              else if (house(x, z, w, d, hh, rot + Math.PI / 2, wall, r() < .5 ? 0x4a5e4a : r() < .6 ? 0x6a6e70 : 0x6e4a3a)) m++;
+            }
+            along += 3 + r() * 8;
+          }
+        }
+        if (m > 3200) break;
       }
       // a few 4-5 storey concrete blocks by the confluence
-      for (let k = 0; k < 40 && m < 800; k++) {
+      for (let k = 0; k < 40; k++) {
         const x = -1400 + (r() - .5) * 1100, z = 12000 + (r() - .5) * 900, [t] = f.riverT(x, z), g = W.height(x, z);
         if (t < 30 || g < 3 || W.slopeAt(x, z) > .15 || W.onPad(x, z, 60)) continue;
         const hh = 14 + Math.floor(r() * 2) * 3.4, w = 18 + r() * 10, d = 13 + r() * 5, rot = E + Math.floor(r() * 2) * Math.PI / 2;
-        W.add('box', 'building', x, g + hh / 2 - 2, z, w, hh + 4, d, rot, r() < .5 ? 0xd0c8b8 : 0xb8b0a0, false); W.add('box', 'stone', x, g + hh + .3, z, w + .6, .6, d + .6, rot, 0x8a8678, false); m++;
+        W.add('box', 'building', x, g + hh / 2 - 2, z, w, hh + 4, d, rot, r() < .5 ? 0xb4aa98 : 0xa49c8e, false); W.add('box', 'stone', x, g + hh + .3, z, w + .6, .6, d + .6, rot, 0x6a665e, false); m++;
       }
       n += m;
     }
@@ -464,42 +499,71 @@ const kashmir = {
     }
     // ---------- valley floor: paddy plots on a grid turned along the Jhelum, with bunds between them ----------
     { const ang = Math.atan2(P.baramulla[0] - P.srinagar[0], P.baramulla[1] - P.srinagar[1]), ca = Math.cos(ang), sa = Math.sin(ang);
-      const PW = 60, PD = 40, gap = 3.5, chunks = new Map();
+      const gap = 3.5, chunks = new Map();
       const cols = [[KS.paddy, .42], [KS.paddy2, .3], [H(0x84a648), .13], [KS.flood, .05], [KS.mustard, .04], [KS.earth, .06]];
       const lift = .5, GND = new THREE.Color().copy(KS.bund).lerp(KS.paddy, .38).multiplyScalar(.93), bundRows = [];
-      for (let i = -260; i <= 260; i++) for (let j = -400; j <= 400; j++) {
-        // blocks of 6 x 6 plots share a small turn, so the grid wanders like real field systems
-        const bi = Math.floor(i / 6), bj = Math.floor(j / 6), ba = ang + (hash(bi + .3, bj - .7) - .5) * .14, cb = Math.cos(ba), sb = Math.sin(ba);
-        const u = (i + .5) * PW, v = (j + .5) * PD, x = u * ca + v * sa, z = -u * sa + v * ca;
-        if (Math.abs(x) > 15200 || Math.abs(z) > 15200) continue;
-        const g = W.height(x, z); if (g < 3 || g > 96 || f.lakeQ(x, z) < 1.6) continue;
-        const sl = W.slopeAt(x, z), ur = f.urban(x, z), [rt] = f.riverT(x, z);
-        if (sl > .11 || ur > .22 || rt < 45 || W.onPad(x, z, 60)) continue;
-        // fade into the ground colour toward the edge of the field area, so there is no plate edge against the land
-        const lq = f.lakeQ(x, z), edge = smooth(.11, .06, sl) * smooth(96, 78, g) * smooth(.22, .14, ur) * smooth(45, 80, rt) * smooth(1.6, 2.4, lq);
-        const k = hash(i * 1.37, j * .91);
-        let cc = null, acc = 0; for (const [c0, p] of cols) { acc += p; if (k < acc) { cc = c0; break; } } cc ??= KS.paddy;
-        if (fbm(x * .0012 + 4, z * .0012, 3) < .3 && hash(i + 9, j) < .6) cc = KS.earth; // fallow
-        if (Math.hypot(x - P.awantipur[0], z - P.awantipur[1]) < 2600 && hash(i, j + 7) < .35) cc = KS.saffron; // Pampore saffron
-        KT.copy(cc).multiplyScalar(.91 + hash(i + 3, j) * .12).lerp(KS.bund, .12 + .2 * fbm(x * .002, z * .002, 2)).lerp(GND, 1 - edge * .85);
-        const key = Math.floor(x / 4000) * 100 + Math.floor(z / 4000);
-        let ch = chunks.get(key); if (!ch) chunks.set(key, ch = { p: [], c: [] });
-        // each plot a little smaller than its cell (bunds of varying width), shifted within the slack; some cells are
-        // split into two strips of different crops, so the grid stops reading as tiles
-        const fu = .82 + hash(i - 2, j + 5) * .18, fv = .82 + hash(i + 6, j - 1) * .18;
-        const hu = (PW / 2 - gap / 2) * fu, hv = (PD / 2 - gap / 2) * fv, ou = (PW / 2 - gap / 2 - hu) * (hash(i, j - 3) - .5), ov = (PD / 2 - gap / 2 - hv) * (hash(i - 5, j) - .5);
-        const sp = hash(i + .5, j + .25), C2 = KT.clone();
-        if (sp < .4) { const k2 = hash(i - 7, j + 2), c2 = k2 < .5 ? KS.paddy2 : k2 < .75 ? KS.paddy : k2 < .9 ? KS.earth : KS.mustard; C2.copy(c2).multiplyScalar(.92 + k2 * .1).lerp(KS.bund, .15).lerp(GND, 1 - edge * .85); }
-        const quads = sp < .25 ? [[-hu, -hv, -1.5, hv, KT], [1.5, -hv, hu, hv, C2]] : sp < .4 ? [[-hu, -hv, hu, -1.2, KT], [-hu, 1.2, hu, hv, C2]] : [[-hu, -hv, hu, hv, KT]];
-        for (const [a0, b0, a1, b1, cq] of quads) {
-          const cs = [[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([a, b]) => { a += ou; b += ov; const px = x + a * cb + b * sb, pz = z - a * sb + b * cb; return [px, W.height(px, pz) + lift, pz]; });
-          for (const q of [0, 2, 1, 0, 3, 2]) { ch.p.push(...cs[q]); ch.c.push(cq.r, cq.g, cq.b); }
+      // field blocks: a jittered 400 m grid of seeds, each owning its Voronoi cell, so block edges wander; every block has its
+      // own plot size (40-80 m on each axis), its own turn (+-12 deg about the local river line) and its own grid origin,
+      // so no bund runs on from one block into the next; plots straddling a block edge are cut back to the half that fits
+      const BS = 400, seedOf = new Map();
+      const seed = (bi, bj) => { const q = bi * 1000 + bj; let o = seedOf.get(q); if (!o) seedOf.set(q, o = [(bi + .5 + (hash(bi * 1.7 + .2, bj * .9 - .4) - .5) * .7) * BS, (bj + .5 + (hash(bi * .8 - 3.1, bj * 1.3 + .6) - .5) * .7) * BS]); return o; };
+      const intrude = (bi, bj, px, pz) => { // how far (m) a point lies past its block's Voronoi edge (<= 0: inside)
+        const [ox, oz] = seed(bi, bj), d0 = (px - ox) ** 2 + (pz - oz) ** 2; let m = -1e9;
+        for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { if (!di && !dj) continue; const [nx, nz] = seed(bi + di, bj + dj), sep = Math.hypot(nx - ox, nz - oz); m = Math.max(m, (d0 - (px - nx) ** 2 - (pz - nz) ** 2) / (2 * sep)); }
+        return m;
+      };
+      const nB = Math.ceil(15200 / BS);
+      for (let bi = -nB; bi < nB; bi++) for (let bj = -nB; bj < nB; bj++) {
+        const [sx, sz] = seed(bi, bj);
+        let any = false; for (const [ox, oz] of [[0, 0], [220, 0], [-220, 0], [0, 220], [0, -220]]) { const g = W.height(sx + ox, sz + oz); if (g >= 3 && g <= 96) { any = true; break; } }
+        if (!any) continue;
+        const rs = f.riverT(sx, sz)[2]; let dA = 0;
+        if (rs) { dA = Math.atan2(rs[2] - rs[0], rs[3] - rs[1]) - ang; dA -= Math.PI / 2 * Math.round(dA / (Math.PI / 2)); }
+        const ba = ang + dA * .7 + (hash(bi + .3, bj - .7) - .5) * .42, cb = Math.cos(ba), sb = Math.sin(ba);
+        const PW = 40 + hash(bi - 1.3, bj + 2.2) * 40, PD = 40 + hash(bi + 4.1, bj - .9) * 40, ou0 = hash(bi * .3, bj * 1.9) * PW, ov0 = hash(bi * 2.1, bj * .4) * PD;
+        const nI = Math.ceil(380 / PW), nJ = Math.ceil(380 / PD);
+        for (let ii = -nI; ii <= nI; ii++) for (let jj = -nJ; jj <= nJ; jj++) {
+          // each row of plots slides along by a random part of a plot, so the cross bunds do not line up from row to row
+          const u = ou0 + (ii + hash(bi * 3.1 + jj, bj - .5) * .8) * PW, v = ov0 + jj * PD, x = sx + u * cb + v * sb, z = sz - u * sb + v * cb;
+          if (Math.abs(x) > 15200 || Math.abs(z) > 15200 || intrude(bi, bj, x, z) > 0) continue;
+          const g = W.height(x, z); if (g < 3 || g > 96 || f.lakeQ(x, z) < 1.6) continue;
+          const sl = W.slopeAt(x, z), ur = f.urban(x, z), [rt] = f.riverT(x, z);
+          if (sl > .11 || ur > .22 || rt < 45 || W.onPad(x, z, 60)) continue;
+          const i = bi * 97 + ii, j = bj * 89 + jj; // per-plot hash keys
+          // fade into the ground colour toward the edge of the field area, so there is no plate edge against the land
+          const lq = f.lakeQ(x, z), edge = smooth(.11, .06, sl) * smooth(96, 78, g) * smooth(.22, .14, ur) * smooth(45, 80, rt) * smooth(1.6, 2.4, lq);
+          const k = hash(i * 1.37, j * .91);
+          let cc = null, acc = 0; for (const [c0, p] of cols) { acc += p; if (k < acc) { cc = c0; break; } } cc ??= KS.paddy;
+          if (fbm(x * .0012 + 4, z * .0012, 3) < .3 && hash(i + 9, j) < .6) cc = KS.earth; // fallow
+          if (Math.hypot(x - P.awantipur[0], z - P.awantipur[1]) < 2600 && hash(i, j + 7) < .35) cc = KS.saffron; // Pampore saffron
+          KT.copy(cc).multiplyScalar(.91 + hash(i + 3, j) * .12).lerp(KS.bund, .12 + .2 * fbm(x * .002, z * .002, 2)).lerp(GND, 1 - edge * .85);
+          const key = Math.floor(x / 4000) * 100 + Math.floor(z / 4000);
+          let ch = chunks.get(key); if (!ch) chunks.set(key, ch = { p: [], c: [] });
+          // each plot a little smaller than its cell (bunds of varying width), shifted within the slack; some cells are
+          // split into two strips of different crops; about one in five is a trapezoid
+          const fu = .84 + hash(i - 2, j + 5) * .16, fv = .84 + hash(i + 6, j - 1) * .16;
+          const hu = (PW / 2 - gap / 2) * fu, hv = (PD / 2 - gap / 2) * fv, ou = (PW / 2 - gap / 2 - hu) * (hash(i, j - 3) - .5), ov = (PD / 2 - gap / 2 - hv) * (hash(i - 5, j) - .5);
+          const sp = hash(i + .5, j + .25), C2 = KT.clone(), tz = hash(i - 3.3, j + 1.7), tw = tz < .2 ? (tz < .1 ? 1 : -1) * hu * .28 : 0;
+          if (sp < .4) { const k2 = hash(i - 7, j + 2), c2 = k2 < .5 ? KS.paddy2 : k2 < .75 ? KS.paddy : k2 < .9 ? KS.earth : KS.mustard; C2.copy(c2).multiplyScalar(.92 + k2 * .1).lerp(KS.bund, .15).lerp(GND, 1 - edge * .85); }
+          let quads = sp < .25 ? [[-hu, -hv, -1.5, hv, KT], [1.5, -hv, hu, hv, C2]] : sp < .4 ? [[-hu, -hv, hu, -1.2, KT], [-hu, 1.2, hu, hv, C2]] : [[-hu, -hv, hu, hv, KT]];
+          const toW = (a, b) => [x + a * cb + b * sb, z - a * sb + b * cb];
+          const fits = (a0, b0, a1, b1) => [[a0, b0], [a1, b0], [a1, b1], [a0, b1]].every(([a, b]) => { const [px, pz] = toW(a + ou, b + ov); return intrude(bi, bj, px, pz) < 3; });
+          if (!fits(-hu, -hv, hu, hv)) { // straddles the block edge: keep the half (or quarter) on this side, as one crop
+            const cand = [[-hu, -hv, -1.5, hv], [1.5, -hv, hu, hv], [-hu, -hv, hu, -1.2], [-hu, 1.2, hu, hv], [-hu, -hv, -1.5, -1.2], [1.5, -hv, hu, -1.2], [-hu, 1.2, -1.5, hv], [1.5, 1.2, hu, hv]].find(q => fits(...q));
+            if (!cand) continue;
+            quads = [[...cand, KT]];
+          }
+          for (const [a0, b0, a1, b1, cq] of quads) {
+            const sh = b1 > 0 ? tw : 0; // trapezoid: pull the far edge in (or out) a little
+            const cs = [[a0, b0], [a1, b0], [a1 - sh * Math.sign(a1), b1], [a0 - sh * Math.sign(a0), b1]].map(([a, b]) => { const [px, pz] = toW(a + ou, b + ov); return [px, W.height(px, pz) + lift, pz]; });
+            for (const q of [0, 2, 1, 0, 3, 2]) { ch.p.push(...cs[q]); ch.c.push(cq.r, cq.g, cq.b); }
+          }
+          // willows and poplars along every 4th bund, in some field blocks
+          if ((ii & 3) === 0 && edge > .5 && hash(bi + 1.1, bj * 1.3) < .3) bundRows.push([x - (PW / 2) * cb, z + (PW / 2) * sb, hash(i, j), sb, cb]);
         }
-        // willows and poplars along every 4th bund, in some field blocks
-        if (i % 4 === 0 && edge > .5 && hash(Math.floor(i / 8) + 1.1, Math.floor(j / 10)) < .22) bundRows.push([x - (PW / 2) * cb, z + (PW / 2) * sb, hash(i, j)]);
       }
-      for (const [x, z, hq] of bundRows.slice(0, 900)) for (const o of [-10, 10]) {
-        const px = x + o * sa, pz = z + o * ca, g = W.height(px, pz); if (g < 3) continue;
+      for (const [x, z, hq, bs, bc] of bundRows.slice(0, 900)) for (const o of [-10, 10]) {
+        const px = x + o * bs, pz = z + o * bc, g = W.height(px, pz); if (g < 3) continue;
         if (hq < .55) W.add('coneT', 'leaf', px, g + 8, pz, 4.5, 20, 4.5, 0, hq < .3 ? 0x5e7e34 : 0x6a8a3a, false); // poplar
         else W.add('blob', 'leaf', px, g + 3.5, pz, 8, 6, 8, 0, 0x5e7a3c, false); // willow
       }
@@ -584,22 +648,46 @@ const kashmir = {
       W.mist(puffs, { lit: 0xf2f5f8, shade: 0xc4ccd4, pulse: .04, rate: .12, drift: .04 });
       W.mist(sheets, { lit: 0xf4f6f8, shade: 0xccd2d8, pulse: .05, rate: .1, drift: .03, flat: true });
     }
-    // dense forest: small young conifers filling between the big ones wherever the forest mask is high (cheap open cones)
-    { const tr = rng(907), cols = [0x18301c, 0x1d3822, 0x24402a];
+    // dense forest: tight clumps of 6-10 large crowns (16-26 m) about 12 m apart, so they overlap into dark masses with
+    // ragged edges that read from flight altitude; also packed onto Takht-e-Sulaiman and the Gulmarg ring
+    { const tr = rng(907), cols = [0x1e3622, 0x223c26, 0x2a4a2e];
       let nT = 0;
-      for (let q = 0; q < 160000 && nT < 26000; q++) { // clumps of 4-7 crowns, so the canopy reads in clusters
-        const x0 = (tr() - .5) * 28000, z0 = (tr() - .5) * 28000, h0 = W.height(x0, z0);
-        if (h0 < 115 || h0 > 750) continue;
-        const m = fbm(x0 * .0015, z0 * .0015, 4) + (fbm(x0 * .01, z0 * .01, 2) - .5) * .25;
-        if (m < .39 || W.slopeAt(x0, z0) > 1 || Math.hypot(x0 - P.gulmarg[0], z0 - P.gulmarg[1]) < 1000 || W.onPad(x0, z0, 80) || (muzA(x0, z0) && f.riverT(x0, z0)[0] < 950) || inDisc(x0, z0) || f.urban(x0, z0) > .2) continue;
-        for (let k = 4 + Math.floor(tr() * 4); k > 0; k--) {
-          const x = x0 + (tr() - .5) * 44, z = z0 + (tr() - .5) * 44, h = W.height(x, z), w = 7 + tr() * 5, tall = w * 2.4;
-          W.add('coneL', 'leaf', x, h + tall / 2 - 2, z, w, tall, w, 0, cols[Math.floor(tr() * 3)], false); nT++;
+      const okAt = (x, z) => !W.onPad(x, z, 80) && !(muzA(x, z) && f.riverT(x, z)[0] < 1100) && !inDisc(x, z) && f.urban(x, z) <= .2;
+      const clump = (x0, z0, nC, k = 1) => {
+        const a0 = tr() * 6.28, sp = 10 + tr() * 4;
+        for (let j = 0; j < nC; j++) { // a sunflower spiral: neighbours ~sp apart, crowns overlapping
+          const rr = sp * Math.sqrt(j + .3) * .9, a = a0 + j * 2.4, x = x0 + Math.cos(a) * rr + (tr() - .5) * 4, z = z0 + Math.sin(a) * rr + (tr() - .5) * 4, h = W.height(x, z);
+          if (h < 3) continue;
+          const tall = (16 + tr() * 10) * k, w = tall * (.4 + tr() * .08);
+          W.add('pineL', 'tree', x, h + tall / 2 - 2, z, w, tall, w, tr() * 6.28, cols[Math.floor(tr() * 3)], false); nT++;
         }
+      };
+      // Takht-e-Sulaiman: wooded flanks below the temple
+      for (let q = 0, c = 0; q < 3000 && c < 170; q++) {
+        const a = tr() * 6.28, d = 70 + Math.sqrt(tr()) * 720, x = P.shankar[0] + Math.cos(a) * d, z = P.shankar[1] + Math.sin(a) * d, h = W.height(x, z);
+        if (h < 50 || W.slopeAt(x, z) > 1.1 || f.riverT(x, z)[0] < 40 || f.lakeQ(x, z) < 1.4) continue;
+        clump(x, z, 6 + Math.floor(tr() * 5), .85); c++;
+      }
+      // Gulmarg: the conifer ring round the meadow bowl
+      for (let q = 0, c = 0; q < 4000 && c < 260; q++) {
+        const a = tr() * 6.28, d = 800 + tr() * 750, x = P.gulmarg[0] + Math.cos(a) * d, z = P.gulmarg[1] + Math.sin(a) * d, h = W.height(x, z);
+        if (h < 110 || h > 960 || W.slopeAt(x, z) > 1) continue;
+        clump(x, z, 6 + Math.floor(tr() * 5)); c++;
+      }
+      // the rest in the cores of the forest patches, weighted toward the band the fighting crosses (the gorges round Uri,
+      // Kaman and Chakothi and the slopes either side), so the forest there reads as massed canopy
+      for (let q = 0; q < 200000 && nT < 22000; q++) {
+        const x0 = (tr() - .5) * 28000, z0 = tr() < .6 ? -5500 + tr() * 11500 : (tr() - .5) * 28000, h0 = W.height(x0, z0);
+        if (h0 < 115 || h0 > 860) continue;
+        const m = fbm(x0 * .0015, z0 * .0015, 4) + (fbm(x0 * .01, z0 * .01, 2) - .5) * .25;
+        if (m < .44 || Math.hypot(x0 - P.gulmarg[0], z0 - P.gulmarg[1]) < 1000) continue;
+        if (W.slopeAt(x0, z0) > 1 || !okAt(x0, z0)) continue;
+        clump(x0, z0, 7 + Math.floor(tr() * 7));
       }
       W._fill = nT;
     }
-    // The Line of Control: double row of fence posts on its cleared strip, posts on the heights, each side's flag
+    // The Line of Control: double row of fence posts, posts on the heights, each side's flag (no painted strip: on the
+    // 100 m vertex grid it smeared into a wide brown band down the slopes)
     { const L = f.G.loc, posts = [];
       for (let k = 0; k + 1 < L.length; k++) {
         const [ax, az] = L[k], [bx, bz] = L[k + 1], len = Math.hypot(bx - ax, bz - az), rot = Math.atan2(bx - ax, bz - az);
