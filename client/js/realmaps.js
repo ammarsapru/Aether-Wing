@@ -118,9 +118,9 @@ function bridge(W, f, x, z, o = {}) {
   const dx = s[2] - s[0], dz = s[3] - s[1], l = Math.hypot(dx, dz) || 1, t = clamp01(((x - s[0]) * dx + (z - s[1]) * dz) / (l * l));
   const cx = s[0] + dx * t, cz = s[1] + dz * t, rot = Math.atan2(dx, dz) + Math.PI / 2; // deck runs across the flow
   const L = w + 2 * (o.ramp ?? 90), deck = o.deck ?? 12, col = o.color ?? 0x8a8278;
-  W.add('box', 'stone', cx, deck, cz, o.width ?? 22, 3, L, rot - Math.PI / 2, col);
+  W.add('box', 'stone', cx, deck, cz, o.width ?? 22, 3, L, rot, col); // box length (z) along rot = across the river
   const n = o.piers ?? Math.max(2, Math.round(w / 45));
-  for (let k = 1; k < n; k++) { const u = (k / n - .5) * w, px = cx + Math.sin(rot) * u, pz = cz + Math.cos(rot) * u; W.add('box', 'stone', px, deck / 2 - 4, pz, (o.width ?? 22) * 1.1, deck + 8, 7, rot - Math.PI / 2, col); }
+  for (let k = 1; k < n; k++) { const u = (k / n - .5) * w, px = cx + Math.sin(rot) * u, pz = cz + Math.cos(rot) * u; W.add('box', 'stone', px, deck / 2 - 4, pz, (o.width ?? 22) * 1.1, deck + 8, 7, rot, o.pierColor ?? col); }
   return { cx, cz, rot, L, w };
 }
 // smoke columns and ground fires (Blitz fires, burning compounds)
@@ -144,93 +144,387 @@ function fires(W, list, o = {}) {
 // ====================================================================================
 // KASHMIR · Jhelum valley and the Line of Control
 // ====================================================================================
-const KS = { paddy: H(0x6f9a3a), paddy2: H(0x8aa446), mustard: H(0xb8b048), chinar: H(0x9a6a3a), meadow: H(0x6f9a46), forest: H(0x2c4a2c), forest2: H(0x3a5a34),
-  rock: H(0x7a7468), rock2: H(0x9a948a), snow: H(0xf4f7fb), scree: H(0x8a8478), town: H(0x8e8276), road: H(0x5a5550) };
+const KS = { paddy: H(0x7aa040), paddy2: H(0x8f9e48), flood: H(0x6a8a62), mustard: H(0xb8a848), saffron: H(0x86709a), earth: H(0x8e7a5c), bund: H(0x667a3e),
+  forest: H(0x284a2c), forest2: H(0x365830), gully: H(0x1e3822), marg: H(0x7fa04a), marg2: H(0x9aa85a), scree: H(0x9a9284), scrub: H(0x60803e),
+  rock: H(0x6e6a62), rock2: H(0x8c8578), rockW: H(0x7d6a55), snow: H(0xf2f5fa), snowS: H(0xc9d6e6), silt: H(0x8a8a5a),
+  lane: H(0x8e8672), yard: H(0x6f8a46), roofR: H(0x8a7a5e), roofG: H(0x5a7a4a), loc: H(0x8a7a5e) };
+const KT = new THREE.Color();
+// Kashmiri shrine roof: stacked pyramid tiers (each 0.62 of the one below) on short drums, with a slim spire
+function pagodaRoof(W, x, y, z, w, tiers, rot, col = 0x3a4a3a, drum = 0x7a5a3a) {
+  let s = w, yy = y;
+  for (let i = 0; i < tiers; i++) {
+    const rh = s * .3; W.add('pyr', 'stone', x, yy + rh / 2, z, s, rh, s, rot, col, false); yy += rh * .5;
+    if (i < tiers - 1) { const ds = s * .5; W.add('box', 'stone', x, yy + ds * .2, z, ds, ds * .4, ds, rot, drum, false); yy += ds * .4; }
+    s *= .62;
+  }
+  W.add('cylLo', 'stone', x, yy + s * 1.2 + 3, z, .9, s * 2.4 + 6, .9, 0, 0x4a4a42, false);
+  W.add('sphere', 'gold', x, yy + s * 2.4 + 6.5, z, 1.8, 1.8, 1.8, 0, 0xffffff, false);
+  return yy;
+}
+// a straight beam between two points (cables, truss members), merged into one mesh per material
+function beam(W, a, b, t, color, mat = 'metal') {
+  const len = a.distanceTo(b); if (len < .1) return;
+  const g = new THREE.BoxGeometry(t, t, len), m = new THREE.Matrix4().lookAt(a, b, new THREE.Vector3(0, 1, 0));
+  m.setPosition(a.clone().add(b).multiplyScalar(.5)); g.applyMatrix4(m); W.geo(g, mat, color);
+}
 const kashmir = {
   pal: {
-    sun: [.5, .55, -.65], sunCol: 0xfff1dc, sunInt: 2.5, hemiSky: 0xb8d2f0, hemiGround: 0x5c6a48, hemiInt: 1,
+    sun: [.5, .55, -.65], sunCol: 0xfff1dc, sunInt: 2.5, hemiSky: 0xb8d2f0, hemiGround: 0x6a7452, hemiInt: 1.05,
     zen: 0x1d4fa8, mid: 0x5d8fd6, hor: 0xcfe0f2, horSun: 0xffe6c4, fog: 0xc4d4e6, fogD: .000016,
-    water: { deep: 0x1c5a6a, shallow: 0x4fa0a0, sky: 0xa9cbe8 }, cloud: { n: 26, alt: 2600, lit: 0xffffff, shade: 0xa4b4c8, mist: 14 }, night: 0, exposure: .98,
+    // jade-olive valley water; white water only in the Uri-Chakothi gorge
+    water: { deep: 0x2a524c, shallow: 0x557f68, sky: 0x9fb8cc, foam: .15, foamZones: [[2094, 1265, 1400], [2501, 3430, 1300], [1480, 2622, 1000]] },
+    cloud: { n: 26, alt: 2600, lit: 0xffffff, shade: 0xa4b4c8, mist: 0 }, night: 0, exposure: .98, winDay: .3, winStyle: 1,
+    runway: 0x80745e, apron: 0xa09684, strata: .3,
   },
-  base: { style: 'modern', names: ['Srinagar Air Force Station', 'Muzaffarabad'] }, landRim: true,
+  base: { style: 'modern', names: ['Srinagar Air Force Station', 'Muzaffarabad'] }, landRim: 600,
   height(x, z) {
-    const f = field('kashmir');
+    const f = field('kashmir'), P = f.P;
     let h = f.h(x, z);
     const rough = smooth(40, 400, h);
     h += (ridged(x * .0014, z * .0014, 5) - .42) * 150 * rough * smooth(150, 900, h) + (fbm(x * .006, z * .006, 3) - .5) * 18 * rough;
+    // Takht-e-Sulaiman (Shankaracharya hill) and Hari Parbat rise out of the city
+    const g2 = (p, a, s) => { const d2 = (x - p[0]) ** 2 + (z - p[1]) ** 2; return d2 > 9 * s * s * 4 ? 0 : a * Math.exp(-d2 / (2 * s * s)); };
+    h += g2(P.shankar, 190, 330) * (.85 + .3 * fbm(x * .01, z * .01, 2)) + g2(P.harip, 80, 180);
+    // Gulmarg: a flat meadow bowl among the ridges
+    const dg = Math.hypot(x - P.gulmarg[0], z - P.gulmarg[1]);
+    if (dg < 1100) h = lerp(700 + (h - 700) * .15, h, smooth(550, 1100, dg));
+    // the airbases sit in gorges: keep the ground round each pad to a climbable slope (no sheer walls beside the runway)
+    // Muzaffarabad: benches stepping up both banks of the Neelum, room for the town above the gorge
+    { const mz = 1 - smooth(0, 900, Math.hypot(Math.max(0, -3300 - x, x + 520), Math.max(0, 10400 - z, z - 12900)));
+      if (mz > 0) { const [t] = f.riverT(x, z), hT = 6 + Math.max(0, Math.min(t, 300) - 15) * .3 + (fbm(x * .005, z * .005, 2) - .5) * 30; h = lerp(h, Math.min(h, Math.max(4, hT)), mz); } }
+    for (const bz of [-11200, 11200]) { const d = Math.hypot(Math.max(0, Math.abs(x) - 505), Math.max(0, Math.abs(z - bz) - 1110)); if (d < 2500) h = Math.min(h, 95 + d * .5 + (fbm(x * .004, z * .004, 2) - .5) * 60); }
     return carve(f, x, z, h, { bank: 220 });
   },
   color(x, z, h, s, c) {
-    if (h < 1.5) return c.copy(KS.road);
-    const f = field('kashmir'), u = f.urban(x, z);
-    if (h < 90 && s < .14) { // valley floor: paddies, mustard and saffron strips, chinar groves
-      const k = hash(Math.floor(x / 95 + z / 260), Math.floor(z / 70 - x / 300));
-      c.copy(k < .5 ? KS.paddy : k < .8 ? KS.paddy2 : k < .9 ? KS.meadow : k < .96 ? KS.mustard : KS.chinar);
-      mix(c, c, KS.paddy2, fbm(x * .0015, z * .0015) - .3);
-      if (u > .25) mix(c, c, KS.town, smooth(.25, .6, u) * .85);
-      return mix(c, c, KS.forest2, smooth(60, 90, h));
+    const f = field('kashmir'), P = f.P;
+    if (h < 1.5) return c.copy(KS.silt);
+    const [t] = f.riverT(x, z);
+    if (t < 50 && h < 25) return mix(c, KS.silt, KS.scrub, t / 80);
+    const u = f.urban(x, z), hv = hash(Math.floor(x / 25), Math.floor(z / 25));
+    // Line of Control: a cleared strip of earth that reads from altitude
+    const [ld] = f.lineD(f.G.loc, x, z), locK = 1 - smooth(25, 55, ld);
+    const dg = Math.hypot(x - P.gulmarg[0], z - P.gulmarg[1]);
+    if (h < 90 && s < .14) { // valley floor: the paddy plots are drawn on top (build), this is bund and field earth under them
+      mix(c, KS.bund, KS.paddy, .35 + hv * .3);
+      if (u > .2) { // town ground: lanes, kitchen gardens and roof-coloured plots, not grey
+        const k = hash(Math.floor(x / 40) + 3, Math.floor(z / 40));
+        KT.copy(k < .25 ? KS.lane : k < .65 ? KS.yard : k < .85 ? KS.roofR : KS.roofG);
+        mix(c, c, KT, smooth(.2, .45, u));
+      }
+      mix(c, c, KS.scrub, smooth(55, 90, h));
+      return locK > 0 ? mix(c, c, KS.loc, locK) : c;
     }
-    const snowLine = 860 + fbm(x * .0007, z * .0007) * 240;
-    mix(c, KS.forest, KS.forest2, fbm(x * .004, z * .004));
-    if (h > 650) mix(c, c, KS.meadow, smooth(650, 820, h));
-    if (s > .45) mix(c, c, KS.rock, smooth(.45, .8, s));
-    if (h > 700) mix(c, c, KS.rock2, smooth(700, 900, h) * .8);
-    if (h > snowLine - 120) mix(c, c, KS.snow, smooth(snowLine - 120, snowLine, h) * (1 - smooth(.9, 1.3, s)));
+    // slopes: forest belt with dapple and dark gullies, margs above and on gentle ground, rock on steep faces
+    mix(c, KS.forest, KS.forest2, fbm(x * .0025, z * .0025, 3) * 1.4 - .2);
+    // the forest floor only under the forest patches (same mask as tree()); open slopes between them are meadow and scrub
+    const fm = fbm(x * .0015, z * .0015, 4) + (fbm(x * .01, z * .01, 2) - .5) * .25, open = 1 - smooth(.33, .43, fm);
+    if (open > 0) { KT.copy(KS.scrub).lerp(KS.marg, fbm(x * .004 + 5, z * .004, 2)); mix(c, c, KT, open * .85); }
+    c.multiplyScalar(.9 + hv * .2);
+    mix(c, c, KS.gully, smooth(.55, .7, fbm(x * .003 + 9, z * .003, 3)) * .7);
+    if (h < 140) mix(c, c, KS.scrub, smooth(140, 60, h));
+    const margK = Math.max(smooth(580, 720, h) * (1 - smooth(900, 1000, h)), (1 - smooth(.05, .1, s)) * smooth(420, 600, h));
+    const ragged = fbm(x * .006, z * .006, 3);
+    if (margK > 0) mix(c, c, ragged > .5 ? KS.marg2 : KS.marg, smooth(.25, .6, margK + (ragged - .5) * .8));
+    if (dg < 1100) mix(c, c, H(0x8aae52), 1 - smooth(700, 1100, dg));
+    // scree fans at the foot of rock, then rock (warm bands by ridged noise)
+    const rockK = smooth(.27, .5, s + (fbm(x * .004, z * .004, 2) - .5) * .14) + smooth(1000, 1200, h) * .4;
+    if (s > .18) mix(c, c, KS.scree, smooth(.18, .3, s) * .45 * (1 - margK * .5));
+    if (s > .08 && h > 150) mix(c, c, KS.rock2, smooth(.62, .8, ridged(x * .0065 + 3, z * .0065, 3)) * .6); // outcrops breaking up the open slopes
+    if (rockK > 0) {
+      KT.copy(KS.rock).lerp(KS.rock2, fbm(x * .008, z * .008, 2));
+      if (ridged(x * .0035, z * .0035, 3) > .55) KT.lerp(KS.rockW, .7);
+      mix(c, c, KT, rockK);
+    }
+    // snow line: lower on faces turned from the sun, rock breaks through on ridges and steep ground
+    const e = 60, gS = f.h(x + .55 * e, z - .65 * e) - f.h(x - .55 * e, z + .65 * e); // > 0: ground rises toward the sun, the face is shaded
+    const snowLine = 820 + fbm(x * .0007, z * .0007) * 200 - 120 * smooth(0, 40, gS) + 40 * smooth(0, 40, -gS);
+    if (h > snowLine - 60) {
+      let k = smooth(snowLine - 60, snowLine + 60, h) * (1 - smooth(.22, .4, s));
+      k *= 1 - .8 * smooth(.42, .6, ridged(x * .004, z * .004, 3));
+      KT.copy(KS.snow).lerp(KS.snowS, smooth(.15, .4, s));
+      mix(c, c, KT, k);
+    }
+    if (locK > 0) mix(c, c, KS.loc, locK * .8);
     return c;
   },
   tree(x, z, h, s, r) {
-    if (h > 120 && h < 760 && s < .7 && r() < .75) return { type: 'cone', s: 13 + r() * 8, c: r() < .5 ? 0x24402a : 0x2e4c30 };
-    if (h > 4 && h < 60 && s < .12 && r() < .12) return { type: 'blob', s: 16 + r() * 10, c: r() < .6 ? 0xb0521e : 0x6a8a32 }; // chinar and poplar groves
+    const P = field('kashmir').P;
+    if (Math.hypot(x - P.gulmarg[0], z - P.gulmarg[1]) < 950) return null;
+    if (h > 110 && h < 740 && s < .5) {
+      const m = fbm(x * .0015, z * .0015, 4) + (fbm(x * .01, z * .01, 2) - .5) * .25; // dense forest patches with ragged edges
+      if (m > .4 && r() < .95) return { type: 'cone', s: 14 + r() * 10, c: r() < .5 ? 0x1d3622 : 0x2a4a2c };
+      if (m > .32 && r() < .15) return { type: 'cone', s: 12 + r() * 8, c: 0x2a4a2c };
+      return null;
+    }
     return null;
   },
-  treeCount: 11000,
+  treeCount: 15000,
   build(W) {
     const f = field('kashmir'), P = f.P, E = f.east, r = rng(901);
-    // towns: pitched tin roofs (green, red, grey) over brick and timber
-    const roofs = [0x3f6a4a, 0x8a3a2e, 0x6d737a, 0x4a5f78], walls = [0xb7a58c, 0x9a7a5c, 0xc8b8a0, 0x8a6a52];
+    const EV = [Math.cos(E), -Math.sin(E)], NV = [-Math.sin(E), -Math.cos(E)]; // real east and north as (x, z)
+    const V3 = THREE.Vector3;
+    const roofPick = () => { const k = r(); return k < .4 ? 0x3f6a4a : k < .65 ? 0x8a3a2e : k < .9 ? 0x7a8088 : 0x4a6688; };
+    const wallPick = () => [0x9a5e44, 0xa8704e, 0xc8b89a, 0xb8a888][Math.floor(r() * 4)];
+    // one house: walls on a plinth down to the lowest corner (so it can stand on a slope), pitched tin roof
+    const house = (x, z, w, d, hh, rot, wall, roof, minG = 1.5) => {
+      if (W.onPad(x, z, 40)) return false;
+      const c = Math.cos(rot), s = Math.sin(rot); let lo = 1e9, hi = -1e9;
+      for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const g = W.height(x + (a * w * c + b * d * s) / 2, z + (-a * w * s + b * d * c) / 2); lo = Math.min(lo, g); hi = Math.max(hi, g); }
+      if (lo < minG) return false;
+      const top = hi + hh;
+      W.add('box', 'building', x, (lo - 2 + top) / 2, z, w, top - lo + 2, d, rot, wall, false);
+      gable(W, x, top, z, w * 1.1, d * 1.15, 2.5 + d * .22, rot, roof);
+      return true;
+    };
+    // ---------- towns ----------
+    const discs = [['baramulla', 650, .62], ['sopore', 460, .45], ['uri', 420, .5], ['chakothi', 320, .45], ['awantipur', 300, .35]];
+    const inDisc = (x, z) => discs.some(([k, R]) => Math.hypot(x - P[k][0], z - P[k][1]) < R);
+    const muzA = (x, z) => x > -3400 && x < -500 && z > 10300 && z < 13300;
     let n = 0;
+    // scattered villages and the outer towns on a 70 m grid
     for (let a = -15000; a <= 15000; a += 70) for (let b = -15000; b <= 15000; b += 70) {
-      const x = a + (r() - .5) * 30, z = b + (r() - .5) * 30, u = f.urban(x, z), rural = .018;
+      const x = a + (r() - .5) * 30, z = b + (r() - .5) * 30, u = f.urban(x, z), rural = .016;
       if (r() > Math.max(u * .8, rural)) continue;
-      const g = W.height(x, z); if (g < 3 || g > 140 || W.slopeAt(x, z) > .18) continue;
+      if ((u > .3 && Math.hypot(x - P.srinagar[0], z - P.srinagar[1]) < 1400) || inDisc(x, z) || muzA(x, z)) continue;
+      const g = W.height(x, z); if (g < 3 || g > 160 || W.slopeAt(x, z) > .18) continue;
       if (f.riverT(x, z)[0] < 25) continue;
-      const w = 12 + r() * 10, d = 9 + r() * 6, hh = 6 + r() * (u > .5 ? 9 : 4), rot = E + Math.floor(r() * 4) * Math.PI / 2 + (r() - .5) * .3, k = Math.floor(r() * 4);
-      W.add('box', 'building', x, g + hh / 2 - 2, z, w, hh + 4, d, rot, walls[k], false);
-      gable(W, x, g + hh, z, w * 1.1, d * 1.15, 3 + r() * 2, rot, roofs[Math.floor(r() * 4)]);
-      if (++n > 9000) break;
+      if (house(x, z, 11 + r() * 8, 9 + r() * 5, 6 + r() * (u > .5 ? 7 : 3), E + Math.floor(r() * 4) * Math.PI / 2 + (r() - .5) * .3, wallPick(), roofPick())) n++;
     }
-    // Dal Lake houseboats and shikaras
-    { const [lx, lz, rx, rz, a] = f.G.lakes[0];
-      for (let k = 0; k < 60; k++) {
-        const t = r() * Math.PI * 2, q = .82 + r() * .12, u = Math.cos(t) * rx * q, v = Math.sin(t) * rz * q, c = Math.cos(a), s = Math.sin(a);
-        const x = lx + u * c + v * s, z = lz - u * s + v * c;
-        if (W.height(x, z) > -1) continue;
-        W.add('box', 'stone', x, 2.2, z, 5, 4, 26, t, 0x7a5232, false); gable(W, x, 4.2, z, 24, 5.5, 2.4, t + Math.PI / 2, 0x5a3a24);
+    // Srinagar's dense old city on a 40 m grid: 2-4 storey brick and timber houses
+    { const [sx, sz] = P.srinagar;
+      for (let a = sx - 1400; a <= sx + 1400; a += 34) for (let b = sz - 1400; b <= sz + 1400; b += 34) {
+        const x = a + (r() - .5) * 16, z = b + (r() - .5) * 16, u = f.urban(x, z);
+        if (u <= .3 || r() > Math.min(.95, u * 1.25)) continue;
+        const g = W.height(x, z); if (g < 1.5 || W.slopeAt(x, z) > .22 || f.riverT(x, z)[0] < 30 || f.lakeQ(x, z) < 1.3) continue;
+        if (house(x, z, 10 + r() * 8, 9 + r() * 5, 7 + r() * 7, E + Math.floor(r() * 4) * Math.PI / 2 + (r() - .5) * .2, wallPick(), roofPick())) n++;
       }
     }
-    // Hari Parbat fort on its hill, Shankaracharya temple on Takht-e-Sulaiman
-    { const [x, z] = P.harip, g = W.height(x, z);
-      for (let k = 0; k < 4; k++) { const a = E + k * Math.PI / 2; W.add('box', 'stone', x + Math.cos(a) * 60, g + 8, z - Math.sin(a) * 60, 120, 16, 6, a + Math.PI / 2, 0xb8a888); W.add('cyl', 'stone', x + Math.cos(a + .785) * 85, g + 11, z - Math.sin(a + .785) * 85, 14, 22, 14, 0, 0xa89878); }
-      W.add('box', 'stone', x, g + 12, z, 30, 24, 22, E, 0xc0b090);
+    // the outer towns, terraced up the gorge sides at Uri and Chakothi
+    for (const [k, R, p] of discs) {
+      const [cx, cz] = P[k], gorge = k === 'uri' || k === 'chakothi';
+      for (let a = cx - R; a <= cx + R; a += 38) for (let b = cz - R; b <= cz + R; b += 38) {
+        const x = a + (r() - .5) * 14, z = b + (r() - .5) * 14, d = Math.hypot(x - cx, z - cz);
+        if (r() > p * (1 - smooth(R * .35, R, d)) * (.7 + .6 * fbm(x * .004, z * .004, 2))) continue;
+        const g = W.height(x, z); if (g < 3 || W.slopeAt(x, z) > (gorge ? .34 : .2) || f.riverT(x, z)[0] < 22) continue;
+        if (house(x, z, 10 + r() * 7, 8 + r() * 5, 6 + r() * 6, E + Math.floor(r() * 4) * Math.PI / 2 + (r() - .5) * .3, wallPick(), roofPick())) n++;
+      }
+    }
+    // Muzaffarabad climbs both banks of the Neelum above its confluence with the Jhelum (the airbase sits on the flats)
+    { let m = 0;
+      for (let a = -3400; a <= -500; a += 30) for (let b = 10300; b <= 13300; b += 30) {
+        const x = a + (r() - .5) * 14, z = b + (r() - .5) * 14, [t] = f.riverT(x, z);
+        if (t < 20 || t > 900) continue;
+        if (r() > .55 * (1 - smooth(250, 900, t)) * (.6 + .8 * fbm(x * .003, z * .003, 2))) continue;
+        const g = W.height(x, z); if (g < 3 || g > 520 || W.slopeAt(x, z) > .34) continue;
+        const k = r(), wall = k < .45 ? 0xc8c0b0 : k < .8 ? 0xa89a88 : 0xb8a888;
+        const rot = E + Math.floor(r() * 4) * Math.PI / 2 + (r() - .5) * .3, flat = r() < .5;
+        if (flat) { if (W.onPad(x, z, 40) || g < 3) continue; const w = 10 + r() * 8, d = 9 + r() * 6, hh = 7 + r() * 8; W.add('box', 'building', x, g + hh / 2 - 6, z, w, hh + 12, d, rot, wall, false); W.add('box', 'stone', x, g + hh + .3, z, w + .6, .6, d + .6, rot, r() < .5 ? 0x5a7a5a : 0x8a8678, false); m++; }
+        else if (house(x, z, 10 + r() * 7, 9 + r() * 5, 6 + r() * 8, rot, wall, r() < .6 ? 0x3f6a4a : 0x7a8088)) m++;
+        if (m > 520) break;
+      }
+      n += m;
+    }
+    // Jhelum riverside row in Srinagar: tall timber houses with balconies over the water, both banks
+    const jSeg = f.segs.filter(s => s[5] === 'Jhelum' && Math.hypot((s[0] + s[2]) / 2 - P.srinagar[0], (s[1] + s[3]) / 2 - P.srinagar[1]) < 1300);
+    for (const s of jSeg) {
+      const dx = s[2] - s[0], dz = s[3] - s[1], l = Math.hypot(dx, dz) || 1, rot = Math.atan2(dx, dz) + Math.PI / 2;
+      for (const side of [-1, 1]) for (let d = 6; d < l; d += 19) {
+        const off = s[4] / 2 + 16, x = s[0] + dx / l * d - dz / l * off * side, z = s[1] + dz / l * d + dx / l * off * side;
+        if (r() < .15) continue;
+        const hh = 10 + Math.floor(r() * 3) * 3.4;
+        if (house(x, z, 9, 15, hh, rot, r() < .7 ? 0x7a5a3e : 0x8a6a4a, roofPick(), .2)) {
+          const g = W.height(x, z); W.add('box', 'stone', x - dz / l * 8.2 * side, g + hh - 3, z + dx / l * 8.2 * side, 8, 1, 2, rot + Math.PI / 2, 0x5a3e28, false); n++;
+        }
+      }
+    }
+    // kadals: seven timber-and-stone bridges across the Jhelum through Srinagar
+    { for (let q = 0; q < Math.min(7, jSeg.length); q++) { const s = jSeg[Math.floor((q + .5) * jSeg.length / Math.min(7, jSeg.length))]; bridge(W, f, (s[0] + s[2]) / 2, (s[1] + s[3]) / 2, { deck: 8, ramp: 26, width: 11, piers: 4, color: 0x7a6450, pierColor: 0x8a8070 }); }
+      for (const k of ['baramulla', 'uri', 'chakothi']) bridge(W, f, P[k][0], P[k][1], { deck: 14, ramp: 40, width: 12, piers: k === 'baramulla' ? 5 : 3, color: 0x7a7470 });
+      bridge(W, f, -1900, 11980, { deck: 14, ramp: 40, width: 12, piers: 3, color: 0x8a8478 }); // Muzaffarabad, over the Neelum
+    }
+    // ---------- shrines ----------
+    // Jamia Masjid: brick courtyard with four pagoda-roofed gate pavilions
+    { const [hx, hz] = P.harip, x = hx + EV[0] * 250 - NV[0] * 280, z = hz + EV[1] * 250 - NV[1] * 280, g = W.height(x, z), S = 120;
+      W.add('box', 'stone', x, g + .6, z, S - 8, 1.2, S - 8, E, 0x6f8a46, false);
+      for (let k = 0; k < 4; k++) {
+        const a = E + k * Math.PI / 2, ox = Math.cos(a) * S / 2, oz = -Math.sin(a) * S / 2;
+        W.add('box', 'building', x + ox, g + 6, z + oz, 8, 14, S, a, 0x9a5a40);
+        const big = k === 2, pw = big ? 34 : 24;
+        W.add('box', 'building', x + ox, g + 9, z + oz, pw, 20, pw, a, 0x9a5a40);
+        pagodaRoof(W, x + ox, g + 19, z + oz, pw * 1.3, 3, a, 0x3a4a3a);
+      }
+    }
+    // Khanqah-e-Moula: a timber hall on the Jhelum bank with a tiered roof
+    if (jSeg.length) { const s = jSeg[Math.floor(jSeg.length * .6)], dx = s[2] - s[0], dz = s[3] - s[1], l = Math.hypot(dx, dz) || 1, off = s[4] / 2 + 40;
+      const x = (s[0] + s[2]) / 2 - dz / l * off, z = (s[1] + s[3]) / 2 + dx / l * off, g = W.height(x, z), rot = Math.atan2(dx, dz);
+      W.add('box', 'stone', x, g + 2, z, 40, 4, 34, rot, 0x8a7a68); W.add('box', 'building', x, g + 11, z, 32, 14, 26, rot, 0x6a4a30);
+      pagodaRoof(W, x, g + 18, z, 38, 3, rot, 0x3e4a3a, 0x5a3e28);
+    }
+    // ---------- Dal Lake ----------
+    { const [lx, lz] = f.G.lakes[0];
+      // the real shore, found by walking out from the centre along each bearing
+      const shore = a => { let d = 30; while (d < 900 && W.height(lx + Math.sin(a) * d, lz + Math.cos(a) * d) < -.5) d += 8; return d; };
+      const bearOf = v => Math.atan2(v[0], v[1]);
+      const dirS = bearOf([-NV[0], -NV[1]]), dirW = bearOf([-EV[0], -EV[1]]), dirE = bearOf(EV), dirNW = bearOf([NV[0] - EV[0], NV[1] - EV[1]]), dirNE = bearOf([NV[0] + EV[0], NV[1] + EV[1]]);
+      // houseboats moored in three rows along the south (Boulevard) and west shores, bows to the shore
+      let boats = 0;
+      let a0 = dirW, a1 = dirS; if (a1 < a0) a1 += Math.PI * 2;
+      for (let row = 0; row < 3; row++) for (let a = a0 - .3; a < a1 + .6 && boats < 90; a += .05 + row * .006) {
+        const R = shore(a) - 22 - row * 42, x = lx + Math.sin(a) * R, z = lz + Math.cos(a) * R;
+        if (W.height(x, z) > -1 || W.height(x - Math.sin(a) * 18, z - Math.cos(a) * 18) > -1 || R < 60) continue;
+        const rot = a, y = .6;
+        W.add('box', 'stone', x, y, z, 6, 2.4, 32, rot, 0x5a3a24, false);
+        W.add('box', 'building', x - Math.sin(a) * 2, y + 3, z - Math.cos(a) * 2, 5, 3.6, 22, rot, 0x8a5a34, false);
+        gable(W, x - Math.sin(a) * 2, y + 4.8, z - Math.cos(a) * 2, 23, 6, 2, rot + Math.PI / 2, 0xe0d4b8);
+        W.add('box', 'cloth', x + Math.sin(a) * 12, y + 1.8, z + Math.cos(a) * 12, 5.6, 1.2, 4, rot, r() < .5 ? 0xc83a2a : 0x2a7a4a, false);
+        boats++;
+      }
+      // the Boulevard along the south shore, lined with poplars
+      for (let a = dirS - 1.1; a < dirS + .9; a += .03) {
+        const R = shore(a) + 24, x = lx + Math.sin(a) * R, z = lz + Math.cos(a) * R, g = W.height(x, z); if (g < 1) continue;
+        W.add('box', 'stone', x, g + .4, z, 12, 1, R * .034, a + Math.PI / 2, 0x6a6560, false);
+        const xp = lx + Math.sin(a) * (R + 12), zp = lz + Math.cos(a) * (R + 12); W.add('coneT', 'leaf', xp, W.height(xp, zp) + 9, zp, 4, 22, 4, 0, 0x6a8a3a, false);
+      }
+      // floating gardens and the Char Chinari islet
+      for (let k = 0; k < 25; k++) {
+        const a = dirNE + (r() - .5) * 1.6, R = shore(a) * (.35 + r() * .5), x = lx + Math.sin(a) * R, z = lz + Math.cos(a) * R;
+        if (W.height(x, z) > -1) continue;
+        W.add('cylLo', 'leaf', x, .3, z, 30 + r() * 30, .8, 18 + r() * 16, r() * 3, r() < .5 ? 0x5f8a3a : 0x6f9a44, false);
+      }
+      { const x = lx + Math.sin(dirE) * 60, z = lz + Math.cos(dirE) * 60;
+        W.add('cyl', 'leaf', x, .4, z, 46, 2, 46, 0, 0x6a8a3e, false);
+        for (let k = 0; k < 4; k++) W.add('broad', 'tree', x + Math.cos(k * 1.57 + .4) * 15, 9, z + Math.sin(k * 1.57 + .4) * 15, 15, 17, 15, k, 0xc85a22, false); }
+      // shikaras across the lake
+      { const pts = []; for (let k = 0; k <= 40; k++) { const a = k / 40 * Math.PI * 2, R = shore(a) * .55; pts.push([lx + Math.sin(a) * R, lz + Math.cos(a) * R, 120]); }
+        riverBoats(W, { pts }, 14, 41, 'skiff'); }
+      // Hazratbal on the north-west shore: white marble dome and one minaret
+      { const R = shore(dirNW) + 70, x = lx + Math.sin(dirNW) * R, z = lz + Math.cos(dirNW) * R, g = W.height(x, z);
+        W.add('box', 'building', x, g + 8, z, 56, 16, 34, E, 0xf2f0ea);
+        W.add('cyl', 'stone', x, g + 19, z, 16, 6, 16, 0, 0xf2f0ea); W.add('sphere', 'stone', x, g + 27, z, 22, 20, 22, 0, 0xf6f4ee);
+        W.add('cylLo', 'gold', x, g + 39, z, .8, 6, .8, 0, 0xffffff, false);
+        W.add('cyl', 'stone', x + EV[0] * 40, g + 20, z + EV[1] * 40, 4.4, 40, 4.4, 0, 0xf2f0ea); W.add('cone', 'stone', x + EV[0] * 40, g + 43, z + EV[1] * 40, 5, 7, 5, 0, 0x8a9a8a, false);
+      }
+      // Mughal gardens (Nishat, Shalimar): terraces rising from the east shore, a water channel down the middle, chinar rows
+      for (const [a0, nT] of [[dirE, 7], [dirNE + .25, 6]]) {
+        const R0 = shore(a0) + 30, ux = Math.sin(a0), uz = Math.cos(a0), rot = a0;
+        const base = Math.max(2, W.height(lx + ux * R0, lz + uz * R0));
+        for (let k = 0; k < nT; k++) {
+          const R = R0 + 15 + k * 30, x = lx + ux * R, z = lz + uz * R, top = Math.max(base + 2 + k * 4, W.height(x, z) + 1);
+          let lo = 1e9; for (const o of [-40, 40]) lo = Math.min(lo, W.height(x + uz * o, z - ux * o));
+          W.add('box', 'stone', x, (lo - 2 + top) / 2, z, 84, top - lo + 2, 30, rot, 0x9a8a70);
+          W.add('box', 'leaf', x, top + .3, z, 78, .6, 25, rot, k % 2 ? 0x6a9a44 : 0x5f8f3e, false);
+          W.add('box', 'stone', x, top + .5, z, 6, .6, 30, rot, 0x6aa8c0, false);
+          for (const o of [-34, 34]) for (const v of [-9, 5]) W.add('broad', 'tree', x + uz * o + ux * v, top + 8, z - ux * o + uz * v, 11, 15, 11, k + o, 0xa8501e, false);
+          if (k === nT - 1) { W.add('box', 'building', x, top + 4, z, 14, 8, 12, rot, 0xd8c8a8, false); pagodaRoof(W, x, top + 8, z, 17, 2, rot); }
+        }
+      }
+    }
+    // Hari Parbat fort along its summit; Shankaracharya temple on Takht-e-Sulaiman
+    { const [x, z] = P.harip;
+      for (let k = 0; k < 4; k++) { const a = E + k * Math.PI / 2;
+        for (let j = -1; j <= 1; j++) { const px = x + Math.cos(a) * 60 + Math.sin(a) * j * 40, pz = z - Math.sin(a) * 60 + Math.cos(a) * j * 40, g = W.height(px, pz); W.add('box', 'stone', px, g + 5, pz, 42, 16, 6, a + Math.PI / 2, 0xb8a888); }
+        const bx = x + Math.cos(a + .785) * 85, bz = z - Math.sin(a + .785) * 85; W.add('cyl', 'stone', bx, W.height(bx, bz) + 9, bz, 14, 24, 14, 0, 0xa89878); }
+      const g = W.height(x, z); W.add('box', 'stone', x, g + 12, z, 30, 24, 22, E, 0xc0b090); W.add('box', 'stone', x, g + 25, z, 32, 2, 24, E, 0x8a7a68, false);
     }
     { const [x, z] = P.shankar, g = W.height(x, z);
-      W.add('cyl', 'stone', x, g + 6, z, 26, 12, 26, 0, 0x9a8a78); W.add('cone', 'stone', x, g + 22, z, 16, 22, 16, 0, 0x7a6a5a);
+      W.add('cylLo', 'stone', x, g + 3, z, 38, 10, 38, Math.PI / 8, 0xc0b6a2); W.add('cylLo', 'stone', x, g + 10, z, 24, 6, 24, Math.PI / 8, 0xb0a690);
+      W.add('box', 'stone', x, g + 16, z, 11, 10, 11, E, 0x8a8070); W.add('pyr', 'stone', x, g + 29, z, 12, 18, 12, E, 0x6a6a66); W.add('cylLo', 'gold', x, g + 40, z, .8, 5, .8, 0, 0xffffff, false);
     }
-    // Jhelum bridges (kadals) in Srinagar, and the bridges at Baramulla, Uri and Muzaffarabad
-    { const [sx, sz] = P.srinagar;
-      const near = f.segs.filter(s => s[5] === 'Jhelum' && Math.hypot(s[0] - sx, s[1] - sz) < 1500);
-      near.forEach((s, i) => { if (i % 2 === 0) bridge(W, f, s[0], s[1], { deck: 9, ramp: 30, width: 12, piers: 3, color: 0x8a7a68 }); });
-      for (const k of ['baramulla', 'uri', 'muzaffarabad', 'chakothi']) bridge(W, f, P[k][0], P[k][1], { deck: 14, ramp: 40, width: 12, piers: 3, color: 0x7a7470 });
+    // ---------- valley floor: paddy plots on a grid turned along the Jhelum, with bunds between them ----------
+    { const ang = Math.atan2(P.baramulla[0] - P.srinagar[0], P.baramulla[1] - P.srinagar[1]), ca = Math.cos(ang), sa = Math.sin(ang);
+      const PW = 60, PD = 40, gap = 3.5, chunks = new Map();
+      const cols = [[KS.paddy, .42], [KS.paddy2, .3], [H(0x84a648), .13], [KS.flood, .05], [KS.mustard, .04], [KS.earth, .06]];
+      const lift = .9;
+      for (let i = -260; i <= 260; i++) for (let j = -400; j <= 400; j++) {
+        const u = (i + .5) * PW, v = (j + .5) * PD, x = u * ca + v * sa, z = -u * sa + v * ca;
+        if (Math.abs(x) > 15200 || Math.abs(z) > 15200) continue;
+        const g = W.height(x, z); if (g < 3 || g > 85) continue;
+        if (W.slopeAt(x, z) > .07 || f.urban(x, z) > .18 || f.riverT(x, z)[0] < 45 || f.lakeQ(x, z) < 1.6 || W.onPad(x, z, 60)) continue;
+        if (fbm(x * .0012 + 4, z * .0012, 3) < .3) continue; // a few fallow gaps
+        const k = hash(i * 1.37, j * .91);
+        let cc = null, acc = 0; for (const [c0, p] of cols) { acc += p; if (k < acc) { cc = c0; break; } } cc ??= KS.paddy;
+        if (Math.hypot(x - P.awantipur[0], z - P.awantipur[1]) < 2600 && hash(i, j + 7) < .35) cc = KS.saffron; // Pampore saffron
+        KT.copy(cc).multiplyScalar(.9 + hash(i + 3, j) * .14).lerp(KS.bund, .12 + .2 * fbm(x * .002, z * .002, 2));
+        const key = Math.floor(x / 4000) * 100 + Math.floor(z / 4000);
+        let ch = chunks.get(key); if (!ch) chunks.set(key, ch = { p: [], c: [] });
+        const hu = PW / 2 - gap / 2, hv = PD / 2 - gap / 2, cs = [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]].map(([a, b]) => { const px = x + a * ca + b * sa, pz = z - a * sa + b * ca; return [px, W.height(px, pz) + lift, pz]; });
+        for (const q of [0, 2, 1, 0, 3, 2]) { ch.p.push(...cs[q]); ch.c.push(KT.r, KT.g, KT.b); }
+      }
+      let ci = 0;
+      for (const ch of chunks.values()) {
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(ch.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(ch.c, 3)); g.computeVertexNormals();
+        W.geo(g, 'leaf', 0xfeff00 + (ci++));
+      }
+      // Lombardy poplar lines along the Jhelum and the canal banks
+      for (const s of f.segs) {
+        if (s[5] !== 'Jhelum') continue;
+        const dx = s[2] - s[0], dz = s[3] - s[1], l = Math.hypot(dx, dz) || 1;
+        for (const side of [-1, 1]) for (let d = 0; d < l; d += 24) {
+          const off = s[4] / 2 + 70, x = s[0] + dx / l * d - dz / l * off * side, z = s[1] + dz / l * d + dx / l * off * side, g = W.height(x, z);
+          if (g < 3 || g > 80 || W.slopeAt(x, z) > .1 || f.urban(x, z) > .3 || hash(Math.floor(x / 300), Math.floor(z / 300)) < .35) continue;
+          W.add('coneT', 'leaf', x, g + 9, z, 4.5, 22, 4.5, 0, r() < .5 ? 0x6a8a3a : 0x5e7e34, false);
+        }
+      }
+      // chinar groves round the towns
+      for (const k of ['srinagar', 'baramulla', 'sopore', 'awantipur']) for (let q = 0; q < 70; q++) {
+        const a = r() * 6.28, d = 500 + r() * 900, x = P[k][0] + Math.cos(a) * d, z = P[k][1] + Math.sin(a) * d, g = W.height(x, z);
+        if (g < 3 || g > 90 || f.riverT(x, z)[0] < 30 || W.slopeAt(x, z) > .12) continue;
+        for (let j = 0; j < 4; j++) { const px = x + (r() - .5) * 60, pz = z + (r() - .5) * 60, gp = W.height(px, pz); if (gp > 3) W.add('broad', 'tree', px, gp + 8, pz, 16 + r() * 6, 18, 16 + r() * 6, r() * 6, 0xa8501e, false); }
+      }
+      // Sopore's apple orchards: rows of small round trees
+      { const [ox, oz] = P.sopore;
+        for (let i = -26; i <= 26; i++) for (let j = -28; j <= 28; j++) {
+          const u = i * 30, v = j * 17, x = ox + 700 * ca + u * ca + v * sa, z = oz - 700 * sa - u * sa + v * ca, g = W.height(x, z);
+          if (g < 3 || g > 90 || W.slopeAt(x, z) > .1 || f.riverT(x, z)[0] < 30 || f.urban(x, z) > .2 || hash(Math.floor(i / 5), Math.floor(j / 6)) < .25) continue;
+          W.add('blob', 'leaf', x, g + 3.5, z, 7, 6, 7, 0, hash(i, j) < .2 ? 0x7a7a30 : 0x5a8a34, false);
+        }
+      }
     }
-    // The Line of Control: a double fence along the line with posts on the heights, each side's flag
+    // ---------- the gorges and the mountains ----------
+    // Kaman Aman Setu: the white truss bridge at the crossing
+    { const b = bridge(W, f, P.kaman[0], P.kaman[1], { deck: 12, ramp: 20, width: 9, piers: 2, color: 0xe8e8e0 });
+      if (b) { const { cx, cz, rot, L } = b, ax = Math.sin(rot), az = Math.cos(rot), px = Math.cos(rot), pz = -Math.sin(rot);
+        for (const sd of [-4.5, 4.5]) { const ox = px * sd, oz = pz * sd;
+          beam(W, new V3(cx - ax * L * .4 + ox, 20, cz - az * L * .4 + oz), new V3(cx + ax * L * .4 + ox, 20, cz + az * L * .4 + oz), .8, 0xe8e8e0);
+          for (let k = 0; k <= 10; k++) { const t = (k / 10 - .5) * L * .8, t2 = ((k + 1) / 10 - .5) * L * .8;
+            beam(W, new V3(cx + ax * t + ox, 13, cz + az * t + oz), new V3(cx + ax * t + ox, 20, cz + az * t + oz), .5, 0xe8e8e0);
+            if (k < 10) beam(W, new V3(cx + ax * t + ox, 13, cz + az * t + oz), new V3(cx + ax * t2 + ox, 20, cz + az * t2 + oz), .4, 0xe8e8e0); } }
+      } }
+    // Uri hydro barrage
+    { const [x, z] = P.uri; bridge(W, f, x + 900, z - 500, { deck: 18, ramp: 20, width: 30, piers: 5, color: 0x9a948a }); }
+    // Gulmarg: huts round the meadow bowl and the gondola up to the snow ridge
+    { const [x, z] = P.gulmarg;
+      for (let k = 0; k < 22; k++) { const a = k * .29 + (r() - .5) * .2, R = 620 + r() * 120, px = x + Math.cos(a) * R, pz = z + Math.sin(a) * R; house(px, pz, 14, 10, 6, a, 0x8a5a3a, r() < .7 ? 0x3f6a4a : 0x8a3a2e); }
+      let best = null, bh = -1;
+      for (let a = 0; a < 6.28; a += .1) for (let d = 1800; d <= 3600; d += 200) { const px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d, h = W.height(px, pz); if (h > bh && Math.abs(px) < 14000 && Math.abs(pz) < 14000) { bh = h; best = [px, pz]; } }
+      const sx0 = x + (best[0] - x) * .25, sz0 = z + (best[1] - z) * .25; let prev = null;
+      for (let k = 0; k < 12; k++) {
+        const t = k / 11, px = lerp(sx0, best[0], t), pz = lerp(sz0, best[1], t), g = W.height(px, pz), top = g + 22;
+        W.add('box', 'metal', px, g + 11, pz, 2, 22, 2, 0, 0x9aa0a6, false); W.add('box', 'metal', px, top, pz, 10, 1, 1.2, Math.atan2(best[0] - x, best[1] - z) + Math.PI / 2, 0x9aa0a6, false);
+        const cur = new V3(px, top, pz); if (prev) beam(W, prev, cur, .5, 0x3a3e42); prev = cur;
+        if (k === 0 || k === 11) { W.add('box', 'building', px, g + 5, pz, 22, 10, 16, 0, 0xb8a888); gable(W, px, g + 10, pz, 24, 18, 5, 0, 0x7a8088); }
+      }
+    }
+    // valley mist: soft low puffs in the Uri gorge, along the Neelum at Tithwal and Muzaffarabad, a thin band over Wular
+    { const puffs = [];
+      const along = (cx, cz, R, nP, wMul = 1) => {
+        const near = f.segs.filter(s => Math.hypot(s[0] - cx, s[1] - cz) < R);
+        for (let k = 0; k < nP && near.length; k++) { const s = near[Math.floor(r() * near.length)], x = s[0] + (r() - .5) * 200, z = s[1] + (r() - .5) * 200;
+          for (let j = 0; j < 3; j++) { const px = x + (r() - .5) * 260, pz = z + (r() - .5) * 260; puffs.push([px, Math.max(0, W.height(px, pz)) + 30 + r() * 60, pz, (180 + r() * 160) * wMul, 90 + r() * 60, .14 + r() * .1]); } }
+      };
+      along(P.uri[0], P.uri[1], 1600, 7); along(P.chakothi[0], P.chakothi[1], 1500, 6); along(P.kaman[0], P.kaman[1], 1000, 3);
+      along(P.tithwal[0], P.tithwal[1], 2200, 6);
+      { const [wx, wz, rx, rz] = f.G.lakes[1]; for (let k = 0; k < 6; k++) puffs.push([wx + (r() - .5) * rx * 1.4, 25 + r() * 20, wz + (r() - .5) * rz * 1.4, 300 + r() * 150, 80 + r() * 30, .15]); }
+      W.mist(puffs, { lit: 0xeef3f8, shade: 0xb8c6d6, pulse: .05, rate: .15, drift: .05 });
+    }
+    // The Line of Control: double row of fence posts on its cleared strip, posts on the heights, each side's flag
     { const L = f.G.loc, posts = [];
       for (let k = 0; k + 1 < L.length; k++) {
         const [ax, az] = L[k], [bx, bz] = L[k + 1], len = Math.hypot(bx - ax, bz - az), rot = Math.atan2(bx - ax, bz - az);
         for (let d = 0; d < len; d += 60) {
           const x = ax + (bx - ax) * d / len, z = az + (bz - az) * d / len, g = W.height(x, z);
           if (g < 2) continue;
-          for (const o of [-6, 6]) W.add('cylLo', 'metal', x + Math.cos(rot) * o, g + 2.5, z - Math.sin(rot) * o, .5, 5, .5, 0, 0x6a6a62, false);
-          W.add('box', 'metal', x, g + 4.2, z, 1, .3, 60, rot, 0x8a8a80, false);
+          for (const o of [-6, 6]) W.add('box', 'stone', x + Math.cos(rot) * o, g + 2.2, z - Math.sin(rot) * o, 1.2, 4.4, 1.2, rot, 0xa89a78, false);
           if (d % 900 < 60) posts.push([x, z]);
         }
       }
@@ -244,16 +538,15 @@ const kashmir = {
         }
       });
     }
-    // Uri: the hydro dam and its barrage; Haji Pir and Gulmarg huts
-    { const [x, z] = P.uri; bridge(W, f, x + 900, z - 500, { deck: 18, ramp: 20, width: 30, piers: 5, color: 0x9a948a }); }
-    { const [x, z] = P.gulmarg; for (let k = 0; k < 14; k++) { const a = k * 2.4, px = x + Math.cos(a) * (80 + k * 30), pz = z + Math.sin(a) * (80 + k * 30), g = W.height(px, pz); W.add('box', 'building', px, g + 4, pz, 14, 8, 10, a, 0x8a5a3a, false); gable(W, px, g + 8, pz, 15, 11, 4, a, 0x3f6a4a); } }
-    // Muzaffarabad: the red fort on the Neelum
-    { const [x, z] = P.muzaffarabad, g = W.height(x + 260, z + 160);
-      for (let k = 0; k < 4; k++) { const a = E + k * Math.PI / 2; W.add('box', 'stone', x + 260 + Math.cos(a) * 45, g + 7, z + 160 - Math.sin(a) * 45, 90, 14, 6, a + Math.PI / 2, 0x9a4a38); }
+    // Muzaffarabad: the Red Fort at the river bend, with two round bastions
+    { const x = -1000, z = 12300, g = W.height(x, z);
+      for (let k = 0; k < 4; k++) { const a = E + k * Math.PI / 2; W.add('box', 'stone', x + Math.cos(a) * 45, W.height(x + Math.cos(a) * 45, z - Math.sin(a) * 45) + 6, z - Math.sin(a) * 45, 90, 16, 7, a + Math.PI / 2, 0x9a4a38); }
+      for (const a of [E + .785, E + 3.93]) W.add('cyl', 'stone', x + Math.cos(a) * 64, g + 9, z - Math.sin(a) * 64, 18, 22, 18, 0, 0x8a4232);
     }
-    // artillery and radar on the ridges behind each side, and a mosque dome in each big town
-    for (const k of ['srinagar', 'baramulla', 'muzaffarabad']) { const [x, z] = P[k], g = W.height(x + 120, z + 80); W.add('box', 'stone', x + 120, g + 8, z + 80, 30, 16, 30, E, 0xe8e4dc); W.add('sphere', 'stone', x + 120, g + 20, z + 80, 22, 20, 22, 0, 0xeaeaea); W.add('cylLo', 'stone', x + 140, g + 24, z + 100, 4, 48, 4, 0, 0xeaeaea); }
-    riverBoats(W, f.G.rivers[0], 10, 33, 'skiff');
+    // a white mosque dome in Baramulla and Muzaffarabad
+    for (const [x, z] of [[P.baramulla[0] + 120, P.baramulla[1] + 80], [-1650, 11800]]) { const g = W.height(x, z); W.add('box', 'stone', x, g + 8, z, 30, 16, 30, E, 0xe8e4dc); W.add('sphere', 'stone', x, g + 20, z, 22, 20, 22, 0, 0xeaeaea); W.add('cylLo', 'stone', x + 20, g + 24, z + 20, 4, 48, 4, 0, 0xeaeaea); }
+    riverBoats(W, f.G.rivers[0], 8, 33, 'skiff');
+    W.cityStats = { houses: n };
   },
 };
 

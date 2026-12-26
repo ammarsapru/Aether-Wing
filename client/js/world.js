@@ -15,14 +15,15 @@ const GN = 321, GS = (2 * EXT) / (GN - 1);
 // Ground detail the 100 m heightfield can't carry: world-space noise at several scales (fields of tone,
 // patches, grain), rock strata and streaks on steep faces, darker gullies, and a sparkle of snow and sand
 // at grazing light. Pure shader work, so it costs no geometry and reads at low level and from altitude.
-function terrainDetail(mat) {
+function terrainDetail(mat, strata = 1) {
   mat.onBeforeCompile = sh => {
+    sh.uniforms.uStrata = { value: strata }; // per-stage strength of the rock strata and fall-line streaks (pal.strata, default 1)
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec3 vWp; varying vec3 vWn;
+varying vec3 vWp; varying vec3 vWn; uniform float uStrata;
 float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
@@ -44,7 +45,9 @@ float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   float blades = tn(q * vec2(7.0, 1.6)) * .5 + tn(q.yx * vec2(6.1, 1.8) + 7.0) * .5;
   k *= mix(1.0, mix(.8, 1.12, blades) * mix(.9, 1.07, tn(q * .45)), grassy * nearG);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.14, 1.06, .74), grassy * smoothstep(.6, .78, tn(q * .011)) * .45);
-  k *= mix(1.0, mix(.88, 1.05, strata) * mix(.84, 1.04, streak), steep);
+  // strata and streaks only on rock: not on grassy or snowy steep ground (they banded green and white slopes)
+  float rocky = (1.0 - smoothstep(.01, .05, diffuseColor.g - max(diffuseColor.r, diffuseColor.b))) * (1.0 - smoothstep(.72, .85, dot(diffuseColor.rgb, vec3(.333))));
+  k *= mix(1.0, mix(.94, 1.05, strata) * mix(.84, 1.04, streak), steep * rocky * uStrata);
   diffuseColor.rgb *= k * mix(1.0, .82, wet);
   // snow on high, gentle ground stays bright
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .97, 1.0), smoothstep(.82, .9, dot(diffuseColor.rgb, vec3(.333))) * (1.0 - steep) * .35);
@@ -322,7 +325,7 @@ export class World {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     this.mapPix = this.mapPixels(p, n, col);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });
-    terrainDetail(mat);
+    terrainDetail(mat, this.pal.strata ?? 1);
     this.terrainMat = mat;
     this.terrainChunks(g, mat);
     // trees
@@ -591,6 +594,7 @@ export class World {
       fog: true,
       uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
         uT: { value: 0 }, uSun: { value: SUN_DIR }, uCam: { value: new THREE.Vector3() }, uDepth: { value: null }, uExt: { value: EXT },
+        uFoamK: { value: W.foam ?? 1 }, uFZ: { value: Array.from({ length: 8 }, (_, i) => new THREE.Vector3(...(W.foamZones?.[i] ?? [0, 0, 0]))) },
         uDeep: { value: col(W.deep) }, uShallow: { value: col(W.shallow) }, uSky: { value: col(W.sky) }, uSunCol: { value: col(P.sunCol) },
       }]),
       vertexShader: `varying vec3 vW;
@@ -598,7 +602,7 @@ export class World {
         void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
         }`,
-      fragmentShader: `uniform float uT, uExt; uniform vec3 uSun, uCam, uDeep, uShallow, uSky, uSunCol; uniform sampler2D uDepth; varying vec3 vW;
+      fragmentShader: `uniform float uT, uExt, uFoamK; uniform vec3 uSun, uCam, uDeep, uShallow, uSky, uSunCol; uniform vec3 uFZ[8]; uniform sampler2D uDepth; varying vec3 vW;
         #include <fog_pars_fragment>
         float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
         float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
@@ -617,7 +621,9 @@ export class World {
           vec3 r = reflect(-v, n);
           c += uSunCol * pow(max(dot(r, uSun), 0.), 240.) * 2.0;
           float foam = (1.0 - smoothstep(0.0, 4.0, depth)) * (0.55 + 0.45 * sin(depth * 2.5 - uT * 2.0 + n2(p * 0.05) * 6.0));
-          c = mix(c, vec3(0.95, 0.98, 1.0), clamp(foam, 0.0, 1.0) * 0.6);
+          float fk = uFoamK; // per-stage foam amount (pal.water.foam), full white water inside foamZones [x, z, r]
+          for (int i = 0; i < 8; i++) if (uFZ[i].z > 0.0) fk = max(fk, 1.0 - smoothstep(uFZ[i].z * .6, uFZ[i].z, length(p - uFZ[i].xy)));
+          c = mix(c, vec3(0.95, 0.98, 1.0), clamp(foam, 0.0, 1.0) * 0.6 * fk);
           gl_FragColor = vec4(c, 1.0);
           #include <fog_fragment>
         }`,

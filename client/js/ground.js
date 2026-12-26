@@ -203,6 +203,10 @@ export class GroundView {
       runOld: M(0x5a5a54, { roughness: 1 }), shelter: M(0x7d7f76, { roughness: .95 }), berm: M(0x5f6a42, { roughness: 1 }), white: M(0xe4e6e2, { roughness: .6 }),
       hut: M(0x5d6352, { roughness: .8, metalness: .3 }), watch: M(0xd8d2c2), hesco: M(0xb59c74, { roughness: 1 }), canvas: M(0xc8b896, { roughness: .95 }),
       fence: M(0x7a7e80, { transparent: true, opacity: .45 }) };
+    // per-stage paving (pal.runway / pal.apron); stages without them keep the default dark asphalt
+    const pal = force.world.def?.pal ?? {};
+    if (pal.runway) this.mat.run = M(pal.runway, { roughness: 1, metalness: 0 });
+    this.mat.apron = pal.apron ? M(pal.apron, { roughness: 1, metalness: 0 }) : this.mat.run;
     this.bases();
   }
   bases() {
@@ -228,9 +232,10 @@ export class GroundView {
     for (let i = -L + 80; i < L - 80; i += 60) box(M.mark, 1.2, .52, 28, 0, 0, i);
     for (const e of [-1, 1]) for (let k = -3; k <= 3; k++) box(M.mark, 3, .52, 40, k * 8, 0, e * (L - 40));
     // parallel taxiway with links at both ends and the middle, and the apron
-    box(run, 23, .45, B.len - 60, 120, 0, 0);
-    for (const z of [-L + 40, 0, L - 40]) box(run, 90, .44, 23, 75, 0, z);
-    box(run, 200, .45, 460, 240, 0, 0);
+    const apron = style === 'ww2' ? run : M.apron;
+    box(apron, 23, .45, B.len - 60, 120, 0, 0);
+    for (const z of [-L + 40, 0, L - 40]) box(apron, 90, .44, 23, 75, 0, z);
+    box(apron, 200, .45, 460, 240, 0, 0);
     // tower beside the apron, team flag
     const tw = style === 'ww2' ? 9 : 28;
     box(M.hangar, 9, tw, 9, 175, tw / 2, 290); box(M.glass, 13, 5, 13, 175, tw + 2.5, 290);
@@ -244,13 +249,13 @@ export class GroundView {
     // maintenance hangars behind the apron
     for (let k = -1; k <= 1; k++) { box(M.hangar, 70, 18, 60, 385, 9, k * 150); arch(M.hangar, 30, 60, 385, 18, k * 150, Math.PI / 2); box(M.dark, 2, 16, 52, 349, 8, k * 150); }
     // hardened aircraft shelters across the runway, each on a taxi stub off a western taxiway
-    box(M.run, 20, .45, B.len - 300, -150, 0, 0);
+    box(M.apron, 20, .45, B.len - 300, -150, 0, 0);
     for (let k = 0; k < 6; k++) {
       const z = -L + 260 + k * (B.len - 520) / 5;
-      box(M.run, 120, .44, 22, -230, 0, z);
+      box(M.apron, 120, .44, 22, -230, 0, z);
       arch(M.shelter, 14, 34, -310, 0, z, Math.PI / 2); box(M.shelter, 3, 9, 30, -326, 4.5, z); box(M.dark, 1, 8, 22, -292.6, 4, z);
     }
-    for (const z of [-L + 160, L - 160]) box(M.run, 120, .44, 20, -95, 0, z);
+    for (const z of [-L + 160, L - 160]) box(M.apron, 120, .44, 20, -95, 0, z);
     // fuel farm in its bund, radome, perimeter fence
     for (let k = 0; k < 4; k++) cyl(M.white, 11, 12, 420 + (k % 2) * 30, 6, -560 - Math.floor(k / 2) * 30);
     box(M.berm, 90, 2.4, 90, 435, 1.2, -575).material = M.berm;
