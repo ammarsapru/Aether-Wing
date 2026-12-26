@@ -275,9 +275,9 @@ export class World {
     const P = this.pal, col = h => new THREE.Color(h);
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { uSun: { value: SUN_DIR }, uZen: { value: col(P.zen) }, uMid: { value: col(P.mid) }, uHor: { value: col(P.hor) }, uHorSun: { value: col(P.horSun) }, uLow: { value: col(P.fog) }, uToon: toonOn, uBand: { value: P.skyBand ?? 1 } },
+      uniforms: { uSun: { value: SUN_DIR }, uZen: { value: col(P.zen) }, uMid: { value: col(P.mid) }, uHor: { value: col(P.hor) }, uHorSun: { value: col(P.horSun) }, uLow: { value: col(P.fog) }, uToon: toonOn, uBand: { value: P.skyBand ?? 1 }, uHalo: { value: P.sunHalo ?? 1 } },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
-      fragmentShader: `uniform vec3 uSun, uZen, uMid, uHor, uHorSun, uLow; uniform float uToon, uBand; varying vec3 vD;
+      fragmentShader: `uniform vec3 uSun, uZen, uMid, uHor, uHorSun, uLow; uniform float uToon, uBand, uHalo; varying vec3 vD;
         vec3 grad(float h, float sa){
           vec3 hor = mix(uHor, uHorSun, pow(sa, 3.0) * (1.0 - smoothstep(0.0, 0.35, h)));
           vec3 c = h > 0.0 ? mix(hor, uMid, smoothstep(0.0, 0.28, h)) : mix(hor, uLow, smoothstep(0.0, -0.08, h));
@@ -294,7 +294,8 @@ export class World {
             float hb = (floor(hk) + smoothstep(0.8, 1.0, fract(hk)) + 0.5) / 9.0;
             c = mix(c, grad(h > 0.0 ? hb : h, sa), 0.55 * uBand);
             float sn = max(dot(normalize(vD), uSun), 0.0);
-            c += uHorSun * (smoothstep(0.955, 0.958, sn) * 0.08 + smoothstep(0.985, 0.9865, sn) * 0.1 + pow(sn, 12.0) * 0.12) + vec3(1.0) * smoothstep(0.9972, 0.9976, sn) * 0.3 + vec3(1.0) * smoothstep(0.9993, 0.9995, sn) * 5.0;
+            c += uHorSun * (smoothstep(0.955, 0.958, sn) * 0.08 + smoothstep(0.985, 0.9865, sn) * 0.1) * uHalo + uHorSun * pow(sn, 12.0) * 0.12 + vec3(1.0) * smoothstep(0.9972, 0.9976, sn) * 0.3 * uHalo + vec3(1.0) * smoothstep(0.9993, 0.9995, sn) * 5.0;
+            c += uHorSun * (pow(sn, 6.0) * 0.1 + pow(sn, 60.0) * 0.12) * (1.0 - uHalo); // pal.sunHalo 0: a smooth glow in place of the stepped rings
           } else
           c += uHorSun * pow(sd, 12.0) * 0.25 + vec3(1.0) * pow(sd, 400.0) * 3.0 + vec3(1.0) * smoothstep(0.9993, 0.9996, sd) * 5.0;
           gl_FragColor = vec4(c, 1.0);
