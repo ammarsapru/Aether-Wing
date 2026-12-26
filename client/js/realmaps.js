@@ -2764,7 +2764,7 @@ const berlin = {
 // the loch, Fort William and Corpach on the sea lochs, and Ben Nevis. A cool Highland evening with mist in the glens.
 // ====================================================================================
 const HL = { grass: H(0x435532), grass2: H(0x6e7c4e), moor: H(0x6c6a4a), heather: H(0x5e4c52), bracken: H(0x7a6644), rock: H(0x6a6a68), rock2: H(0x7c7c7a),
-  scree: H(0x82807a), bog: H(0x4e5a3c), snow: H(0xe6eaee), shingle: H(0x5e5a52), forest: H(0x1e3424), inbye: H(0x566c3a) };
+  scree: H(0x82807a), scree2: H(0x464644), scree3: H(0x55514a), bog: H(0x4e5a3c), snow: H(0xe6eaee), shingle: H(0x5e5a52), forest: H(0x1e3424), inbye: H(0x566c3a) };
 // Loch centrelines [x, z, half-width] traced along the real valley floors of the elevation data (least-cost path
 // through the lowest ground): Loch Shiel from Glenfinnan to Acharacle, Loch Eil from Kinlocheil to Corpach, and
 // the upper Loch Linnhe from Fort William down to the open loch.
@@ -2853,11 +2853,14 @@ function hlSpline(P, step) {
 const highland = {
   pal: {
     // a cool Highland evening under a broken blue-grey deck: a cool white sun, less sky fill, so the hills keep their form
-    sun: [.6, .42, .62], sunCol: 0xf4e6d4, sunInt: 3.2, hemiSky: 0x9aaccc, hemiGround: 0x5a5850, hemiInt: .75, sunHalo: 0,
-    zen: 0x2a3854, mid: 0x56688a, hor: 0xaab0b8, horSun: 0xe0c8a8, fog: 0x8e98a6, fogD: .000036, skyBand: 0,
+    // a low sun from the west-south-west (the hero framings look across it, so the flanks away from it fall into shade)
+    sun: [.9, .3, .42], sunCol: 0xf0e6dc, sunInt: 3.9, hemiSky: 0x9aaccc, hemiGround: 0x545250, hemiInt: 1.35, sunHalo: 0,
+    zen: 0x3a4558, mid: 0x5e6a80, hor: 0xa2a8b0, horSun: 0xe2c8a4, fog: 0x8e98a6, fogD: .000036, skyBand: 0,
+    // a storm-grey overcast painted on the dome, with blue-grey breaks
+    skyDeck: { cover: .33, scale: .55, lit: 0x9c9fa6, shade: 0x474b53, dark: 1 },
     water: { deep: 0x122029, shallow: 0x22384a, sky: 0x66778a, foam: .18 },
     // a darker, broken deck with soft bases and a gap or two over the castle and the airfields
-    cloud: { n: 26, alt: 2050, spread: 250, flat: .7, toon: 0, lit: 0xc4cad4, shade: 0x4a5464, clear: [[0, -11200, 2400], [0, 11200, 2400], [HLC.x, HLC.z, 1300], [5473, -14488, 1800]],
+    cloud: { n: 26, alt: 2050, spread: 250, flat: .7, toon: 0, lit: 0x969ca6, shade: 0x5a6270, edgeFade: 1, clear: [[0, -11200, 2400], [0, 11200, 2400], [HLC.x, HLC.z, 1300], [5473, -14488, 1800]],
       at: [[-6200, -5200], [-1200, -1200], [-6000, -700], [1800, 2600], [-2400, -6400], [-5600, 1800]], atK: .8 },
     night: .22, exposure: 1.2, winDay: .5, winStyle: 1, winLit: .35, strata: .7, detail: { canopy: 1, rockCell: 1 },
   },
@@ -2874,6 +2877,9 @@ const highland = {
       if (r < HLC.R1 + 60) { const dome = HLC.hk * (1 - smooth(HLC.R0 * .4, HLC.R1, r)); h = -hlSmin(-h, -dome, 40); } }
     // a bealach on the east-shore ridge opposite the castle: the castle shows through it from the glen to the north-east
     { const r = Math.hypot(x + 2894, z + 2825); if (r < 230) h -= 80 * (1 - smooth(60, 220, r)); }
+    // the Finnan's glen under the viaduct: a trench about 22 m deep across the arc, so the arches span a glen, not a lawn
+    { const dx = x + 3940, dz = z + 3265, al = dx * .64 + dz * .77, ac = -dx * .77 + dz * .64;
+      if (Math.abs(al) < 760 && Math.abs(ac) < 240) h -= 24 * (1 - smooth(30, 185, Math.abs(ac))) * (1 - smooth(260, 750, Math.abs(al))); }
     const [d] = hlLoch(x, z);
     if (d < 900) { const bed = d < 0 ? -4 - 8 * smooth(0, 160, -d) : -4 + .15 * d + .0014 * d * d; h = hlSmin(h, bed, 36); }
     const lm = f.lake(x, z); if (lm > .25) h = lerp(h, Math.min(h, -5), smooth(.25, .55, lm));
@@ -2896,8 +2902,11 @@ const highland = {
     // scree aprons under the crags, grey rock on the steep faces, bare stone on the high tops
     if (s > .26 && h > 200) mix(c, c, HL.scree, smooth(.26, .42, s) * smooth(.4, .6, fbm(x * .004 - 6, z * .004 + 3, 2)) * .8);
     if (s > .16 && h > 40) mix(c, c, HL.rock, smooth(.16, .5, s) * smooth(.45, .62, fbm(x * .007 + 2, z * .007 - 8, 2) + s * .4) * .85); // grey crag patches breaking the slopes
-    if (h > 650) mix(c, c, HL.rock2, smooth(650, 900, h) * .75);
-    if (h > 1060) mix(c, c, HL.snow, smooth(1060, 1180, h) * (1 - smooth(.8, 1.2, s)));
+    if (h > 650) mix(c, c, HL.rock2, smooth(650, 900, h) * .6);
+    // the high tops: mid-grey scree and boulder fields, with old snow only in the gullies and on the top 150 m or so
+    if (h > 820) { const nb = fbm(x * .012 + 3, z * .012 - 1, 2); mix(c, c, nb > .5 ? HL.scree2 : HL.scree3, smooth(820, 1000, h) * (.6 + .35 * Math.abs(nb - .5) * 2));
+      const gully = smooth(.6, .72, fbm(x * .0045 - 9, z * .02 + 4, 3)) * smooth(1000, 1120, h);
+      mix(c, c, HL.snow, Math.max(smooth(1200, 1300, h) * .9, gully * .75) * (1 - smooth(.8, 1.2, s))); }
     if (hlNearC(x, z, -120)) mix(c, c, HL.rock, .35);
     else if (hlPlant(x, z) > .3 && h > 8 && h < 460 && s < .6) mix(c, c, HL.forest, .8 * smooth(.3, .6, hlPlant(x, z)));
     else if (hlForest(x, z) > .58 && h > 8 && h < 360 && s < .55 && !hlNearV(x, z, 100) && Math.abs(Math.abs(z) - 11200) + Math.abs(x) * .5 > 2200) mix(c, c, HL.forest, .85 * smooth(.58, .64, hlForest(x, z)));
@@ -3068,13 +3077,18 @@ const highland = {
         ward.forEach(([u0, v0], i) => { const [u1, v1] = ward[(i + 1) % ward.length], n = Math.ceil(Math.hypot(u1 - u0, v1 - v0) * S / 9); for (let k = 0; k < n; k++) dense.push([u0 + (u1 - u0) * k / n, v0 + (v1 - v0) * k / n]); });
         const cu = ward.reduce((s, p) => s + p[0], 0) / ward.length, cv = ward.reduce((s, p) => s + p[1], 0) / ward.length;
         const T = [0, .05, .14, .27, .42, .58, .76, .9, 1], NR = T.length, n = dense.length, jit = dense.map(() => [rr() * 2 - 1, rr() * 2 - 1, rr()]);
-        const pos = [], col = [], idx = [], [ccx, ccz] = L(cu, cv);
+        const pos = [], col = [], idx = [], [ccx, ccz] = L(cu, cv), prevY = new Float32Array(n).fill(top - .4);
+        // where the ground under a column stands near the crag top (the landward neck), the column has no drop to show: its
+        // ledges and jitter fade out and it tucks under the turf, never rising above the ring inside it (no folded facets)
+        const drop = dense.map(([u, v]) => { const du = u - cu, dv = v - cv, l = Math.hypot(du, dv) || 1; let m = 1e9; for (const o of [6, 18, 34]) { const [x, z] = L(u + du / l * o, v + dv / l * o); m = Math.min(m, top - HG(x, z)); } return m; });
         for (let j = 0; j < NR; j++) dense.forEach(([u, v], i) => {
           const du = u - cu, dv = v - cv, l = Math.hypot(du, dv) || 1, t = T[j], sm = (jit[(i + 1) % n][2] + jit[i][2] + jit[(i + n - 1) % n][2]) / 3;
-          const out = 3 + t * (16 + 16 * sm) + (j ? jit[(i + j) % n][0] * 3.2 + Math.sin(i * .9 + j * 1.7) * 2 : 0), [x, z] = L(u + du / l * out, v + dv / l * out), g = HG(x, z) - 3;
+          const dk = smooth(8, 45, [-4, -3, -2, -1, 0, 1, 2, 3, 4].reduce((s, o) => s + drop[(i + o + n) % n] * (5 - Math.abs(o)), 0) / 25), flat = 1 - dk;
+          const out = 3 + t * (16 + 16 * sm) * (1 - .75 * flat) + (j ? (jit[(i + j) % n][0] * 3.2 + Math.sin(i * .9 + j * 1.7) * 2) * dk : 0), [x, z] = L(u + du / l * out, v + dv / l * out), g = HG(x, z) - 3;
           let y = lerp(top - .4, g, Math.pow(t, .7));
-          if (j && j < NR - 1) y += jit[(i + 2 * j) % n][1] * 4 + (j % 2 ? 4 : -3); // ledges: alternate rings stand proud and sink back
-          pos.push(x, y, z);
+          if (j && j < NR - 1) y += (jit[(i + 2 * j) % n][1] * 4 + (j % 2 ? 4 : -3)) * dk; // ledges: alternate rings stand proud and sink back
+          if (j) { y = Math.min(y, prevY[i] - .3 - 2 * flat, top - .4 - 1.5 * j); y = lerp(y, Math.min(y, g - 1 - j), smooth(.15, .6, flat)); }
+          prevY[i] = y; pos.push(x, y, z);
         });
         pos.push(ccx, top - .4, ccz);
         for (let j = 0; j + 1 < NR; j++) for (let i = 0; i < n; i++) { const a = j * n + i, b = j * n + (i + 1) % n, c = (j + 1) * n + i, d = (j + 1) * n + (i + 1) % n; idx.push(a, c, b, b, c, d); }
@@ -3137,8 +3151,14 @@ const highland = {
         let lo = 1e9, hi = -1e9;
         for (let k = 0; k < n; k++) {
           const t = (k + .5) / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, g = onRock ? top - 6 : gmin(x, z, 4 * S) - 2, wt = (onRock ? top : Math.min(top, g + 8 * S)) + h * S, sl = len / n + .4;
-          W.add('box', 'stone', x, (g + wt) / 2, z, sl, wt - g, 3 * S, rot, HARL2, false);
+          const ci = Math.abs(Math.round(x * 7.3 + z * 3.1)) % 4; // a slight harl tint per section
+          W.add('box', 'stone', x, (g + wt) / 2, z, sl, wt - g, 3 * S, rot, [HARL2, 0x6a6964, 0x5e5d58, 0x686660][ci], false);
           if (!onRock) W.add('box', 'stone', x, g + 4 * S, z, sl, 8 * S, 4.8 * S, rot, DRESS, false);
+          // a string course, the corbelled parapet with its shadow line, and a slit window in every other section
+          W.add('box', 'stone', x, wt - h * S * .55, z, sl, .5 * S, 3 * S + .9, rot, DRESS, false);
+          W.add('box', 'stone', x, wt - .45 * S, z, sl, .9 * S, 3 * S + 1.6, rot, DRESS, false);
+          W.add('box', 'stone', x, wt - 1.25 * S, z, sl, .5 * S, 3 * S + 1.0, rot, 0x34353a, false);
+          if (k % 2 === 0) W.add('box', 'stone', x, wt - h * S * .3, z, .55 * S, 2.6 * S, 3 * S + .3, rot, DARK, false);
           for (let m = 0; m < 3; m++) { const tm = t + (m - 1) / 3 / n; W.add('box', 'stone', x0 + (x1 - x0) * tm, wt + S, z0 + (z1 - z0) * tm, 1.6 * S, 2 * S, 3.2 * S, rot, HARL2, false); }
           lo = Math.min(lo, g); hi = Math.max(hi, wt);
         }
@@ -3260,7 +3280,7 @@ const highland = {
       const A0 = arcAt(a0 - half), A1 = arcAt(a0 + half), dEast = p => Math.hypot(p[0] + 2600, p[1] + 3950), sg = dEast(A0) < dEast(A1) ? 1 : -1; // walk east -> west
       const angs = []; for (let k = 0; k <= N; k++) angs.push(a0 - sg * half + sg * 2 * half * k / N);
       let gmin = 1e9; for (const a of angs) gmin = Math.min(gmin, HG(...arcAt(a)));
-      const deck = gmin + 31, CON = 0x9e978a, CON2 = 0x8e877a;
+      const deck = Math.max(gmin + 31, Math.max(HG(...A0), HG(...A1)) + 13), CON = 0x64625e, CON2 = 0x585652; // grey mass concrete
       const parts = [];
       for (let k = 0; k < N; k++) {
         const p0 = arcAt(angs[k]), p1 = arcAt(angs[k + 1]), mx = (p0[0] + p1[0]) / 2, mz = (p0[1] + p1[1]) / 2, ch = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), rot = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]) - Math.PI / 2;
@@ -3399,11 +3419,11 @@ const highland = {
       W.hlStats.crowns = nT + nP; }
 
     // ---------- rock: grey outcrops and crag bands on the steep slopes, so the hills stop reading as smooth domes ----------
-    { const rk = rng(4471), RC = [0x5e5c58, 0x56544f, 0x66645f, 0x4e4c48].map(c => new THREE.Color(c)); let nR = 0;
+    { const rk = rng(4471), RC = [0x6a6864, 0x625f5a, 0x726f6a, 0x5a5854].map(c => new THREE.Color(c)); let nR = 0;
       const base = new THREE.IcosahedronGeometry(1, 0), bp = base.attributes.position, parts = [], up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3(), qt = new THREE.Quaternion(), m4 = new THREE.Matrix4(), cc = new THREE.Color();
       for (let t = 0; t < 160000 && nR < 4200; t++) {
         const x0 = (rk() - .5) * 29000, z0 = (rk() - .5) * 29000, s0 = W.slopeAt(x0, z0), h0 = W.height(x0, z0);
-        if (s0 < .3 || h0 < 40 || W.onPad(x0, z0, 150) || hlNearV(x0, z0, 50) || hlNearC(x0, z0, 400)) continue;
+        if (s0 < .3 || h0 < 40 || W.onPad(x0, z0, 150) || hlNearV(x0, z0, 50) || hlNearC(x0, z0, 1170)) continue; // none within 1.5 km of the castle (its close framings)
         // a band of 3-6 angular slabs along the contour, tilted to lie in the slope
         const rot = contour(x0, z0), c = Math.cos(rot), sn = Math.sin(rot), nb = 3 + Math.floor(rk() * 4), big = .7 + rk() * .9;
         for (let j = 0; j < nb; j++) { const o = (j - nb / 2) * 22 * big + (rk() - .5) * 8, x = x0 + c * o, z = z0 - sn * o, h = HG(x, z), e = 6;
@@ -3411,6 +3431,9 @@ const highland = {
           const sx = (9 + rk() * 9) * big, sy = (3 + rk() * 4) * big, sz = (5 + rk() * 5) * big, g = base.clone(), p = g.attributes.position;
           for (let i = 0; i < p.count; i++) { const k = Math.round(bp.getX(i) * 7 + bp.getY(i) * 13 + bp.getZ(i) * 29), jj = .75 + (Math.sin(k * 12.9898 + nR) * 43758.5453 % 1 + 1) % 1 * .5; p.setXYZ(i, bp.getX(i) * sx * jj, Math.max(-.3, bp.getY(i)) * sy * jj, bp.getZ(i) * sz * jj); }
           g.rotateY(rot + (rk() - .5) * .6); g.applyQuaternion(qt); g.translate(x, h - sy * .15, z);
+          // seat it in the ground: the underside goes 4 m into the drawn terrain and the top keeps clear of it, so a slab that
+          // spans a fold of the 100 m terrain grid never stands proud as a thin shard or sinks into a bead
+          for (let i = 0; i < p.count; i++) { const gx = p.getX(i), gz = p.getZ(i), gy = HG(gx, gz); p.setY(i, bp.getY(i) <= 0 ? gy - 4 : Math.max(p.getY(i), gy + sy * .35)); }
           cc.copy(RC[Math.floor(rk() * 4)]); const col = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) col.set([cc.r, cc.g, cc.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
           g.deleteAttribute('normal'); g.deleteAttribute('uv'); parts.push(g); nR++; }
       }
