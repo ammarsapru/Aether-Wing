@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=118';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=118';
-import { resolveLivery, liveryKey } from './livery.js?v=118';
-import { Stamper } from './decals.js?v=118';
-import { byId, defaultParts } from './data.js?v=118';
-import { storeParts, storeDims } from './storegeo.js?v=118';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=118';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=119';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=119';
+import { resolveLivery, liveryKey } from './livery.js?v=119';
+import { Stamper } from './decals.js?v=119';
+import { byId, defaultParts } from './data.js?v=119';
+import { storeParts, storeDims } from './storegeo.js?v=119';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=119';
 
 const D = Math.PI / 180;
 
