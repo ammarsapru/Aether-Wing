@@ -1,5 +1,5 @@
 // Gunnery: what counts as a gun hit, tracer rounds, the lead sight's maths and the on-screen hit marker.
-import { nationOf } from './livery.js?v=120';
+import { nationOf } from './livery.js?v=121';
 
 // ---------- tracers ----------
 // Tracer setting: 'off' (rounds are barely visible), 'mix' (every 4th round glows, like a real belt), 'all'.

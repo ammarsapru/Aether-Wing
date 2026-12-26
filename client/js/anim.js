@@ -9,9 +9,9 @@
 // p.ev event queue the game logic fills), so a remote (networked) plane animates the same way.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { taper, both, box, cyl, missileGeo } from './geo.js?v=120';
-import { inkMaterial } from './materials.js?v=120';
-import { BAY_T } from './data.js?v=120';
+import { taper, both, box, cyl, missileGeo } from './geo.js?v=121';
+import { inkMaterial } from './materials.js?v=121';
+import { BAY_T } from './data.js?v=121';
 
 export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29, GEAR: 30, GEARC: 31 };
 // MSL..MSL+7: per-slot missile collapse (hidden = 1); EJ..EJ+7: per-slot bay ejector / trapeze travel;
@@ -212,8 +212,17 @@ export function rigBrakes(R, id, C, top, bot) {
     }
     return 45 * D;
   }
+  if (VENTRAL.has(id) && C.fus?.length > 2) { // a ventral (belly) panel under the rear fuselage, hinged at its front edge
+    const zN = C.fus[0].z, zT = C.fus[C.fus.length - 1].z, Lf = zN - zT, z0 = zN - Lf * .56, z1 = z0 - Lf * .1, L = z0 - z1;
+    const y0 = bot(z0) + .06, y1 = bot(z1) + .06, bw = .55;
+    const p = box(bw, .03, L); p.translate(0, 0, -L / 2); p.rotateX(Math.atan2(y1 - y0, L)); p.translate(0, y0, z0);
+    R.add('metal', p, [RIG.BRAKE, V3(0, y0, z0), V3(-1, 0, 0)]);
+    return 50 * D;
+  }
   return TOE.has(id) ? 22 * D : 0;
 }
+// jets whose real airbrake is a belly panel (or that have one the model doesn't otherwise show)
+const VENTRAL = new Set(['mig21', 'mig21b', 'mf1', 'f4e', 'mig23', 'mig27', 'mig25', 'su7', 'f104', 'hunter', 'f86', 'mig15', 'mig17', 'harrier', 'f5e', 'jaguar', 'j8', 'f100', 'mystere', 'draken', 'lightning', 'tornado', 'mirage3', 'mirage5', 'm2k', 'tejas', 'ja37', 'su25', 'a10', 'meteor']);
 // Weapon-bay doors. Jets with internal bays (C.bayAt: [x, y|null, z, 'main'|'side', nx, ny, depth]) get main
 // doors spanning the main-bay stations and, for 'side' stations, a door on the lower intake side hinged
 // at its upper edge. Doors sit just inside the skin when closed. Older configs: doors over 'bay' pylons.
