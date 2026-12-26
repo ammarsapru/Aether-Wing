@@ -1,8 +1,8 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=117';
-import { airframeOf } from './airframes.js?v=117';
-import { COMBAT } from './combat.js?v=117';
+import { traitsOf } from './traits.js?v=118';
+import { airframeOf } from './airframes.js?v=118';
+import { COMBAT } from './combat.js?v=118';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.

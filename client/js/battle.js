@@ -1,32 +1,32 @@
-import { view, pt, local } from './view.js?v=117';
+import { view, pt, local } from './view.js?v=118';
 // Team sortie, up to 20 v 20: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=117';
-import { registerCustom, cleanCustom } from './custom.js?v=117';
+import { battleModel, useCustomModel } from './models.js?v=118';
+import { registerCustom, cleanCustom } from './custom.js?v=118';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=117';
-import { FX } from './fx.js?v=117';
-import { PlaneLOD } from './lod.js?v=117';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=117';
-import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=117';
-import { startEngine, flightAudio, machOf } from './flightaudio.js?v=117';
-import { callout, hush } from './voice.js?v=117';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=117';
-import { makeMode, botRole, seatUsed } from './modes.js?v=117';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=117';
-import { ARSENAL } from './arsenal.js?v=117';
-import { GroundForce, GroundView, PADS } from './ground.js?v=117';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=117';
-import { Landing } from './landing.js?v=117';
-import { NetSync } from './netsync.js?v=117';
-import { cmProgram, cmLength } from './cm.js?v=117';
-import { hudStyle } from './hudstyle.js?v=117';
-import { Hud } from './hud.js?v=117';
-import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=117';
-import { engineOf } from './traits.js?v=117';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=117';
-import { MedalTracker, drawMedal } from './medals.js?v=117';
+import { World, SECTORS, SUN_DIR } from './world.js?v=118';
+import { FX } from './fx.js?v=118';
+import { PlaneLOD } from './lod.js?v=118';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=118';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=118';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=118';
+import { callout, hush } from './voice.js?v=118';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=118';
+import { makeMode, botRole, seatUsed } from './modes.js?v=118';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=118';
+import { ARSENAL } from './arsenal.js?v=118';
+import { GroundForce, GroundView, PADS } from './ground.js?v=118';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=118';
+import { Landing } from './landing.js?v=118';
+import { NetSync } from './netsync.js?v=118';
+import { cmProgram, cmLength } from './cm.js?v=118';
+import { hudStyle } from './hudstyle.js?v=118';
+import { Hud } from './hud.js?v=118';
+import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=118';
+import { engineOf } from './traits.js?v=118';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=118';
+import { MedalTracker, drawMedal } from './medals.js?v=118';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -304,7 +304,7 @@ export class Battle {
         const k = .0023 * this.sens, lim = this.mouse.locked ? 400 : 60;
         const dx = clamp(e.movementX, -lim, lim) * k, dy = clamp(e.movementY, -lim, lim) * k * (this.setup.invert ? -1 : 1);
         if (this.held('freelook') || this._lookLock) { this.lookOffY -= dx; this.lookOffP = clamp(this.lookOffP + dy, -1.4, 1.4); }
-        else if (this.aimYaw != null) { this.aimYaw -= dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimPitch = wrapPI(this.aimPitch + dy); } // (no pitch stop: the view follows you over the top of a loop)
+        else if (this.aimYaw != null) { this._mdA = (this._mdA || 0) - dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimYaw -= dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimPitch = wrapPI(this.aimPitch + dy); } // (no pitch stop: the view follows you over the top of a loop)
         if (this.aimYaw != null && !this.held('freelook') && !this._lookLock) { this.clampAim(); this._lvlT = 0; } // the mouse takes over at once
         return;
       }
@@ -481,6 +481,19 @@ export class Battle {
           else if (noseY < .8) c.r = clamp(toLevel * 4, -1, 1); // (near vertical there's no horizon: the pull-out comes first)
         }
       }
+      // turn hold: once you've swung the marker into a turn, it keeps sliding round with the jet's own turn, so a
+      // banked turn carries on with the mouse still (setting: full, light = eases out, off = War Thunder style).
+      // A flick of the mouse back against the turn (or rolling out / a key) ends it.
+      const TH = { full: 1, light: .75, off: 0 }[this.setup.turnHold ?? 'full'] ?? 1, mdA = this._mdA || 0; this._mdA = 0;
+      if (TH && p.speed > 40 && Math.abs(p.vel.y) < p.speed * .8) {
+        const vy = Math.atan2(p.vel.x, p.vel.z), dY = this._thVy == null ? 0 : wrapPI(vy - this._thVy);
+        const bank = Math.abs(Math.atan2(tvA.set(1, 0, 0).applyQuaternion(p.q).y, tvB.set(0, 1, 0).applyQuaternion(p.q).y));
+        if (Math.abs(mdA) > 1e-4) { if (Math.sign(mdA) === Math.sign(dY) && Math.abs(dY) > dt * .05) this._thArm = Math.sign(dY); else if (Math.sign(mdA) !== Math.sign(dY)) this._thArm = 0; }
+        if (this._keyHeld || bank < .35 || bank > 2.8) this._thArm = 0;
+        this._mStill = Math.abs(mdA) > 1e-4 ? 0 : (this._mStill || 0) + dt; // (while the mouse is moving you aim directly: tracking a target doesn't run away)
+        if (this._thArm && this._mStill > .2 && Math.sign(dY) === this._thArm) this.aimYaw = wrapPI(this.aimYaw + dY * TH);
+        this._thVy = vy;
+      } else { this._thArm = 0; this._thVy = null; }
       this._pay = this.aimYaw; this._pap = this.aimPitch; (this._pq ||= new THREE.Quaternion()).copy(p.q);
       c.p = clamp(c.p, -1, 1); c.r = clamp(c.r, -1, 1); c.y = clamp(c.y, -1, 1);
       c.boost = this.held('boost') || !!k.ShiftRight; c.brake = this.held('brake'); c.fire = this.held('fire');
@@ -1057,7 +1070,7 @@ export class Battle {
     }
     p.ev.push({ type: 'cmb', dir: pr.dir, sides, chaff: pr.chaff, n: Q.n });
     if (Q.n === 0) { // seekers are seduced (or not) by the first burst; the rest of the program keeps them busy
-      for (const m of this.missiles) if (m.target === p && Math.random() < this.decoyChance(p, m)) { m.target = null; m.decoy = Q.first[Math.floor(Math.random() * Q.first.length)]; }
+      for (const m of this.missiles) if (m.target === p) { if (Math.random() < this.decoyChance(p, m) * .55 ** (m.rejects || 0)) { m.target = null; m.decoy = Q.first[Math.floor(Math.random() * Q.first.length)]; } else m.rejects = (m.rejects || 0) + 1; } // (a seeker that has already rejected a flare program is harder to fool with the next)
       if (p.isPlayer) { sfx('flareOut'); if (pr.chaff) sfx('chaff'); this.say(pr.chaff ? 'flareChaff' : 'flare'); }
     } else if (p.isPlayer) { sfx('flareOut', .55); if (pr.chaff) sfx('chaff', .6); }
     Q.n++;
@@ -1327,11 +1340,18 @@ export class Battle {
         const f = l2 > 1e-6 ? clamp(-r0.dot(dd) / l2, 0, 1) : 1;
         const cpa = r0.addScaledVector(dd, f);
         const miss = cpa.length(), rad = fz + p.info.length * .25;
-        if (miss < rad) {
+        // a proximity fuse fires at the closest point of the pass, not the moment the target enters its range:
+        // while the missile is still closing at the end of this frame it waits (the jet may still slip out)
+        if (miss < rad && (f < 1 || m.life <= dt)) {
           const fall = 1 - .45 * clamp((miss - 4) / (rad - 4), 0, 1);
           m.pos.copy(p.pos).add(cpa);
           const wk = m.owner?.isUnit ? 'sam' : m.rocket ? 'rkt' : 'aam';
-          if (!m.ghost) { if (m.owner?.sc) m.owner.sc[wk === 'rkt' ? 'rktHits' : 'aamHits']++; this.damage(p, m.dmg * fall, m.owner, m.pos.clone(), wk); }
+          // a missile warhead is sized to kill a fighter: inside its lethal core (the inner ~45% of the fuse radius)
+          // it destroys any jet, further out the fragments cripple (40-100% of the airframe, heavier warheads more).
+          // (it used to deal a flat 50-90 points against 100-240 point airframes, so no missile ever killed alone)
+          let dmg = m.dmg * fall;
+          if (wk !== 'rkt') { const core = rad * .45, k = m.dmg / 100; dmg = p.stats.hp * (miss < core ? 1.3 : k * (1.1 - .6 * clamp((miss - core) / (rad - core), 0, 1))); }
+          if (!m.ghost) { if (m.owner?.sc) m.owner.sc[wk === 'rkt' ? 'rktHits' : 'aamHits']++; this.damage(p, dmg, m.owner, m.pos.clone(), wk); }
           if (this.camDist(m.pos) < 3000) sfx('airburst', clamp(1 - this.camDist(m.pos) / 3000, .2, 1)); if (m.owner?.isPlayer) sfx('hitConfirm');
           m.hit = true; m.life = 0; break;
         }
