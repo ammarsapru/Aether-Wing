@@ -15,15 +15,18 @@ const GN = 321, GS = (2 * EXT) / (GN - 1);
 // Ground detail the 100 m heightfield can't carry: world-space noise at several scales (fields of tone,
 // patches, grain), rock strata and streaks on steep faces, darker gullies, and a sparkle of snow and sand
 // at grazing light. Pure shader work, so it costs no geometry and reads at low level and from altitude.
-function terrainDetail(mat, strata = 1) {
+function terrainDetail(mat, strata = 1, dt = {}) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uStrata = { value: strata }; // per-stage strength of the rock strata and fall-line streaks (pal.strata, default 1)
+    // per-stage extras (pal.detail), all 0 by default so other stages render exactly as before:
+    // canopy: tree-clump dapple on green slopes; rockCell: faceted cellular blocks with soft joints on rock
+    sh.uniforms.uCanopy = { value: dt.canopy ?? 0 }; sh.uniforms.uRockCell = { value: dt.rockCell ?? 0 };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec3 vWp; varying vec3 vWn; uniform float uStrata;
+varying vec3 vWp; varying vec3 vWn; uniform float uStrata, uCanopy, uRockCell;
 float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
@@ -48,6 +51,21 @@ float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // strata and streaks only on rock: not on grassy or snowy steep ground (they banded green and white slopes)
   float rocky = (1.0 - smoothstep(.01, .05, diffuseColor.g - max(diffuseColor.r, diffuseColor.b))) * (1.0 - smoothstep(.72, .85, dot(diffuseColor.rgb, vec3(.333))));
   k *= mix(1.0, mix(.94, 1.05, strata) * mix(.84, 1.04, streak), steep * rocky * uStrata);
+  if (uCanopy > 0.0) { // green slopes: clumps of crowns and gaps at 15-40 m, which the 100 m vertex colours can't carry
+    float green = smoothstep(.0, .04, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * smoothstep(.06, .22, slope);
+    float cl = tn(q * .045) * .55 + tn(q * .11) * .45;
+    k *= mix(1.0, mix(.84, 1.1, cl) * mix(1.0, .86, smoothstep(.6, .75, tn(q * .07 + 3.0))), green * uCanopy);
+  }
+  if (uRockCell > 0.0) { // rock: faceted blocks (cellular noise, cells skewed by height so cliffs get them too), dark joints between
+    vec2 p = vec2((q.x + q.y * .6) / 52.0, vWp.y / 20.0 + (q.y - q.x * .6) / 52.0), ip = floor(p), fp = fract(p); // blocks longer than tall: ledges
+    float d1 = 8.0, d2 = 8.0, id = 0.0;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      vec2 o = vec2(float(i), float(j)), rp = o + vec2(th(ip + o), th(ip + o + 17.0)) * .85 - fp; float dd = dot(rp, rp);
+      if (dd < d1) { d2 = d1; d1 = dd; id = th(ip + o + 3.1); } else if (dd < d2) d2 = dd;
+    }
+    float joint = mix(1.0, smoothstep(.0, .12, sqrt(d2) - sqrt(d1)), 1.0 - smoothstep(2500.0, 7000.0, d));
+    k *= mix(1.0, (.88 + .2 * id) * mix(.92, 1.0, joint), rocky * smoothstep(.15, .4, slope) * (1.0 - smoothstep(.5, .66, dot(diffuseColor.rgb, vec3(.333)))) * uRockCell);
+  }
   diffuseColor.rgb *= k * mix(1.0, .82, wet);
   // snow on high, gentle ground stays bright
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .97, 1.0), smoothstep(.82, .9, dot(diffuseColor.rgb, vec3(.333))) * (1.0 - steep) * .35);
@@ -65,6 +83,7 @@ const SHAPES = {
   pyr: () => new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1).rotateY(Math.PI / 4),
   cone: () => new THREE.ConeGeometry(.5, 1, 10),
   coneT: () => new THREE.ConeGeometry(.5, 1, 10, 1, true), // trees: the base sits 2 m under the ground, so no cap
+  coneL: () => new THREE.ConeGeometry(.5, 1, 6, 1, true), // cheap 6-sided open cone for dense filler forest (12 triangles)
   sphere: () => new THREE.SphereGeometry(.5, 16, 12),
   blob: () => new THREE.IcosahedronGeometry(.5, 1),
   pine: () => treeGeo('pine'), broad: () => treeGeo('broad'),
@@ -325,7 +344,7 @@ export class World {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     this.mapPix = this.mapPixels(p, n, col);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });
-    terrainDetail(mat, this.pal.strata ?? 1);
+    terrainDetail(mat, this.pal.strata ?? 1, this.pal.detail);
     this.terrainMat = mat;
     this.terrainChunks(g, mat);
     // trees
