@@ -1,13 +1,13 @@
-import { view, pt, local } from './view.js?v=109';
+import { view, pt, local } from './view.js?v=110';
 // Hangar scene: turntable, lighting, and the part assembly animations.
 import * as THREE from 'three';
-import { buildPart, liveryMaterials } from './models.js?v=109';
-import { resolveLivery, liveryKey } from './livery.js?v=109';
-import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=109';
-import { holoMaterial, softTexture, repaint } from './materials.js?v=109';
-import { byId, slotsFor } from './data.js?v=109';
-import { sfx } from './audio.js?v=109';
-import { buildBay, BAYS, HALL } from './hangarbay.js?v=109';
+import { buildPart, liveryMaterials } from './models.js?v=110';
+import { resolveLivery, liveryKey } from './livery.js?v=110';
+import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=110';
+import { holoMaterial, softTexture, repaint } from './materials.js?v=110';
+import { byId, slotsFor } from './data.js?v=110';
+import { sfx } from './audio.js?v=110';
+import { buildBay, BAYS, HALL } from './hangarbay.js?v=110';
 
 const ease = {
   outBack: t => { const c = 1.9; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; },
@@ -191,7 +191,7 @@ export class Hangar {
       const g = this.makePart(slot, parts);
       this.parts[slot] = g;
       this.holder.add(g);
-      if (assemble) this.attach(g, slot, 0.15 + i * 0.2, i === 0);
+      if (assemble) this.attach(g, slot, 0.15 + i * 0.2);
     });
     { // stand it on its wheels on the turntable (the gear, built down, is the lowest part of the core)
       let lo = Infinity; this.parts.core.traverse(o => { if (o.isMesh && o.userData.rig) { o.geometry.computeBoundingBox(); lo = Math.min(lo, o.geometry.boundingBox.min.y); } });
@@ -241,7 +241,7 @@ export class Hangar {
   }
 
   // Animate a part flying in: hologram -> travel -> snap -> sparks
-  attach(g, slot, delay = 0, silent = false) {
+  attach(g, slot, delay = 0) {
     const from = ENTRY[slot].clone().divideScalar(this.scale);
     const holo = holoMaterial(slot === 'core' ? 0x7fe0ff : 0x4fd2ff);
     const ghosts = [];
@@ -275,7 +275,6 @@ export class Hangar {
           g.scale.setScalar(1); g.rotation.y = 0;
           setOpacity(ease.inCubic(f));
           holo.uniforms.uFade.value = 1 - f * .6;
-          if (!g.userData.whoosh) { g.userData.whoosh = true; !silent && sfx('whoosh'); }
         } else { // snap
           const f = (t - D1 - D2) / D3;
           if (!g.userData.snapped) { g.userData.snapped = true; this.impact(slot); g.position.set(0, 0, 0); setOpacity(1); }
@@ -288,7 +287,7 @@ export class Hangar {
         for (const [o, m] of ghosts) o.remove(m);
         setOpacity(1); g.position.set(0, 0, 0);
         g.traverse(o => { if (o.isMesh && o.material.userData.baseOpacity === 1) { o.material.transparent = false; o.material.depthWrite = true; o.material.needsUpdate = true; } });
-        g.userData.whoosh = g.userData.snapped = false;
+        g.userData.snapped = false;
         holo.dispose();
         if (this.slot === slot) this.highlight(slot);
       },
@@ -310,7 +309,7 @@ export class Hangar {
   }
 
   impact(slot) {
-    sfx('clank');
+    sfx('seat');
     this.shake = .25;
     this.flash.intensity = 120;
     const p = FOCUS[slot].clone().multiplyScalar(this.scale * 2).add(this.holder.position).add(new THREE.Vector3(0, -2, 0));
