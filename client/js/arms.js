@@ -2,11 +2,11 @@
 // air-to-ground missiles, SAM launches, ground lock, CCIP and the airbase rearm. Game logic only (plain data
 // on planes, units and projectiles); installed onto Battle.prototype by battle.js.
 import * as THREE from 'three';
-import { WEAPONS, AG, ammoFor } from './weapons.js?v=108';
-import { ARSENAL } from './arsenal.js?v=108';
-import { UNIT } from './ground.js?v=108';
-import { BAY_T } from './data.js?v=108';
-import { sfx } from './audio.js?v=108';
+import { WEAPONS, AG, ammoFor } from './weapons.js?v=114';
+import { ARSENAL } from './arsenal.js?v=114';
+import { UNIT } from './ground.js?v=114';
+import { BAY_T } from './data.js?v=114';
+import { sfx } from './audio.js?v=114';
 
 const V = () => new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
@@ -186,6 +186,7 @@ export const Arms = {
     if (!u) return false;
     const d = b.dmg * (u.type === 'tank' ? .35 : .7);
     if (b.owner?.sc) b.owner.sc.gunHitsGnd++;
+    if (b.owner?.isPlayer) this.markHit(null, 'gun');
     if (!this.isHost) this.net.send({ t: 'uhit', to: this.net.room?.host, list: [[u.id, Math.round(d * 10) / 10]], by: this.ref(b.owner) });
     else if (this.ground.hurt(u, d)) this.unitKilled(u, b.owner);
     if (this.camDist(b.pos) < 1200) this.fx.hit(b.pos, ZERO);

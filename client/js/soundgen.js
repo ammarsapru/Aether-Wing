@@ -92,6 +92,18 @@ function piston(sr) {
   return rmsTo(lp(two, sr, 700).slice(x.length), .22);
 }
 
+// a heavy metal part pushed home: a short dead thud with a little grit, damped at once so nothing rings on like a
+// bell. again = further knocks [time, level, pitch ratio].
+function thunk(sr, f, again = []) {
+  const R = rng(500 + f), x = buf(sr, .4);
+  for (const [t0, lev, p] of [[0, 1, 1], ...again]) {
+    add(x, sine(sr, .2, t => f * p * (.8 + .5 * Math.exp(-t * 60))), sr, t => lev * pluck(.002, .026)(t), t0);
+    for (const [m, g] of [[2.3, .3], [3.7, .16], [5.9, .07]]) add(x, sine(sr, .08, f * p * m), sr, t => lev * g * pluck(.001, .009)(t), t0);
+    add(x, rmsTo(lp4(white(sr, .08, R), sr, 1300), .3), sr, t => lev * .8 * pluck(.001, .007)(t), t0);
+  }
+  return peakTo(fadeOut(lp(x, sr, 2200), sr, .1), .6);
+}
+
 // ---------- one-shots ----------
 const GEN = {
   jet, burner, turbine, piston,
@@ -230,17 +242,11 @@ const GEN = {
     for (const [t, g] of [[0, .5], [1.05, 1]]) { add(x, sine(sr, .3, u => 58 + 70 * Math.exp(-u * 25)), sr, u => g * pluck(.002, .06)(u), t); add(x, sine(sr, .1, 640), sr, u => .2 * g * pluck(.001, .02)(u), t); add(x, lp(blast(sr, .004), sr, 1800), sr, .5 * g, t); }
     return peakTo(fadeOut(x, sr, .1), .8);
   },
-  // workshop sounds in the hangar
-  clank(sr) {
-    const x = buf(sr, .7);
-    for (const [f, g, d] of [[196, .6, .09], [431, .5, .12], [787, .35, .1], [1319, .2, .06], [2093, .08, .03]]) add(x, sine(sr, .7, f), sr, t => g * pluck(.001, d)(t));
-    add(x, lp(blast(sr, .004), sr, 2400), sr, .9);
-    return peakTo(fadeOut(x, sr, .1), .7);
-  },
-  whoosh(sr) {
-    const R = rng(107), D = .6, e = t => Math.sin(Math.PI * t / D) ** 2;
-    return peakTo(rmsTo(bp(lp4(white(sr, D, R), sr, 1100), sr, t => 180 + 380 * e(t), 1.2), .2).map((v, i) => v * e(i / sr)), .5);
-  },
+  // a part being fitted by the player: four dull knocks of metal on metal
+  seat1: sr => thunk(sr, 210),
+  seat2: sr => thunk(sr, 165, [[.075, .4, 1.25]]),            // pushed in, then latched
+  seat3: sr => thunk(sr, 245, [[.055, .55, .9]]),
+  seat4: sr => thunk(sr, 140),
 };
 export const SOUNDS = Object.keys(GEN);
 export const render = (name, sr) => GEN[name](sr);
