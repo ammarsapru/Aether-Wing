@@ -1,31 +1,32 @@
-import { view, pt, local } from './view.js?v=111';
+import { view, pt, local } from './view.js?v=112';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=111';
-import { registerCustom, cleanCustom } from './custom.js?v=111';
+import { battleModel, useCustomModel } from './models.js?v=112';
+import { registerCustom, cleanCustom } from './custom.js?v=112';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=111';
-import { FX } from './fx.js?v=111';
-import { PlaneLOD } from './lod.js?v=111';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=111';
-import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=111';
-import { startEngine, flightAudio, machOf } from './flightaudio.js?v=111';
-import { callout, hush } from './voice.js?v=111';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=111';
-import { makeMode, botRole, seatUsed } from './modes.js?v=111';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=111';
-import { ARSENAL } from './arsenal.js?v=111';
-import { GroundForce, GroundView, PADS } from './ground.js?v=111';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=111';
-import { Landing } from './landing.js?v=111';
-import { NetSync } from './netsync.js?v=111';
-import { cmProgram, cmLength } from './cm.js?v=111';
-import { hudStyle } from './hudstyle.js?v=111';
-import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=111';
-import { engineOf } from './traits.js?v=111';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=111';
-import { MedalTracker, drawMedal } from './medals.js?v=111';
+import { World, SECTORS, SUN_DIR } from './world.js?v=112';
+import { FX } from './fx.js?v=112';
+import { PlaneLOD } from './lod.js?v=112';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=112';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=112';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=112';
+import { callout, hush } from './voice.js?v=112';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=112';
+import { makeMode, botRole, seatUsed } from './modes.js?v=112';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=112';
+import { ARSENAL } from './arsenal.js?v=112';
+import { GroundForce, GroundView, PADS } from './ground.js?v=112';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=112';
+import { Landing } from './landing.js?v=112';
+import { NetSync } from './netsync.js?v=112';
+import { cmProgram, cmLength } from './cm.js?v=112';
+import { hudStyle } from './hudstyle.js?v=112';
+import { Hud } from './hud.js?v=112';
+import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=112';
+import { engineOf } from './traits.js?v=112';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=112';
+import { MedalTracker, drawMedal } from './medals.js?v=112';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -1757,7 +1758,7 @@ export class Battle {
     // scale the whole HUD down on small screens; draw in logical units
     const k = clamp(Math.min(view.w, view.h) / 760, .5, 1);
     const W = view.w / k, H = view.h / k;
-    this.W = W; this.H = H; this.touchUI = !!this.setup.touch;
+    this.W = W; this.H = H; this.touchUI = !!this.setup.touch; this.hudK = k;
     c.setTransform(dpr * k, 0, 0, dpr * k, 0, 0); this._hudS = dpr * k;
     c.clearRect(0, 0, W, H);
     const P = this.player;
@@ -1787,7 +1788,7 @@ export class Battle {
         if (!m.behind) { c.save(); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1.6; c.beginPath(); c.arc(m.x, m.y, 9, 0, 7); c.stroke(); c.beginPath(); c.arc(m.x, m.y, 1.5, 0, 7); c.fillStyle = '#fff'; c.fill(); c.restore(); }
       }
       const fwd = V().copy(FWD).applyQuaternion(P.q);
-      const S = this.hudS?.ac === P.ac ? this.hudS : (this.hudS = { ...hudStyle(P.ac), ac: P.ac }); this._hudDt = dt;
+      const S = this.styleOf(P); this._hudDt = dt;
       // the gun cross is drawn at the target's distance when one is in gun range, so it lines up with the lead ring
       const tg = P.target?.alive && P.target.pos.distanceTo(P.pos);
       this.gunD = (this.gunD ?? 600) + (clamp(tg && tg < P.stats.pipRange ? tg : 600, 150, 1500) - (this.gunD ?? 600)) * Math.min(1, dt * 5);
@@ -2016,152 +2017,13 @@ export class Battle {
     this.drawGroundHUD(c, W, H); this.drawLandingHUD(c, W, H);
   }
 
-  // The flight symbology, drawn in the jet's own HUD style (hudstyle.js): same essentials, different cockpit.
-  flightHUD(c, W, H, P, fwd, S) {
-    const col = S.col, ca = a => hexA(col, a), R = '#ff4d5e', Y = '#ffd34d', cx = W / 2, cy = H / 2;
-    c.save(); c.strokeStyle = col; c.fillStyle = col; c.lineWidth = S.thin ? 1.1 : 1.6;
-    // combiner glass outline (none for the helmet display or a bare reflector sight)
-    if (S.frame !== 'none') {
-      const [hw, t, b] = S.frame === 'wide' ? [420, 215, 185] : S.frame === 'tall' ? [330, 260, 215] : [360, 230, 200];
-      c.save(); c.shadowBlur = 0; c.fillStyle = ca(.025); c.strokeStyle = ca(.13); c.lineWidth = 1.2;
-      c.beginPath(); c.roundRect(cx - hw, cy - t, hw * 2, t + b, S.frame === 'wide' ? 26 : 14); c.fill(); c.stroke(); c.restore();
-    }
-    const bs = this.project(tv3.copy(P.pos).addScaledVector(fwd, this.gunD ?? 600));
-    if (bs.behind) bs.x = bs.y = -1e4; // free look can put the nose behind the camera
-    const gl = P.gLoad ?? 1;
-    if (S.reticle === 'reflector') { // ring-and-bead reflector sight, the cross broken around the centre
-      c.lineWidth = 1.4; c.beginPath(); c.arc(bs.x, bs.y, 58, 0, 7); c.stroke();
-      c.globalAlpha = .6; c.beginPath(); c.arc(bs.x, bs.y, 29, 0, 7); c.stroke(); c.globalAlpha = 1;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1]]) { c.beginPath(); c.moveTo(bs.x + dx * 12, bs.y + dy * 12); c.lineTo(bs.x + dx * 74, bs.y + dy * 74); c.stroke(); }
-      c.beginPath(); c.arc(bs.x, bs.y, 2.6, 0, 7); c.fill();
-    } else if (S.reticle === 'gyro') { // gyro gunsight: a ring of diamonds that sags with the lead under G
-      const ly = bs.y + clamp(gl - 1, -2, 8) * 5, r = 40;
-      for (let i = 0; i < 6; i++) {
-        const a = i * Math.PI / 3, x = bs.x + Math.cos(a) * r, y = ly + Math.sin(a) * r;
-        c.beginPath(); c.moveTo(x, y - 5); c.lineTo(x + 4, y); c.lineTo(x, y + 5); c.lineTo(x - 4, y); c.closePath(); c.fill();
-      }
-      c.beginPath(); c.arc(bs.x, ly, 2.2, 0, 7); c.fill();
-      c.globalAlpha = .55; c.beginPath(); c.moveTo(bs.x - 8, bs.y); c.lineTo(bs.x + 8, bs.y); c.moveTo(bs.x, bs.y - 8); c.lineTo(bs.x, bs.y + 8); c.stroke(); c.globalAlpha = 1;
-    } else if (S.fam === 'western') {
-      c.beginPath(); c.arc(bs.x, bs.y, 16, 0, 7); c.stroke();
-      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; c.beginPath(); c.moveTo(bs.x + Math.cos(a) * 20, bs.y + Math.sin(a) * 20); c.lineTo(bs.x + Math.cos(a) * 28, bs.y + Math.sin(a) * 28); c.stroke(); }
-      c.beginPath(); c.arc(bs.x, bs.y, 1.5, 0, 7); c.fill();
-    } else { // eastern / helmet: a plain aircraft-datum cross
-      const s = S.fam === 'hmd' ? 6 : 10;
-      c.beginPath(); c.moveTo(bs.x - s, bs.y); c.lineTo(bs.x + s, bs.y); c.moveTo(bs.x, bs.y - s); c.lineTo(bs.x, bs.y + s); c.stroke();
-    }
-    if (S.waterline) { // the 'W' that marks where the nose points
-      c.beginPath(); c.moveTo(bs.x - 30, bs.y); c.lineTo(bs.x - 18, bs.y); c.lineTo(bs.x - 9, bs.y + 9); c.lineTo(bs.x, bs.y); c.lineTo(bs.x + 9, bs.y + 9); c.lineTo(bs.x + 18, bs.y); c.lineTo(bs.x + 30, bs.y); c.stroke();
-    }
-    // flight-path marker: where the aircraft is actually going (velocity), lags the nose by AoA/sideslip
-    let fp = null;
-    if (S.reticle !== 'reflector' && P.speed > 1) {
-      fp = this.project(tv3.copy(P.pos).addScaledVector(P.vel, 600 / P.speed));
-      if (fp.behind) fp = null;
-      else {
-        const r = S.fam === 'hmd' ? 5 : 6, wg = S.fam === 'eastern' ? 13 : 15;
-        c.beginPath(); c.arc(fp.x, fp.y, r, 0, 7);
-        c.moveTo(fp.x - r, fp.y); c.lineTo(fp.x - wg, fp.y); c.moveTo(fp.x + r, fp.y); c.lineTo(fp.x + wg, fp.y);
-        c.moveTo(fp.x, fp.y - r); c.lineTo(fp.x, fp.y - 12); c.stroke();
-      }
-    }
-    // energy caret (Rafale/Mirage style): beside the FPM, above it while accelerating, below while bleeding speed
-    const dt = Math.max(this._hudDt || .016, .001), sp0 = this._hudSp ?? P.speed;
-    this._hudAcc = (this._hudAcc ?? 0) * .9 + ((P.speed - sp0) / dt) * .1; this._hudSp = P.speed;
-    if (S.energy && fp) {
-      const y = fp.y - clamp(this._hudAcc / 9.81, -1, 1) * 22;
-      c.beginPath(); c.moveTo(fp.x - 26, y - 5); c.lineTo(fp.x - 20, y); c.lineTo(fp.x - 26, y + 5); c.stroke();
-    }
-    // pitch ladder: centred on the jet's nose and rotated to the horizon as the camera actually sees it
-    // (the chase camera lags the jet's roll, and free look turns the view away; hide it then)
-    const pitch = Math.asin(clamp(fwd.y, -1, 1)), cq = this.camera.quaternion;
-    const cr = tv1.set(1, 0, 0).applyQuaternion(cq), cu = tv2.set(0, 1, 0).applyQuaternion(cq);
-    const hd = V().set(0, 0, -1).applyQuaternion(cq).cross(UP);
-    const ladderOn = S.ladder !== 'none' && !bs.behind && Math.abs(this.lookYaw || 0) < .35 && Math.abs(this.lookPitch || 0) < .35 && hd.lengthSq() > 1e-4;
-    if (ladderOn) {
-      const hang = Math.atan2(-hd.dot(cu), hd.dot(cr)), pxPerRad = H / (this.camera.fov * Math.PI / 180);
-      c.save(); c.translate(bs.x, bs.y); c.rotate(hang); c.strokeStyle = ca(.55); c.fillStyle = ca(.72);
-      const L = S.ladder, lim = H * (L === 'hmd' ? .22 : .32);
-      for (let deg = -80; deg <= 80; deg += 10) {
-        if (L === 'horizon' && deg) continue;
-        const y = (pitch - deg * Math.PI / 180) * pxPerRad;
-        if (Math.abs(y) > lim) continue;
-        if (L === 'western') {
-          const w = deg === 0 ? 220 : 90, tk = deg > 0 ? 7 : -7;
-          c.setLineDash(deg < 0 ? [6, 5] : []);
-          c.beginPath(); c.moveTo(-w, y); c.lineTo(-40, y); c.moveTo(40, y); c.lineTo(w, y);
-          if (deg) { c.moveTo(-w, y); c.lineTo(-w, y + tk); c.moveTo(w, y); c.lineTo(w, y + tk); }
-          c.stroke();
-          if (deg) { c.fillText(deg, -w - 22, y); c.fillText(deg, w + 8, y); }
-        } else if (L === 'eastern') { // short solid bars, negatives broken in two, figures on the right only
-          if (deg === 0) { c.beginPath(); c.moveTo(-300, y); c.lineTo(-24, y); c.moveTo(24, y); c.lineTo(300, y); c.stroke(); continue; }
-          c.beginPath();
-          if (deg > 0) { c.moveTo(-70, y); c.lineTo(-30, y); c.moveTo(30, y); c.lineTo(70, y); }
-          else { c.moveTo(-70, y); c.lineTo(-56, y); c.moveTo(-44, y); c.lineTo(-30, y); c.moveTo(30, y); c.lineTo(44, y); c.moveTo(56, y); c.lineTo(70, y); }
-          c.stroke(); c.fillText(Math.abs(deg), 78, y);
-        } else if (L === 'hmd') { // sparse and thin; the horizon runs right across the view
-          c.lineWidth = 1;
-          const w = deg === 0 ? 420 : 60;
-          c.setLineDash(deg < 0 ? [4, 4] : []);
-          c.beginPath(); c.moveTo(-w, y); c.lineTo(-28, y); c.moveTo(28, y); c.lineTo(w, y); c.stroke();
-          if (deg) c.fillText(deg, w + 6, y);
-        } else { // horizon bar only
-          c.beginPath(); c.moveTo(-260, y); c.lineTo(-60, y); c.moveTo(60, y); c.lineTo(260, y); c.stroke();
-        }
-      }
-      c.setLineDash([]); c.restore();
-    }
-    // speed and altitude, in the cockpit's units
-    const kt = !S.metric, spd = Math.round(P.speed * (kt ? 1.944 : 3.6)), alt = Math.round(P.pos.y * (kt ? 3.281 : 1));
-    const su = S.cyr ? 'км/ч' : kt ? 'KT' : 'km/h', au = S.cyr ? 'м' : kt ? 'FT' : 'm';
-    const T = Math.max(216.65, 288.15 - .0065 * P.pos.y), mach = P.speed / (20.05 * Math.sqrt(T));
-    const fm = P.stats.fm, aoa = (P.aoa || 0) * 180 / Math.PI;
-    P._gmx = P.alive ? Math.max(P._gmx || 1, gl) : 1;
-    const spC = P.boosting ? Y : col, alC = P.pos.y < 300 ? R : col;
-    let gx, gy; // where the G / alpha block goes
-    c.font = '600 12px "Chakra Petch", system-ui';
-    if (S.speed === 'tape') {
-      const off = S.fam === 'hmd' ? 250 : 300;
-      this.tape(c, cx - off, cy, spd, (S.cyr ? 'V ' : 'SPD ') + su, kt ? 20 : 50, col, spC);
-      this.tape(c, cx + off, cy, alt, (S.cyr ? 'H ' : 'ALT ') + au, kt ? 500 : 100, col, alC);
-      gx = cx - off - 38; gy = cy + 134;
-    } else if (S.speed === 'box') { // ILS-style digital windows
-      const box = (x, label, val, vc) => {
-        c.save(); c.textAlign = 'center'; c.fillStyle = 'rgba(0,10,5,.6)'; c.fillRect(x - 46, cy - 150, 92, 30);
-        c.strokeStyle = vc; c.strokeRect(x - 46, cy - 150, 92, 30);
-        c.fillStyle = vc; c.font = '700 17px "Chakra Petch",system-ui'; c.fillText(val, x, cy - 134);
-        c.fillStyle = col; c.font = '600 11px "Chakra Petch",system-ui'; c.fillText(label, x, cy - 162); c.restore();
-      };
-      box(cx - 250, (S.cyr ? 'V ' : 'SPD ') + su, spd, spC); box(cx + 250, (S.cyr ? 'H ' : 'ALT ') + au, alt, alC);
-      // a short vertical scale under the altitude window: climb / sink rate
-      const vy = clamp((P.vel?.y || 0) / 100, -1, 1);
-      c.save(); c.fillStyle = ca(.5); c.fillRect(cx + 290, cy - 100, 1, 120); c.fillStyle = col;
-      c.beginPath(); c.moveTo(cx + 292, cy - 40 - vy * 60); c.lineTo(cx + 302, cy - 45 - vy * 60); c.lineTo(cx + 302, cy - 35 - vy * 60); c.fill(); c.restore();
-      gx = cx - 290; gy = cy - 100;
-    } else { // round gauges for the old sights
-      const dial = (x, label, val, frac, vc, sub) => {
-        const y = cy + 150, r = 40;
-        c.save(); c.globalAlpha = .75; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke();
-        for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5; c.beginPath(); c.moveTo(x + Math.cos(a) * (r - 6), y + Math.sin(a) * (r - 6)); c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); c.stroke(); }
-        c.globalAlpha = 1; const a = -Math.PI / 2 + frac * Math.PI * 2;
-        c.strokeStyle = vc; c.lineWidth = 2.2; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * (r - 8), y + Math.sin(a) * (r - 8)); c.stroke();
-        c.textAlign = 'center'; c.fillStyle = vc; c.font = '700 14px "Chakra Petch",system-ui'; c.fillText(val, x, y + r + 14);
-        c.fillStyle = col; c.font = '600 10px "Chakra Petch",system-ui'; c.fillText(label, x, y - r - 10);
-        if (sub) c.fillText(sub, x, y + 22); c.restore();
-      };
-      const vmax = P.ac.era === 'jet' ? (kt ? 1400 : 2600) : (kt ? 450 : 850); // (jets now reach their real top speeds, Mach 2+ up high)
-      dial(cx - 240, S.cyr ? 'СКОРОСТЬ' : 'AIRSPEED', spd, clamp(spd / vmax, 0, 1) * .9, spC, su);
-      dial(cx + 240, S.cyr ? 'ВЫСОТА' : 'ALTITUDE', alt, (alt % 1000) / 1000, alC, au + '×1000');
-      gx = cx - 280; gy = cy + 220;
-    }
-    // load factor, alpha, then the type's extras (amber near the G limit / stall)
-    c.save(); c.textAlign = 'left'; c.font = `700 ${S.thin ? 12 : 13}px "Chakra Petch",system-ui`;
-    const line = (t, cl) => { c.fillStyle = cl; c.fillText(t, gx, gy); gy += 18; };
-    line(`${S.cyr ? 'n' : 'G'} ${gl.toFixed(1)}`, gl > fm.gmax * .92 || gl < -2 ? Y : col);
-    line(`α ${aoa.toFixed(0)}°`, P.stalled ? R : aoa > fm.alphaS * 57.3 * .85 ? Y : col);
-    if (S.mach) line(`${S.cyr ? 'M' : 'M'} ${mach.toFixed(2)}`, col);
-    if (S.gmax) line(`${S.cyr ? 'n' : 'G'}max ${P._gmx.toFixed(1)}`, P._gmx > fm.gmax * .95 ? Y : col);
-    if (fm.vtol && (P.hover || P.nozT > .01)) line(`${this.inHover(P) ? 'HOVER' : 'NOZ'} ${Math.round((P.nozT ?? 0) * 90)}° · VS ${P.vel.y >= 0 ? '+' : ''}${P.vel.y.toFixed(0)}`, this.inHover(P) ? col : Y);
+  // The jet's own HUD and cockpit style (hudstyle.js), drawn by hud.js.
+  styleOf(P) { return this.hudS?.ac === P.ac ? this.hudS : (this.hudS = { ...hudStyle(P.ac), ac: P.ac }); }
+  // Flight warnings shared by every HUD: hover, stall, and what limits the turn.
+  flightCues(c, cx, cy, P, S, gl) {
+    const fm = P.stats.fm, R = '#ff4d5e', Y = '#ffd34d', col = S.col;
+    c.save(); c.textAlign = 'center'; c.font = '700 13px "Chakra Petch",system-ui';
+    if (fm.vtol && (P.hover || P.nozT > .01)) { c.fillStyle = this.inHover(P) ? col : Y; c.fillText(`${this.inHover(P) ? 'HOVER' : 'NOZ'} ${Math.round((P.nozT ?? 0) * 90)}° · VS ${P.vel.y >= 0 ? '+' : ''}${P.vel.y.toFixed(0)}`, cx, cy + 78); }
     if (P.stalled) this.blink(c, S.cyr ? 'СВАЛИВАНИЕ' : 'STALL', cx, cy + 96, R);
     else if (P.alive && P.ctl.p > .45 && !this.inHover(P)) {
       // why the nose won't come round faster: the airframe's G limit, or too little speed to make the lift
@@ -2169,40 +2031,6 @@ export class Battle {
       const why = gl > fm.gmax * .9 ? `MAX G · ${fm.gmax.toFixed(1)} G LIMIT` : P.speed < vc * .8 ? 'LOW SPEED · TOO SLOW TO PULL HARDER' : '';
       if (why) { c.textAlign = 'center'; c.fillStyle = Y; c.fillText(why, cx, cy + 96); }
     }
-    c.restore();
-    // heading scale: top, bottom (Russian ILS) or none (no heading on a reflector sight)
-    if (S.heading !== 'none') {
-      const hdg = (Math.atan2(fwd.x, fwd.z) * 180 / Math.PI + 360) % 360, bot = S.heading === 'bottom';
-      const y0 = bot ? cy + 214 : 18, hw = S.fam === 'hmd' ? 140 : 180;
-      c.save(); c.beginPath(); c.rect(cx - hw, y0, hw * 2, 34); c.clip(); c.textAlign = 'center';
-      for (let h = -60; h <= 60; h += 5) {
-        const hh = Math.round(hdg / 5) * 5 + h, x = cx + (hh - hdg) * 3, v = (hh + 360) % 360;
-        c.fillRect(x, bot ? y0 + 2 : y0 + 22, 1, v % 15 === 0 ? 10 : 5);
-        if (v % 30 === 0) c.fillText(bot ? String(v / 10).padStart(2, '0') : v === 0 ? 'N' : v === 90 ? 'W' : v === 180 ? 'S' : v === 270 ? 'E' : String(v).padStart(3, '0'), x, bot ? y0 + 24 : y0 + 10);
-      }
-      c.restore();
-      c.beginPath();
-      if (bot) { c.moveTo(cx, y0 - 2); c.lineTo(cx - 5, y0 - 10); c.lineTo(cx + 5, y0 - 10); }
-      else { c.moveTo(cx, y0 + 36); c.lineTo(cx - 5, y0 + 44); c.lineTo(cx + 5, y0 + 44); }
-      c.fill();
-    }
-    c.restore();
-    return bs;
-  }
-
-  tape(c, x, y, val, label, step, col, valCol) {
-    c.save(); c.strokeStyle = col; c.fillStyle = col; c.textAlign = 'center';
-    c.beginPath(); c.rect(x - 34, y - 110, 68, 220); c.clip();
-    for (let i = -6; i <= 6; i++) {
-      const v = Math.round(val / step) * step + i * step, yy = y - (v - val) / step * 18;
-      c.fillRect(x - 34, yy, 8, 1); c.fillRect(x + 26, yy, 8, 1);
-      if (i % 2 === 0) { c.globalAlpha = .7; c.fillText(v, x, yy); c.globalAlpha = 1; }
-    }
-    c.restore();
-    c.save(); c.textAlign = 'center';
-    c.fillStyle = 'rgba(0,10,5,.75)'; c.fillRect(x - 40, y - 14, 80, 28); c.strokeStyle = valCol; c.strokeRect(x - 40, y - 14, 80, 28);
-    c.fillStyle = valCol; c.font = '700 16px "Chakra Petch",system-ui'; c.fillText(val, x, y + 1);
-    c.font = '600 11px "Chakra Petch",system-ui'; c.fillText(label, x, y - 124);
     c.restore();
   }
 
@@ -2283,11 +2111,9 @@ export class Battle {
     const fwd = tv1.copy(FWD).applyQuaternion(P.q);
     const hdg = Math.atan2(fwd.x, fwd.z);
     const range = 6000;
+    const scope = this.styleOf(P).scope; // the jet's own radar screen or map case (hud.js)
     c.save();
-    c.fillStyle = 'rgba(4,16,12,.62)'; c.strokeStyle = 'rgba(125,255,176,.5)';
-    c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.stroke();
-    c.beginPath(); c.arc(x, y, r / 2, 0, 7); c.stroke();
-    c.beginPath(); c.arc(x, y, r, 0, 7); c.clip();
+    this.scopeCase(c, x, y, r, scope);
     const map = (wx, wz) => {
       const dx = wx - P.pos.x, dz = wz - P.pos.z;
       const cs = Math.cos(-hdg), sn = Math.sin(-hdg);
@@ -2301,10 +2127,9 @@ export class Battle {
         c.translate(x, y); c.transform(-k * cs, -k * sn, k * sn, -k * cs, 0, 0);
         c.translate(-P.pos.x - M.ext - M.gs / 2, -P.pos.z - M.ext - M.gs / 2); c.scale(M.gs, M.gs);
         c.drawImage(img, 0, 0); c.restore();
-        c.fillStyle = 'rgba(4,16,12,.18)'; c.fillRect(x - r, y - r, 2 * r, 2 * r);
-        c.strokeStyle = 'rgba(125,255,176,.35)'; c.beginPath(); c.arc(x, y, r / 2, 0, 7); c.stroke();
       }
     }
+    this.scopeFace(c, x, y, r, scope);
     this.mode.drawRadar(c, map, range, r);
     { // own airbase (rearm): pinned to the rim when out of radar range
       const B = this.ground.bases[P.team]; let [bx, by] = map(B.x, B.z); const dx = bx - x, dy = by - y, d = Math.hypot(dx, dy);
@@ -2354,30 +2179,6 @@ export class Battle {
   topKey() {
     const m = Math.max(0, this.clock);
     return `${Math.floor(m)}|${this.score[0]}|${this.score[1]}|${this.sectorOwn.map(o => (o > .99 ? 'B' : o < -.99 ? 'R' : '') + Math.round(o * 100)).join(',')}`;
-  }
-
-  drawStatus(c, x, y) {
-    const P = this.player;
-    c.save(); c.textAlign = 'left';
-    const w = 250;
-    c.fillStyle = 'rgba(4,10,18,.6)'; c.fillRect(x, y - 96, w, 96);
-    c.fillStyle = '#cfe8ff'; c.font = '700 13px "Chakra Petch",system-ui'; c.fillText(P.ac.name.toUpperCase(), x + 12, y - 80);
-    const hpf = clamp(P.hp / P.stats.hp, 0, 1);
-    c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(x + 12, y - 64, w - 24, 8);
-    c.fillStyle = hpf > .5 ? '#7dffb0' : hpf > .25 ? '#ffd34d' : '#ff4d5e'; c.fillRect(x + 12, y - 64, (w - 24) * hpf, 8);
-    c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(x + 12, y - 50, w - 24, 4);
-    c.fillStyle = '#ffb347'; c.fillRect(x + 12, y - 50, (w - 24) * P.boost, 4);
-    c.font = '600 12px "Chakra Petch",system-ui'; c.fillStyle = '#cfe8ff';
-    c.fillText(`HULL ${Math.max(0, Math.ceil(P.hp))}   ${P.ac.era === 'jet' ? 'BURNER' : 'BOOST'} ${Math.round(P.boost * 100)}%   ${P.ac.era === 'jet' ? 'CM' : 'CHAFF'} ${P.flares}${P.stats.ecm ? ' ECM' : ''}${P.radarOn === false ? '   RADAR OFF' : ''}`, x + 12, y - 34);
-    c.font = '600 11px "Chakra Petch",system-ui';
-    // weapon groups: the selected one highlighted (switch key cycles)
-    let gx = x + 12;
-    P.groups.forEach((g, i) => {
-      const n = this.groupAmmo(P, g), txt = `${i < 7 ? i + 1 + ' ' : ''}${this.groupLabel(g)} ${n}`;
-      c.fillStyle = i === P.sel ? (n > 0 ? '#ffd34d' : '#ff4d5e') : 'rgba(207,232,255,.6)';
-      c.fillText((i === P.sel ? '▸' : '') + txt, gx, y - 16); gx += c.measureText(txt).width + 18;
-    });
-    c.restore();
   }
 
   drawTop(c, W) {
@@ -2432,7 +2233,7 @@ export class Battle {
       const y = 72 + i * 17;
       c.fillStyle = m.alive ? '#7dffb0' : '#ff4d5e'; c.beginPath(); c.arc(40, y, 4, 0, 7); c.fill();
       c.fillStyle = m.isPlayer ? '#ffd34d' : '#e6f2ff'; c.font = '600 12px "Chakra Petch",system-ui';
-      c.fillText(`${m.name}  ·  ${m.ac.name}`, 52, y);
+      c.fillText(`${m.name}  ·  ${m.ac.name}`, 52, y, 152);
       c.textAlign = 'right'; c.fillText(`${m.kills}/${m.deaths}`, 234, y); c.textAlign = 'left';
     });
     c.restore();
@@ -2441,5 +2242,6 @@ export class Battle {
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
 }
 Object.assign(Battle.prototype, Arms); // weapon stores and ground attack (arms.js)
+Object.assign(Battle.prototype, Hud); // each jet's own HUD, status panel and radar case (hud.js, hudstyle.js)
 Object.assign(Battle.prototype, Landing); // gear, touchdown, rollout, takeoff, service stop (landing.js)
 for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(NetSync))) Object.defineProperty(Battle.prototype, k, d); // online sync (netsync.js)
