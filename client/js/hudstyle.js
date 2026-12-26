@@ -9,7 +9,7 @@
 //   none  no public reference for the symbology: our design, in the style of the maker's other jets
 // Speed, altitude, G and angle of attack are on screen for every aircraft. Where the real sight showed none of
 // them (all the gunsight jets), they are on cockpit dials, as in the real aircraft.
-import { nationOf } from './livery.js?v=116';
+import { nationOf } from './livery.js?v=117';
 
 // Gunsight drawings, in pixels: see OPS in hud.js.
 const dia = (n, r, z = 5, rot = 0) => ['dia', n, r, z, rot], ring = (r, dash) => ['ring', r, dash], dot = (r = 2.2) => ['dot', r],
