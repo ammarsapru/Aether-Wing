@@ -253,7 +253,7 @@ const glass = (c, x) => {
 function heading(c, x) {
   const o = x.S.hdg, { cx, cy, hdg } = x; if (o.t === 'none') return;
   const name = v => o.lab === 2 ? String(Math.round(v / 10)).padStart(2, '0') : v % 90 ? String(v).padStart(3, '0') : 'NESW'[v / 90];
-  if (o.t === 'two') { strokeText(c, String(Math.floor(hdg / 10)).padStart(2, '0'), cx, cy + o.y, 16, 'c'); return; }
+  if (o.t === 'two') { strokeText(c, String(Math.floor(hdg / 10)).padStart(2, '0'), cx, x.B.touchUI ? Math.max(cy + o.y, 114 / x.B.hudK + 14) : cy + o.y, 16, 'c'); return; }
   if (o.t === 'horizon') { // figures ride on the horizon line itself
     if (!x.ladder) { strokeText(c, String(Math.round(hdg) % 360).padStart(3, '0'), cx, 30, 14, 'c'); return; }
     c.save(); c.translate(x.bs.x, x.bs.y); c.rotate(x.hang); const y = clamp(x.pitch * x.ppr, -x.lim, x.lim);

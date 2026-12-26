@@ -3,7 +3,7 @@
 // p.landed, p.svcT (service clock) and the wheel height p.gearH / three-point pitch p.gearPitch copied from
 // the model info when the plane spawns. The rig (anim.js) draws the gear from p.gearT.
 import * as THREE from 'three';
-import { sfx } from './audio.js?v=112';
+import { sfx } from './audio.js?v=113';
 
 const clamp = THREE.MathUtils.clamp, D = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0), FWD = new THREE.Vector3(0, 0, 1);
@@ -219,45 +219,45 @@ export const Landing = {
     // gear lights
     if (gt > 0 || P.gearCmd) {
       const x = W * .5 - 150, y = H - 128;
-      c.fillStyle = gt >= 1 ? G : Y; c.fillText(gt >= 1 ? 'GEAR DOWN' : gt <= 0 ? 'GEAR UP' : 'GEAR ' + (P.gearCmd ? '▼' : '▲'), x + 26, y);
+      c.fillStyle = gt >= 1 ? G : Y; this.note(c, gt >= 1 ? 'GEAR DOWN' : gt <= 0 ? 'GEAR UP' : 'GEAR ' + (P.gearCmd ? '▼' : '▲'), x + 26, y);
       for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(x + 4 + i * 8, y, 3, 0, 7); c.fillStyle = gt >= 1 ? G : gt > 0 ? Y : 'rgba(255,255,255,.25)'; c.fill(); }
     }
     if (P.landed) {
       const x = W / 2; c.textAlign = 'center';
       c.font = '800 15px "Chakra Petch",system-ui'; c.fillStyle = G;
-      c.fillText(`${Math.round(P.speed * 3.6)} km/h${P.boosting ? ' · TAKEOFF POWER' : ''}`, x, H - 150);
+      this.note(c, `${Math.round(P.speed * 3.6)} km/h${P.boosting ? ' · TAKEOFF POWER' : ''}`, x, H - 150);
       const st = P.svcT > 0 && !P.svcDone ? this.svcStage(P) : null;
       if (st) { // service stop: stage, bar
-        const w = 220, y = H * .32;
+        const w = 220, y = this.noteY(H * .32) + 10;
         c.fillStyle = 'rgba(0,10,20,.55)'; c.fillRect(x - w / 2 - 8, y - 22, w + 16, 46);
-        c.fillStyle = G; c.fillText(`${st.name}`, x, y - 8);
+        c.fillStyle = G; this.note(c, `${st.name}`, x, y - 8);
         const tot = Math.min(1, P.svcT / SVC_T);
         c.strokeStyle = G; c.strokeRect(x - w / 2, y + 6, w, 8); c.fillRect(x - w / 2, y + 6, w * tot, 8);
-      } else if (P.boosting) c.fillText('Pull up at ' + Math.round(this.vRotate(P) * 3.6) + ' km/h', x, H * .32);
-      else if (P.svcDone) c.fillText('READY · hold BOOST, pull up at ' + Math.round(this.vRotate(P) * 3.6) + ' km/h', x, H * .32);
-      else if (P.speed > 15 && this.onStrip(P, B)) c.fillText('Hold BRAKE · slow down to rearm and get back in the fight', x, H * .32);
-      else if (!this.onStrip(P, B)) c.fillText('Enemy runway · no service here', x, H * .32);
+      } else if (P.boosting) this.note(c, 'Pull up at ' + Math.round(this.vRotate(P) * 3.6) + ' km/h', x, this.noteY(H * .32));
+      else if (P.svcDone) this.note(c, 'READY · hold BOOST, pull up at ' + Math.round(this.vRotate(P) * 3.6) + ' km/h', x, this.noteY(H * .32));
+      else if (P.speed > 15 && this.onStrip(P, B)) this.note(c, 'Hold BRAKE · slow down to rearm and get back in the fight', x, this.noteY(H * .32));
+      else if (!this.onStrip(P, B)) this.note(c, 'Enemy runway · no service here', x, this.noteY(H * .32));
       c.restore(); return;
     }
     if (!near) { c.restore(); return; }
     // approach aids: distance to the touchdown zone, glide path and centreline deviation, sink rate
     const hr = P.pos.y - (P.gearH ?? 0) - this.world.height(B.x, B.z); // above the runway, not the ground below
     const dist = R.thr - R.s, want = Math.max(0, dist) * Math.tan(GLIDE), dy = (hr - want), sink = -P.vel.y;
-    const bx = W * .5 + 170, by = H * .5;
+    const wide = W >= 1100, bx = Math.min(W * .5 + 420, W - 64), by = H * .5 - (wide ? this.touchUI ? 70 : 20 : 230); // outside the jet's own altitude read-outs, or above them on a narrow screen
     c.strokeStyle = 'rgba(125,255,176,.6)'; c.lineWidth = 1.4; c.fillStyle = G;
     c.strokeRect(bx - 40, by - 60, 80, 120); c.beginPath(); c.moveTo(bx - 40, by); c.lineTo(bx + 40, by); c.moveTo(bx, by - 60); c.lineTo(bx, by + 60); c.stroke();
     const gy = clamp(dy / 6, -55, 55), gx = clamp(R.x * R.dir / 6, -35, 35);
     c.fillStyle = Math.abs(dy) < 25 ? G : Y; c.beginPath(); c.moveTo(bx + 40, by + gy); c.lineTo(bx + 50, by + gy - 6); c.lineTo(bx + 50, by + gy + 6); c.fill();
     c.fillStyle = Math.abs(R.x) < 30 ? G : Y; c.beginPath(); c.moveTo(bx + gx, by + 60); c.lineTo(bx + gx - 6, by + 70); c.lineTo(bx + gx + 6, by + 70); c.fill();
     c.fillStyle = G; c.textAlign = 'center'; c.font = '600 11px "Chakra Petch",system-ui';
-    c.fillText('ILS', bx, by - 70); c.fillText(dist > 0 ? `${(dist / 1000).toFixed(1)} km` : 'RUNWAY', bx, by + 84);
-    c.fillText(`VS ${(-sink).toFixed(1)} m/s`, bx, by + 98);
+    this.note(c, 'ILS', bx, by - 70); this.note(c, dist > 0 ? `${(dist / 1000).toFixed(1)} km` : 'RUNWAY', bx, by + 84);
+    this.note(c, `VS ${(-sink).toFixed(1)} m/s`, bx, by + 98);
     const vApp = this.vRotate(P) * 1.25;
-    c.fillStyle = P.speed > vApp * 1.35 ? Y : G; c.fillText(`APP ${Math.round(vApp * 3.6)} km/h`, bx, by + 112);
+    c.fillStyle = P.speed > vApp * 1.35 ? Y : G; this.note(c, `APP ${Math.round(vApp * 3.6)} km/h`, bx, by + 112);
     // warnings
-    if (gt < 1 && agl < 160 && sink > 0 && dist < 4000) this.blink(c, 'GEAR!  press L', W / 2, H * .3, Rd, 20);
-    else if (agl < 60 && sink > 6.5) this.blink(c, 'SINK RATE', W / 2, H * .3, Rd, 20);
-    else if (gt >= 1 && agl < 120 && dist < 2500) { c.font = '700 13px "Chakra Petch",system-ui'; c.fillStyle = G; c.fillText('Touch down gently · under 4 m/s sink, wings level', W / 2, H * .3); }
+    if (gt < 1 && agl < 160 && sink > 0 && dist < 4000) this.blink(c, this.touchUI ? 'GEAR!  tap GEAR' : 'GEAR!  press L', W / 2, this.noteY(H * .3), Rd, 20);
+    else if (agl < 60 && sink > 6.5) this.blink(c, 'SINK RATE', W / 2, this.noteY(H * .3), Rd, 20);
+    else if (gt >= 1 && agl < 120 && dist < 2500) { c.font = '700 13px "Chakra Petch",system-ui'; c.fillStyle = G; this.note(c, 'Touch down gently · under 4 m/s sink, wings level', W / 2, this.noteY(H * .3)); }
     c.restore();
   },
 };

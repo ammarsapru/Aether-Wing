@@ -1,32 +1,32 @@
-import { view, pt, local } from './view.js?v=112';
+import { view, pt, local } from './view.js?v=113';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=112';
-import { registerCustom, cleanCustom } from './custom.js?v=112';
+import { battleModel, useCustomModel } from './models.js?v=113';
+import { registerCustom, cleanCustom } from './custom.js?v=113';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=112';
-import { FX } from './fx.js?v=112';
-import { PlaneLOD } from './lod.js?v=112';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=112';
-import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=112';
-import { startEngine, flightAudio, machOf } from './flightaudio.js?v=112';
-import { callout, hush } from './voice.js?v=112';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=112';
-import { makeMode, botRole, seatUsed } from './modes.js?v=112';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=112';
-import { ARSENAL } from './arsenal.js?v=112';
-import { GroundForce, GroundView, PADS } from './ground.js?v=112';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=112';
-import { Landing } from './landing.js?v=112';
-import { NetSync } from './netsync.js?v=112';
-import { cmProgram, cmLength } from './cm.js?v=112';
-import { hudStyle } from './hudstyle.js?v=112';
-import { Hud } from './hud.js?v=112';
-import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=112';
-import { engineOf } from './traits.js?v=112';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=112';
-import { MedalTracker, drawMedal } from './medals.js?v=112';
+import { World, SECTORS, SUN_DIR } from './world.js?v=113';
+import { FX } from './fx.js?v=113';
+import { PlaneLOD } from './lod.js?v=113';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=113';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=113';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=113';
+import { callout, hush } from './voice.js?v=113';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=113';
+import { makeMode, botRole, seatUsed } from './modes.js?v=113';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=113';
+import { ARSENAL } from './arsenal.js?v=113';
+import { GroundForce, GroundView, PADS } from './ground.js?v=113';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=113';
+import { Landing } from './landing.js?v=113';
+import { NetSync } from './netsync.js?v=113';
+import { cmProgram, cmLength } from './cm.js?v=113';
+import { hudStyle } from './hudstyle.js?v=113';
+import { Hud } from './hud.js?v=113';
+import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=113';
+import { engineOf } from './traits.js?v=113';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=113';
+import { MedalTracker, drawMedal } from './medals.js?v=113';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -1795,8 +1795,9 @@ export class Battle {
       const bs = this.flightHUD(c, W, H, P, fwd, S);
       // at the gun cross, or mid-screen when looking elsewhere
       if (this.hitMark) { const on = bs.x > 0 && bs.x < W && bs.y > 0 && bs.y < H; if (!drawHitMark(c, on ? bs.x : W / 2, on ? bs.y : H / 2, this.hitMark, dt)) this.hitMark = null; }
-      const alt = P.pos.y;
-      if (alt < 250) this.blink(c, 'PULL UP', W / 2, H / 2 + 120, R);
+      // ground ahead: less than 40 m of clearance along the flight path within 2.5 s, unless landing or hovering
+      const clr = t => P.pos.y + P.vel.y * t - this.world.height(P.pos.x + P.vel.x * t, P.pos.z + P.vel.z * t);
+      if (!P.landed && !P.gearCmd && !this.inHover(P) && Math.min(clr(0), clr(1.2), clr(2.5)) < 40) this.blink(c, 'PULL UP', W / 2, H / 2 + 120, R);
       if (P.outside) this.blink(c, 'RETURN TO COMBAT AREA', W / 2, H / 2 - 140, Y);
     }
 
@@ -1894,7 +1895,7 @@ export class Battle {
     if (this.toastMsg && this.toastMsg.t > 0) {
       this.toastMsg.t -= dt;
       c.save(); c.globalAlpha = clamp(this.toastMsg.t, 0, 1); c.font = '700 20px "Chakra Petch",system-ui'; c.textAlign = 'center';
-      c.fillStyle = this.toastMsg.kind === 'bad' ? R : this.toastMsg.kind === 'sub' ? Y : '#fff'; c.fillText(this.toastMsg.text, W / 2, H * .18); c.restore();
+      c.fillStyle = this.toastMsg.kind === 'bad' ? R : this.toastMsg.kind === 'sub' ? Y : '#fff'; this.note(c, this.toastMsg.text, W / 2, this.touchUI ? H - 90 : this.scaleTop() ? H * .35 : H * .18); c.restore();
     }
     // intro / respawn / end overlays
     c.textAlign = 'center';
@@ -2007,11 +2008,11 @@ export class Battle {
         c.globalAlpha = clamp(1.3 - d / 4000, .45, 1); c.fillStyle = R;
         c.beginPath(); c.moveTo(16, 0); c.lineTo(-8, -12); c.lineTo(-2, 0); c.lineTo(-8, 12); c.closePath(); c.fill(); c.restore();
       }
-      this.blink(c, 'MISSILE', W / 2, H * .25, R, 26);
+      const my = this.noteY(H * .25); this.blink(c, 'MISSILE', W / 2, my, R, 26);
       c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '600 12px "Chakra Petch",system-ui';
-      c.fillText(`${this._mwTTI < 10 ? this._mwTTI.toFixed(1) + ' s  ·  ' : ''}${this.touchUI ? 'BREAK TURN + CM' : `BREAK TURN + FLARES (${codeLabel(this.binds.flares[0] || this.binds.flares[1])})`}`, W / 2, H * .25 + 24);
+      this.note(c, `${this._mwTTI < 10 ? this._mwTTI.toFixed(1) + ' s  ·  ' : ''}${this.touchUI ? 'BREAK TURN + CM' : `BREAK TURN + FLARES (${codeLabel(this.binds.flares[0] || this.binds.flares[1])})`}`, W / 2, my + 24);
     } else if (this._rwr) {
-      c.fillStyle = Y; c.font = '700 14px "Chakra Petch",system-ui'; c.fillText('ENEMY LOCK', W / 2, H * .25);
+      c.fillStyle = Y; c.font = '700 14px "Chakra Petch",system-ui'; this.note(c, 'ENEMY LOCK', W / 2, this.noteY(H * .25));
     }
     c.restore();
     this.drawGroundHUD(c, W, H); this.drawLandingHUD(c, W, H);
@@ -2019,6 +2020,12 @@ export class Battle {
 
   // The jet's own HUD and cockpit style (hudstyle.js), drawn by hud.js.
   styleOf(P) { return this.hudS?.ac === P.ac ? this.hudS : (this.hudS = { ...hudStyle(P.ac), ac: P.ac }); }
+  // Does this jet keep a scale just under the score panel, where notices would sit?
+  scaleTop() { const S = this.styleOf(this.player); return S.hdg.at === 'mid' || S.spd.t === 'flank'; }
+  // Height for a centred warning: as asked, but on touch screens below the button row and any such scale.
+  noteY(y) { return this.touchUI ? Math.max(y, 114 / this.hudK + (this.scaleTop() || this.styleOf(this.player).hdg.t === 'two' ? 58 : 20)) : y; }
+  // Text with a dark edge, so it reads over snow and cloud.
+  note(c, text, x, y) { c.save(); c.shadowBlur = 0; c.lineJoin = 'round'; c.lineWidth = 3.5; c.strokeStyle = 'rgba(0,8,16,.8)'; c.strokeText(text, x, y); c.fillText(text, x, y); c.restore(); }
   // Flight warnings shared by every HUD: hover, stall, and what limits the turn.
   flightCues(c, cx, cy, P, S, gl) {
     const fm = P.stats.fm, R = '#ff4d5e', Y = '#ffd34d', col = S.col;
@@ -2036,7 +2043,7 @@ export class Battle {
 
   blink(c, text, x, y, col, size = 20) {
     if (Math.floor(this.time * 4) % 2) return;
-    c.save(); c.font = `800 ${size}px "Chakra Petch",system-ui`; c.textAlign = 'center'; c.fillStyle = col; c.shadowColor = col; c.shadowBlur = 12; c.fillText(text, x, y); c.restore();
+    c.save(); c.font = `800 ${size}px "Chakra Petch",system-ui`; c.textAlign = 'center'; c.fillStyle = col; this.note(c, text, x, y); c.restore();
   }
 
   // ---------- map ----------
