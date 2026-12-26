@@ -9,6 +9,7 @@
 //            delta (tailless delta: high instantaneous turn, bleeds energy faster),
 //            fbw (relaxed-stability fly-by-wire: quicker pitch and roll onset), heavy (big jet: slower onset),
 //            swing (variable sweep: more lift slow, less drag fast), vtol (lift fan / swivelling nozzles: hover mode)
+//            cobra (can fly Pugachev's cobra with assist off; every tvc jet can too)
 export const ENGINES = {
   turbojet: { tint: [1, .5, .22], core: [.9, .85, .7], len: .8, knots: .5, smoke: .55, noAB: true },   // Nene, Avon, Jumo: no burner
   early: { tint: [1, .46, .2], core: [.95, .85, .7], len: 1.1, knots: .9, smoke: .45 },                 // early afterburning turbojets
@@ -47,10 +48,10 @@ export const TRAITS = {
   a10: { eng: 'dry', heavy: true }, su25: { eng: 'dry', heavy: true }, harrier: { eng: 'dry', vtol: true },
   lance: { eng: 'f100', fbw: true }, f16tr: { eng: 'f110', fbw: true }, f16pk: { eng: 'f100', fbw: true },
   tejas: { eng: 'f404', delta: true, fbw: true }, thunder: { eng: 'rd93', fbw: true },
-  borei: { eng: 'al31', fbw: true }, su30: { eng: 'al31', tvc: true, heavy: true }, j11b: { eng: 'ws10', fbw: true },
+  borei: { eng: 'al31', fbw: true, cobra: true }, su30: { eng: 'al31', tvc: true, heavy: true }, j11b: { eng: 'ws10', fbw: true, cobra: true },
   rafale: { eng: 'm88', delta: true, fbw: true }, m2k: { eng: 'm53', delta: true, fbw: true }, typhoon: { eng: 'ej200', delta: true, fbw: true }, gripen: { eng: 'f404', delta: true, fbw: true },
   j10: { eng: 'al31', delta: true, fbw: true }, j10pk: { eng: 'al31', delta: true, fbw: true }, f15ex: { eng: 'f110', heavy: true, fbw: true }, f14ir: { eng: 'tf30', swing: true, heavy: true }, f5ir: { eng: 'early' }, f5fir: { eng: 'early' }, f15: { eng: 'f100', heavy: true }, f14: { eng: 'f110', swing: true, heavy: true }, f18: { eng: 'f404', fbw: true },
-  mig29: { eng: 'rd33' }, mig35: { eng: 'rd33', tvc: true, fbw: true },
+  mig29: { eng: 'rd33', cobra: true }, mig35: { eng: 'rd33', tvc: true, fbw: true },
   f35: { eng: 'f119', fbw: true }, f35b: { eng: 'f119', fbw: true, vtol: true }, wraith: { eng: 'f119', tvc: true, fbw: true }, j20: { eng: 'ws10', fbw: true }, j35: { eng: 'ws10', fbw: true },
   su35: { eng: 'al41', tvc: true, fbw: true }, su57: { eng: 'al41', tvc: true, fbw: true }, su75: { eng: 'al41', fbw: true },
   kaan: { eng: 'f110', fbw: true }, amca: { eng: 'future', fbw: true }, pfx: { eng: 'future', fbw: true },
