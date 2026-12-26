@@ -1,30 +1,30 @@
-import { view, pt, local } from './view.js?v=108';
+import { view, pt, local } from './view.js?v=109';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=108';
-import { registerCustom, cleanCustom } from './custom.js?v=108';
+import { battleModel, useCustomModel } from './models.js?v=109';
+import { registerCustom, cleanCustom } from './custom.js?v=109';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=108';
-import { FX } from './fx.js?v=108';
-import { PlaneLOD } from './lod.js?v=108';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=108';
-import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=108';
-import { startEngine, flightAudio, machOf } from './flightaudio.js?v=108';
-import { callout, hush } from './voice.js?v=108';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=108';
-import { makeMode, botRole, seatUsed } from './modes.js?v=108';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=108';
-import { ARSENAL } from './arsenal.js?v=108';
-import { GroundForce, GroundView, PADS } from './ground.js?v=108';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=108';
-import { Landing } from './landing.js?v=108';
-import { NetSync } from './netsync.js?v=108';
-import { cmProgram, cmLength } from './cm.js?v=108';
-import { hudStyle } from './hudstyle.js?v=108';
-import { engineOf } from './traits.js?v=108';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=108';
-import { MedalTracker, drawMedal } from './medals.js?v=108';
+import { World, SECTORS, SUN_DIR } from './world.js?v=109';
+import { FX } from './fx.js?v=109';
+import { PlaneLOD } from './lod.js?v=109';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=109';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=109';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=109';
+import { callout, hush } from './voice.js?v=109';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=109';
+import { makeMode, botRole, seatUsed } from './modes.js?v=109';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=109';
+import { ARSENAL } from './arsenal.js?v=109';
+import { GroundForce, GroundView, PADS } from './ground.js?v=109';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=109';
+import { Landing } from './landing.js?v=109';
+import { NetSync } from './netsync.js?v=109';
+import { cmProgram, cmLength } from './cm.js?v=109';
+import { hudStyle } from './hudstyle.js?v=109';
+import { engineOf } from './traits.js?v=109';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=109';
+import { MedalTracker, drawMedal } from './medals.js?v=109';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -381,6 +381,17 @@ export class Battle {
     const cp = Math.cos(this.aimPitch), dir = tvA.set(Math.sin(this.aimYaw) * cp, -Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cp);
     const nose = tvB.copy(FWD).applyQuaternion(p.q), a = nose.angleTo(dir);
     if (a <= AIM_LEAD || a >= 3.1) return;
+    // away from the vertical, hold the marker's sideways and up/down offsets from the nose separately, so a hard
+    // turn doesn't drag the marker up with a nose that's riding high (that turned turns into climbing spirals)
+    if (Math.abs(nose.y) < .8) {
+      let ny = Math.atan2(nose.x, nose.z), np = -Math.asin(clamp(nose.y, -1, 1));
+      const y2 = wrapPI(ny + Math.PI), p2 = wrapPI(Math.PI - np); // (the nose's yaw/pitch pair nearest the marker's)
+      if (Math.abs(wrapPI(y2 - this.aimYaw)) + Math.abs(wrapPI(p2 - this.aimPitch)) < Math.abs(wrapPI(ny - this.aimYaw)) + Math.abs(wrapPI(np - this.aimPitch))) { ny = y2; np = p2; }
+      const cy = Math.max(.2, Math.abs(Math.cos(np))), dyw = wrapPI(this.aimYaw - ny), dp = wrapPI(this.aimPitch - np);
+      this.aimYaw = wrapPI(ny + clamp(dyw, -AIM_LEAD / cy, AIM_LEAD / cy));
+      this.aimPitch = wrapPI(np + clamp(dp, -1.6 * AIM_LEAD, 1.6 * AIM_LEAD));
+      return;
+    }
     const t = AIM_LEAD / a, sa = Math.sin(a);
     nose.multiplyScalar(Math.sin((1 - t) * a) / sa).addScaledVector(dir, Math.sin(t * a) / sa).normalize();
     this.aimFromDir(nose);
@@ -391,7 +402,10 @@ export class Battle {
     const y1 = Math.atan2(n.x, n.z), p1 = -Math.asin(clamp(n.y, -1, 1));
     const y2 = wrapPI(y1 + Math.PI), p2 = wrapPI(Math.PI - p1);
     const d = (y, q) => Math.abs(wrapPI(y - (this.aimYaw ?? y1))) + Math.abs(wrapPI(q - (this.aimPitch ?? p1)));
-    if (Math.abs(n.y) > .999 || d(y1, p1) <= d(y2, p2)) { this.aimYaw = y1; this.aimPitch = p1; } else { this.aimYaw = y2; this.aimPitch = p2; }
+    if (Math.abs(n.y) > .999) { // straight up or down: the yaw means nothing, so keep it and stay on this side of the loop
+      const q = Math.cos(this.aimPitch ?? 0) < 0 ? wrapPI(Math.PI - p1) : p1; this.aimYaw ??= y1; this.aimPitch = q; return;
+    }
+    if (d(y1, p1) <= d(y2, p2)) { this.aimYaw = y1; this.aimPitch = p1; } else { this.aimYaw = y2; this.aimPitch = p2; }
   }
 
   playerControls(dt) {
