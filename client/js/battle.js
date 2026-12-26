@@ -556,7 +556,7 @@ export class Battle {
     const n0 = raw ? 1 : clamp(ly + wl * (Math.min(cg2 / Math.max(ly, .2), Math.max(ly, 1.3)) - ly), F.gmin * .5, 1.5);
     const nCmd = c.p >= 0 ? n0 + c.p * (F.gmax - n0) : n0 - c.p * (F.gmin - n0);
     const aLim = F.alphaS * (raw ? 1.2 : .97); // no AoA limiter with assistance off: you can stall it
-    const thr = F.T0 * F.shape(v) * Math.pow(rho, .7) * (boosting ? F.ab * (F.abRam ? F.abRam(v / machA(p.pos.y)) : 1) : 1) * (c.brake ? .3 : 1);
+    const thr = F.T0 * F.shape(v) * Math.pow(rho, .7) * (boosting ? F.ab * (F.abRam ? F.abRam(v / machA(p.pos.y)) : 1) : 1) * (c.brake ? .3 : 1) * (p.gearCmd && !boosting && !p.landed ? .15 : 1); // (gear down: approach power, so you can slow down for landing; BOOST for a go-around)
     // Pugachev's cobra: on cobra-capable jets (F.cobra: thrust vectoring or a famously high-AoA airframe) with the
     // limiter off (assist off), airbrake/throttle back (B) plus full aft stick (S) below ~0.75x corner speed (~480 km/h
     // at 3,000 m) the flight controls stop holding AoA and let the nose pitch past the vertical; it stays in while S is
@@ -582,7 +582,7 @@ export class Battle {
     const sw = F.swing ? clamp((v / s.speed - .55) / .3, 0, 1) : .5; // variable sweep: spread when slow, swept when fast
     if (F.swing) cl *= lerp(1.08, .93, sw);
     const sa = Math.sin(Math.min(aa, Math.PI / 2)), sS = Math.sin(F.alphaS);
-    const cd = F.CD0 * (F.wave ? waveDrag(v / machA(p.pos.y)) : 1) * (F.swing ? lerp(1.06, .86, sw) : 1) * (c.brake ? 3.6 : 1) + this.gearDrag(p) + F.Ki * cl * cl + .5 * beta * beta + (.9 + 1.4 * clamp((aa - 1.3 * F.alphaS) / .5, 0, 1)) * Math.max(0, sa * sa - sS * sS); // (deep post-stall, a cobra: the jet is a flat plate, a big air brake)
+    const cd = F.CD0 * (F.wave ? waveDrag(v / machA(p.pos.y)) : 1) * (F.swing ? lerp(1.06, .86, sw) : 1) * (c.brake ? 4.5 : 1) + this.gearDrag(p) + F.Ki * cl * cl + .5 * beta * beta + (.9 + 1.4 * clamp((aa - 1.3 * F.alphaS) / .5, 0, 1)) * Math.max(0, sa * sa - sS * sS); // (deep post-stall, a cobra: the jet is a flat plate, a big air brake)
     // --- forces (accelerations) ---
     const a = fA.set(0, -g, 0).addScaledVector(fwd, thr).addScaledVector(ld, qd * cl).addScaledVector(sd, -qd * 1.6 * beta).addScaledVector(vh, -qd * cd);
     if (F.vtol && p.nozT) a.addScaledVector(up, g * p.nozT * .8).addScaledVector(fwd, -thr * p.nozT * .7); // VTOL in transition: nozzles part-way down

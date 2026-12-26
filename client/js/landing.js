@@ -10,6 +10,8 @@ const UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0), FWD = 
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
 export const GEAR_TIME = 3.2;   // s for a full cycle
 export const GLIDE = 3 * D;      // approach path
+// jets that land with a brake chute (the real ones: MiG and Sukhoi families, Mirages, JF-17, Typhoon, J-10/J-20...)
+const CHUTE = new Set(['thunder', 'borei', 'j11b', 'su30', 'su35', 'su57', 'mig29', 'mig35', 'mig21', 'mig21b', 'mig23', 'mig27', 'mig25', 'mig31', 'su7', 'su25', 'f104', 'draken', 'lightning', 'mirage3', 'mirage5', 'mf1', 'm2k', 'tejas', 'j10', 'j20', 'j8', 'typhoon', 'jaguar', 'f4e']);
 const SVC = [['REARMING', 1.2]]; // service stop: then a respawn in the air
 export const SVC_T = SVC.reduce((a, s) => a + s[1], 0);
 
@@ -20,6 +22,17 @@ export const Landing = {
     const dir = B.z < 0 ? -1 : 1; // landing direction: from the map side toward the far end (away from the map)
     const s = (p.pos.z - B.z) * dir, x = p.pos.x - B.x;
     return { dir, s, x, thr: -B.len / 2 + 150 };
+  },
+  // brake chute: a simple canopy on risers behind the tail, shown while it streams
+  chuteMesh(p, on) {
+    if (!on) { if (p._chute) { p.mesh.remove(p._chute); p._chute = null; } return; }
+    if (p._chute) return;
+    const L = p.info.length || 14, g = new THREE.Group();
+    const can = new THREE.Mesh(new THREE.SphereGeometry(L * .22, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe8ddc8, side: THREE.DoubleSide, roughness: .9 }));
+    can.rotation.x = -Math.PI / 2; can.position.set(0, .6, -L * 1.25); g.add(can);
+    const lines = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, L * .75, 4), new THREE.MeshBasicMaterial({ color: 0x555555 }));
+    lines.rotation.x = Math.PI / 2; lines.position.set(0, .4, -L * .85); g.add(lines);
+    p.mesh.add(g); p._chute = g;
   },
   onStrip(p, B, pad = 0) { return Math.abs(p.pos.x - B.x) < B.w / 2 + 12 + pad && Math.abs(p.pos.z - B.z) < B.len / 2 + pad; },
   stripUnder(p) { for (const B of this.ground.bases) if (this.onStrip(p, B)) return B; return null; },
@@ -114,7 +127,7 @@ export const Landing = {
     if (!B || (p.gearT ?? 0) < .98) return false;
     const fwd = v1.copy(FWD).applyQuaternion(p.q), up = v2.copy(UP).applyQuaternion(p.q);
     const pitch = Math.asin(clamp(fwd.y, -1, 1)), bank = Math.atan2(v3.copy(LEFT).applyQuaternion(p.q).y, up.y);
-    const sink = -p.vel.y, head = Math.abs(Math.atan2(fwd.x, Math.abs(fwd.z)));
+    const sink = -p.vel.y, head = Math.abs(Math.atan2(fwd.x, Math.abs(fwd.z))); p.tdT = this.time; p.chuteGone = false;
     const fail = sink > 8.5 ? 'Too fast a descent' : Math.abs(bank) > 28 * D ? 'Wing tip on the runway' : pitch < -7 * D ? 'Nose first' : pitch > 24 * D ? 'Tail strike' : head > 32 * D ? 'Sideways on the runway' : null;
     if (fail) { if (p.isPlayer) this.toast(fail, 'bad'); return false; }
     p.landed = true; p.pos.y = ground + p.gearH; p.vel.y = 0; p.svcT = 0; p.svcDone = false; p.liftT = null;
@@ -156,9 +169,18 @@ export const Landing = {
     yaw += -st * clamp(1.1 - v / 70, .12, 1) * .5 * dt;
     // thrust: idle unless BOOST (takeoff power); brakes and the rolling drag
     const rho = Math.exp(-(p.pos.y - F.href) / F.H);
-    const thr = p.boosting ? F.T0 * F.shape(Math.max(v, 1)) * Math.pow(rho, .7) * F.ab : (c.p > .3 && !c.brake ? F.T0 * .55 : F.T0 * .05);
-    const brake = c.brake ? 5.2 : p.boosting || c.p > .3 ? 0 : 1.6; // wheel brakes (m/s²), light auto-brake at idle
-    const drag = rho * v * v * F.Lk * (F.CD0 * 3 + .02) + .25 + (v > .2 ? brake : 0);
+    // (taxi power on pull only at walking pace: with mouse aim the stick often sits back after touchdown, which
+    // used to put the engine at 55% and switch the auto-brake off for the whole rollout)
+    const taxi = c.p > .3 && !c.brake && v < 12;
+    const thr = p.boosting ? F.T0 * F.shape(Math.max(v, 1)) * Math.pow(rho, .7) * F.ab : (taxi ? F.T0 * .55 : F.T0 * .04);
+    const brake = c.brake ? 6.2 : p.boosting || taxi ? 0 : 2.4; // wheel brakes (m/s²), auto-brake at idle
+    // drag chute: jets that carry one stream it on the rollout (hold BRAKE, or by itself above ~200 km/h) and drop it slow
+    if (CHUTE.has(p.ac.id) || CHUTE.has(p.ac.variantOf)) {
+      if (!p.chute && !p.chuteGone && v > 45 && (c.brake || this.time - (p.tdT ?? -9) < 1.2) && !p.boosting) { p.chute = true; this.chuteMesh(p, true); if (p.isPlayer) { this.toast('Drag chute', 'sub'); sfx('chaff', .5); } }
+      if (p.chute && (v < 12 || p.boosting)) { p.chute = false; p.chuteGone = true; this.chuteMesh(p, false); }
+    }
+    const chute = p.chute ? Math.min(4.2, 3.4 * (v / 70) ** 2) : 0;
+    const drag = rho * v * v * F.Lk * (F.CD0 * (c.brake ? 6 : 3) + .02) + .25 + (v > .2 ? brake : 0) + chute;
     v = Math.max(0, v + (thr - drag) * dt);
     // pitch: three-point attitude (tail draggers) lifting to level as speed builds; nose up to rotate
     const tail = (p.gearPitch ?? 0) * (1 - clamp((v - 18) / 25, 0, 1));
