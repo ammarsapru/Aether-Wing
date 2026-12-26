@@ -1,13 +1,13 @@
-import { view, pt, local } from './view.js?v=113';
+import { view, pt, local } from './view.js?v=114';
 // Hangar scene: turntable, lighting, and the part assembly animations.
 import * as THREE from 'three';
-import { buildPart, liveryMaterials } from './models.js?v=113';
-import { resolveLivery, liveryKey } from './livery.js?v=113';
-import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=113';
-import { holoMaterial, softTexture, repaint } from './materials.js?v=113';
-import { byId, slotsFor } from './data.js?v=113';
-import { sfx } from './audio.js?v=113';
-import { buildBay, BAYS, HALL } from './hangarbay.js?v=113';
+import { buildPart, liveryMaterials } from './models.js?v=114';
+import { resolveLivery, liveryKey } from './livery.js?v=114';
+import { rigSetOpen, rigSetBay, rigSetSweep } from './anim.js?v=114';
+import { holoMaterial, softTexture, repaint } from './materials.js?v=114';
+import { byId, slotsFor } from './data.js?v=114';
+import { sfx } from './audio.js?v=114';
+import { buildBay, BAYS, HALL } from './hangarbay.js?v=114';
 
 const ease = {
   outBack: t => { const c = 1.9; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; },
@@ -177,7 +177,7 @@ export class Hangar {
   }
 
   // Build and run the full assembly sequence
-  setAircraft(id, parts, { assemble = true } = {}) {
+  setAircraft(id, parts, { assemble = true, sound = false } = {}) {
     this.id = id; this.tiers = { ...parts };
     for (const k in this.parts) this.holder.remove(this.parts[k]);
     this.parts = {};
@@ -191,7 +191,7 @@ export class Hangar {
       const g = this.makePart(slot, parts);
       this.parts[slot] = g;
       this.holder.add(g);
-      if (assemble) this.attach(g, slot, 0.15 + i * 0.2);
+      if (assemble) this.attach(g, slot, 0.15 + i * 0.2, sound);
     });
     { // stand it on its wheels on the turntable (the gear, built down, is the lowest part of the core)
       let lo = Infinity; this.parts.core.traverse(o => { if (o.isMesh && o.userData.rig) { o.geometry.computeBoundingBox(); lo = Math.min(lo, o.geometry.boundingBox.min.y); } });
@@ -241,7 +241,7 @@ export class Hangar {
   }
 
   // Animate a part flying in: hologram -> travel -> snap -> sparks
-  attach(g, slot, delay = 0) {
+  attach(g, slot, delay = 0, sound = false) {
     const from = ENTRY[slot].clone().divideScalar(this.scale);
     const holo = holoMaterial(slot === 'core' ? 0x7fe0ff : 0x4fd2ff);
     const ghosts = [];
@@ -277,7 +277,7 @@ export class Hangar {
           holo.uniforms.uFade.value = 1 - f * .6;
         } else { // snap
           const f = (t - D1 - D2) / D3;
-          if (!g.userData.snapped) { g.userData.snapped = true; this.impact(slot); g.position.set(0, 0, 0); setOpacity(1); }
+          if (!g.userData.snapped) { g.userData.snapped = true; this.impact(slot, sound); g.position.set(0, 0, 0); setOpacity(1); }
           holo.uniforms.uFade.value = (1 - f) * .4;
           const mats = g.userData.mats;
           for (const k in mats) if (mats[k].userData.uniforms) mats[k].userData.uniforms.uGlow.value = (1 - f) * 1.2;
@@ -308,8 +308,8 @@ export class Hangar {
     });
   }
 
-  impact(slot) {
-    sfx('seat');
+  impact(slot, sound) {
+    if (sound) sfx('seat');
     this.shake = .25;
     this.flash.intensity = 120;
     const p = FOCUS[slot].clone().multiplyScalar(this.scale * 2).add(this.holder.position).add(new THREE.Vector3(0, -2, 0));
@@ -330,15 +330,16 @@ export class Hangar {
     this.scene.add(ring); this.ringFx.push(ring);
   }
 
-  // Swap a part to a new tier with the full detach/attach sequence
-  swap(slot, tiers) {
+  // Swap a part to a new tier with the full detach/attach sequence. sound: the player is changing the part
+  // (assembling a jet that was picked or bought, and putting a preview back, are silent)
+  swap(slot, tiers, sound = false) {
     const old = this.parts[slot];
     this.tiers = { ...tiers };
     if (old) this.detach(old, slot);
     const g = this.makePart(slot, tiers);
     this.parts[slot] = g;
     this.holder.add(g);
-    this.attach(g, slot, 0.3);
+    this.attach(g, slot, 0.3, sound);
   }
 
   highlight(slot) {

@@ -1,5 +1,5 @@
 // Game audio: plays the rendered effects (soundgen.js), the engine and the guns, plus short cockpit and menu tones.
-import { SOUNDS, render, gunLoop, gunTail, gunFar } from './soundgen.js?v=113';
+import { SOUNDS, render, gunLoop, gunTail, gunFar } from './soundgen.js?v=114';
 
 let ctx, master, engBus, engine;
 export let muted = false;
@@ -54,9 +54,9 @@ export function sfx(name, vol = 1) {
   switch (name) {
     // ---- menus ----
     case 'click': tone(1400, .05, { type: 'square', vol: .05 * vol }); break;
-    case 'seat': { // a part seated in the hangar: a different one of four each time, and only every other part or so of a whole jet
+    case 'seat': { // the player fits a part: a different one of four each time, and only every other part or so of a whole design
       if (ctx.currentTime - seatT < .35) break;
-      seatT = ctx.currentTime; seatN = (seatN + 1 + Math.floor(Math.random() * 3)) % 4; fx('seat' + (seatN + 1), .3, { vary: .05 }); break;
+      seatT = ctx.currentTime; seatN = (seatN + 1 + Math.floor(Math.random() * 3)) % 4; fx('seat' + (seatN + 1), .3, { vary: .06 }); break;
     }
     case 'buy': tone(880, .12, { type: 'triangle', vol: .15 }); setTimeout(() => tone(1320, .2, { type: 'triangle', vol: .15 }), 90); break;
     case 'deny': tone(200, .2, { type: 'square', vol: .08 }); break;
