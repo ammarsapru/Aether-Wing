@@ -304,7 +304,7 @@ export class Battle {
         const k = .0023 * this.sens, lim = this.mouse.locked ? 400 : 60;
         const dx = clamp(e.movementX, -lim, lim) * k, dy = clamp(e.movementY, -lim, lim) * k * (this.setup.invert ? -1 : 1);
         if (this.held('freelook') || this._lookLock) { this.lookOffY -= dx; this.lookOffP = clamp(this.lookOffP + dy, -1.4, 1.4); }
-        else if (this.aimYaw != null) { this.aimYaw -= dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimPitch = wrapPI(this.aimPitch + dy); } // (no pitch stop: the view follows you over the top of a loop)
+        else if (this.aimYaw != null) { this._mdA = (this._mdA || 0) - dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimYaw -= dx * (Math.cos(this.aimPitch) < 0 ? -1 : 1); this.aimPitch = wrapPI(this.aimPitch + dy); } // (no pitch stop: the view follows you over the top of a loop)
         if (this.aimYaw != null && !this.held('freelook') && !this._lookLock) { this.clampAim(); this._lvlT = 0; } // the mouse takes over at once
         return;
       }
@@ -481,6 +481,19 @@ export class Battle {
           else if (noseY < .8) c.r = clamp(toLevel * 4, -1, 1); // (near vertical there's no horizon: the pull-out comes first)
         }
       }
+      // turn hold: once you've swung the marker into a turn, it keeps sliding round with the jet's own turn, so a
+      // banked turn carries on with the mouse still (setting: full, light = eases out, off = War Thunder style).
+      // A flick of the mouse back against the turn (or rolling out / a key) ends it.
+      const TH = { full: 1, light: .75, off: 0 }[this.setup.turnHold ?? 'full'] ?? 1, mdA = this._mdA || 0; this._mdA = 0;
+      if (TH && p.speed > 40 && Math.abs(p.vel.y) < p.speed * .8) {
+        const vy = Math.atan2(p.vel.x, p.vel.z), dY = this._thVy == null ? 0 : wrapPI(vy - this._thVy);
+        const bank = Math.abs(Math.atan2(tvA.set(1, 0, 0).applyQuaternion(p.q).y, tvB.set(0, 1, 0).applyQuaternion(p.q).y));
+        if (Math.abs(mdA) > 1e-4) { if (Math.sign(mdA) === Math.sign(dY) && Math.abs(dY) > dt * .05) this._thArm = Math.sign(dY); else if (Math.sign(mdA) !== Math.sign(dY)) this._thArm = 0; }
+        if (this._keyHeld || bank < .35 || bank > 2.8) this._thArm = 0;
+        this._mStill = Math.abs(mdA) > 1e-4 ? 0 : (this._mStill || 0) + dt; // (while the mouse is moving you aim directly: tracking a target doesn't run away)
+        if (this._thArm && this._mStill > .2 && Math.sign(dY) === this._thArm) this.aimYaw = wrapPI(this.aimYaw + dY * TH);
+        this._thVy = vy;
+      } else { this._thArm = 0; this._thVy = null; }
       this._pay = this.aimYaw; this._pap = this.aimPitch; (this._pq ||= new THREE.Quaternion()).copy(p.q);
       c.p = clamp(c.p, -1, 1); c.r = clamp(c.r, -1, 1); c.y = clamp(c.y, -1, 1);
       c.boost = this.held('boost') || !!k.ShiftRight; c.brake = this.held('brake'); c.fire = this.held('fire');
