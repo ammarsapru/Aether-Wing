@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=121';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=121';
-import { resolveLivery, liveryKey } from './livery.js?v=121';
-import { Stamper } from './decals.js?v=121';
-import { byId, defaultParts } from './data.js?v=121';
-import { storeParts, storeDims } from './storegeo.js?v=121';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=121';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=122';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=122';
+import { resolveLivery, liveryKey } from './livery.js?v=122';
+import { Stamper } from './decals.js?v=122';
+import { byId, defaultParts } from './data.js?v=122';
+import { storeParts, storeDims } from './storegeo.js?v=122';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigSplitBrake, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=122';
 
 const D = Math.PI / 180;
 
@@ -2525,6 +2525,7 @@ function buildJet(ac, parts, mats) {
     const fr = (s) => W.le0 + (W.le1 - W.le0) * ((s - W.s0) / (W.s1 - W.s0));
     const ch = (s) => W.c0 + (W.c1 - W.c0) * ((s - W.s0) / (W.s1 - W.s0));
     rigFlaperons(R, { s0: W.s0 + .2, s1: W.s1 * .7, le0: fr(W.s0 + .2) - ch(W.s0 + .2) * .8, le1: fr(W.s1 * .7) - ch(W.s1 * .7) * .78, c0: ch(W.s0 + .2) * .2, c1: ch(W.s1 * .7) * .22, t0: .07, t1: .06, y: wy(W.s0 + .2), dihedral: dh, n: 1 }, SW);
+    if (rid === 'a10' || rid === 'su25') rigSplitBrake(R, W, wy);
     const tipY = wy(W.s1), tipZ = W.le1 - W.c1 * .5;
     if (SW) { // tip lights ride on the swinging panels
       R.add('navR', at(new THREE.SphereGeometry(0.07, 6, 4), W.s1 + .03, tipY, tipZ + .3), SW[0]);

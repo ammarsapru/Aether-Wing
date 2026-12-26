@@ -9,9 +9,9 @@
 // p.ev event queue the game logic fills), so a remote (networked) plane animates the same way.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { taper, both, box, cyl, missileGeo } from './geo.js?v=121';
-import { inkMaterial } from './materials.js?v=121';
-import { BAY_T } from './data.js?v=121';
+import { taper, both, box, cyl, missileGeo } from './geo.js?v=122';
+import { inkMaterial } from './materials.js?v=122';
+import { BAY_T } from './data.js?v=122';
 
 export const RIG = { OPEN: 0, VEC: 1, STAB_L: 2, STAB_R: 3, RUD_L: 4, RUD_R: 5, CANARD: 6, AIL_L: 7, AIL_R: 8, BRAKE: 9, BAY: 10, MSL: 11, EJ: 19, SDOOR: 27, SWEEP: 29, GEAR: 30, GEARC: 31 };
 // MSL..MSL+7: per-slot missile collapse (hidden = 1); EJ..EJ+7: per-slot bay ejector / trapeze travel;
@@ -212,17 +212,47 @@ export function rigBrakes(R, id, C, top, bot) {
     }
     return 45 * D;
   }
-  if (VENTRAL.has(id) && C.fus?.length > 2) { // a ventral (belly) panel under the rear fuselage, hinged at its front edge
-    const zN = C.fus[0].z, zT = C.fus[C.fus.length - 1].z, Lf = zN - zT, z0 = zN - Lf * .56, z1 = z0 - Lf * .1, L = z0 - z1;
-    const y0 = bot(z0) + .06, y1 = bot(z1) + .06, bw = .55;
-    const p = box(bw, .03, L); p.translate(0, 0, -L / 2); p.rotateX(Math.atan2(y1 - y0, L)); p.translate(0, y0, z0);
-    R.add('metal', p, [RIG.BRAKE, V3(0, y0, z0), V3(-1, 0, 0)]);
+  if (SPLIT.has(id)) return 60 * D; // A-10, Su-25: split wingtip surfaces (built with the wings, rigSplitBrake)
+  const VP = VENTRAL[id];
+  if (VP && C.fus?.length > 2) { // a pair of belly (or spine) panels, clear of the centreline store; hinged at the front edge
+    const [fz, mode = 'bot', of = .8] = VP, zN = C.fus[0].z, zT = C.fus[C.fus.length - 1].z, Lf = zN - zT;
+    const L = Math.max(.7, Math.min(1.5, Lf * .085)) * (mode === 'top' ? 1.35 : 1), z0 = zN - Lf * fz, z1 = z0 - L;
+    const wAt = z => { const i = Math.max(0, C.fus.findIndex((s, k) => C.fus[k + 1] && z <= s.z && z >= C.fus[k + 1].z)), a = C.fus[i], b = C.fus[i + 1] ?? a; return a.w + (b.w - a.w) * (a.z - z) / ((a.z - b.z) || 1); };
+    // closed, a panel must lie wholly inside the (roughly elliptical) fuselage section: its outer edge sits at 80%
+    // of the half-width and its height is where the skin is at that edge, a little inside
+    const up = mode === 'top', w = Math.min(wAt(z0), wAt(z1)), wide = mode === 'wide';
+    let outer = w * of, inner = up ? w * .1 : Math.max(.3, outer - .5);
+    if (outer - inner < .22) inner = Math.max(w * .15, outer - .3);
+    if (wide) { inner = w + .05; outer = inner + .5; }
+    const pw = outer - inner, xc = (outer + inner) / 2, ry = wide ? .55 : Math.sqrt(1 - of * of);
+    const yAt = z => { const t = top(z), bt = bot(z), m = (t + bt) / 2, hh = (t - bt) / 2; return up ? m + hh * ry - .04 : m - hh * ry + .04; };
+    const y0 = yAt(z0), y1 = yAt(z1);
+    for (const sx of [1, -1]) {
+      const p = box(pw, .03, L); p.translate(0, 0, -L / 2); p.rotateX(Math.atan2(y1 - y0, L)); p.translate(sx * xc, y0, z0);
+      R.add('brakeIn', p, [RIG.BRAKE, V3(sx * xc, y0, z0), V3(up ? 1 : -1, 0, 0)]);
+    }
     return 50 * D;
   }
   return TOE.has(id) ? 22 * D : 0;
 }
-// jets whose real airbrake is a belly panel (or that have one the model doesn't otherwise show)
-const VENTRAL = new Set(['mig21', 'mig21b', 'mf1', 'f4e', 'mig23', 'mig27', 'mig25', 'su7', 'f104', 'hunter', 'f86', 'mig15', 'mig17', 'harrier', 'f5e', 'jaguar', 'j8', 'f100', 'mystere', 'draken', 'lightning', 'tornado', 'mirage3', 'mirage5', 'm2k', 'tejas', 'ja37', 'su25', 'a10', 'meteor']);
+// jets whose real airbrakes are fuselage panels: [distance from the nose as a fraction of the fuselage, 'bot' | 'top' | 'wide']
+// ('wide' sits under the wing roots, as on the F-4; 'top' on the spine, as on the Tejas and Tornado), and optionally
+// how far out the panel's edge reaches as a fraction of the fuselage half-width (default .8)
+const VENTRAL = { mig21: [.36], mig21b: [.36], mf1: [.5], f4e: [.52, 'wide'], mig23: [.8], mig27: [.8], mig25: [.62], su7: [.8], f104: [.78],
+  hunter: [.72], f86: [.74], mig15: [.74], mig17: [.74], harrier: [.62], f5e: [.42], jaguar: [.46], j8: [.75], f100: [.5], mystere: [.6],
+  draken: [.78], lightning: [.72], tornado: [.8, 'top'], mirage3: [.5], mirage5: [.5], m2k: [.5], tejas: [.78, 'top', .75], ja37: [.66, 'bot', .6], meteor: [.55, 'bot', .55] };
+const SPLIT = new Set(['a10', 'su25']);
+// Split wingtip airbrakes (A-10 decelerons, Su-25 tip pods): upper and lower halves open apart about their front edge.
+export function rigSplitBrake(R, W, wy) {
+  const sa = W.s1 * .72, sb = W.s1 * .95, fr = s => W.le0 + (W.le1 - W.le0) * (s - W.s0) / (W.s1 - W.s0), ch = s => W.c0 + (W.c1 - W.c0) * (s - W.s0) / (W.s1 - W.s0);
+  const hz = s => fr(s) - ch(s) * .7, cc = s => ch(s) * .28, dih = Math.atan2(wy(sb) - wy(sa), sb - sa);
+  for (const half of [1, -1]) {
+    const g = both(taper({ s0: sa, s1: sb, le0: hz(sa), le1: hz(sb), c0: cc(sa), c1: cc(sb), t0: .012, t1: .012, y: wy(sa) + half * .008, dihedral: dih, n: 1 }));
+    const a = V3(sa, wy(sa) + half * .008, hz(sa)), b = V3(sb, wy(sb) + half * .008, hz(sb)), ax = b.clone().sub(a).normalize();
+    R.add('metal', g[0], [RIG.BRAKE, a, ax.clone().multiplyScalar(half)]);
+    R.add('metal', g[1], [RIG.BRAKE, V3(-a.x, a.y, a.z), V3(ax.x, -ax.y, -ax.z).multiplyScalar(half)]);
+  }
+}
 // Weapon-bay doors. Jets with internal bays (C.bayAt: [x, y|null, z, 'main'|'side', nx, ny, depth]) get main
 // doors spanning the main-bay stations and, for 'side' stations, a door on the lower intake side hinged
 // at its upper edge. Doors sit just inside the skin when closed. Older configs: doors over 'bay' pylons.
