@@ -2,11 +2,11 @@
 // air-to-ground missiles, SAM launches, ground lock, CCIP and the airbase rearm. Game logic only (plain data
 // on planes, units and projectiles); installed onto Battle.prototype by battle.js.
 import * as THREE from 'three';
-import { WEAPONS, AG, ammoFor } from './weapons.js?v=117';
-import { ARSENAL } from './arsenal.js?v=117';
-import { UNIT } from './ground.js?v=117';
-import { BAY_T } from './data.js?v=117';
-import { sfx } from './audio.js?v=117';
+import { WEAPONS, AG, ammoFor } from './weapons.js?v=118';
+import { ARSENAL } from './arsenal.js?v=118';
+import { UNIT } from './ground.js?v=118';
+import { BAY_T } from './data.js?v=118';
+import { sfx } from './audio.js?v=118';
 
 const V = () => new THREE.Vector3();
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
@@ -127,6 +127,16 @@ export const Arms = {
   fireAG(p, g) {
     const W = WEAPONS[g];
     const target = W.glock && p.gLocked && p.gTarget?.alive ? p.gTarget : null;
+    // free-fall bombs with a ground target picked: the first press arms an automatic release (as a real jet's
+    // bombing computer does), so you only fly the fall line over the target and the bombs go at the right moment;
+    // a second press drops them at once. With no target picked they drop straight away, as before.
+    if (p.isPlayer && !p._bombGo && (g === 'bomb' || (g === 'gbu' && !target))) {
+      const T = p.gTarget?.alive ? p.gTarget : null, blast = (p.agk?.[g] ?? AGK[g]).blast ?? 55;
+      if (p.bombArm) { p.bombArm = null; }
+      else if (T && p.ccipP && Math.hypot(p.ccipP.x - T.pos.x, p.ccipP.z - T.pos.z) > blast * .4) {
+        p.bombArm = { g, T, t: 0, min: 1e9 }; this.toast('Bombs armed · fly the fall line over the target, they release by themselves', 'sub'); sfx('click'); return;
+      }
+    }
     if (g === 'agm' && !target) { if (p.isPlayer) this.toast('AGM needs a ground lock', 'bad'); return; }
     const slot = this.shot(p, g); p.ordT = .5;
     const bay = p.info.bays?.[slot];
@@ -231,7 +241,19 @@ export const Arms = {
       const sp = vel.length(); vel.y -= 9.8 * CCIP_DT; vel.addScaledVector(vel, -cd * sp * CCIP_DT); pos.addScaledVector(vel, CCIP_DT);
       if (pos.y < W.height(pos.x, pos.z)) break;
     }
-    p.ccipT = t; return (p.ccipP ??= V()).copy(pos);
+    p.ccipT = t; const out = (p.ccipP ??= V()).copy(pos);
+    const A = p.bombArm; // automatic release: drop as the fall point passes over the target
+    if (A) {
+      const K = p.agk?.[A.g] ?? AGK[A.g], blast = K.blast ?? 55;
+      A.t += this.rawDt || 1 / 60;
+      if (!A.T.alive || p.groups[p.sel] !== A.g || A.t > 30 || this.groupAmmo(p, A.g) <= 0) { p.bombArm = null; if (p.isPlayer) this.toast('Bomb release cancelled', 'sub'); }
+      else {
+        const miss = Math.hypot(out.x - A.T.pos.x, out.z - A.T.pos.z);
+        if (miss < blast * .4 || (A.min < blast * 1.1 && miss > A.min + 6)) { p.bombArm = null; p._bombGo = true; p.ordT = 0; this.fireAG(p, A.g); p._bombGo = false; }
+        A.min = Math.min(A.min, miss);
+      }
+    }
+    return out;
   },
   // Airbase: a slow low pass along your own runway repairs and rearms after a moment.
   airbase(p, dt) {
@@ -335,6 +357,21 @@ Arms.drawGroundHUD = function (c, W, H) {
   }
   if ((g === 'bomb' || (g === 'gbu' && !P.gLocked)) && P.ccipP) {
     const s = this.project(P.ccipP), bs = this.project(a2.copy(FWD).applyQuaternion(P.q).multiplyScalar(800).add(P.pos));
+    const A = P.bombArm, blast = (P.agk?.[g] ?? AGK[g])?.blast ?? 55;
+    // the bomb's fall point is often below the bottom of the screen in level flight: say where it is and what to do
+    if (s.behind || s.y > H - 30) {
+      c.fillStyle = G; c.font = '600 13px "Chakra Petch",system-ui';
+      const x = s.behind ? W / 2 : Math.min(W - 60, Math.max(60, s.x));
+      c.beginPath(); c.moveTo(x, H - 28); c.lineTo(x - 9, H - 42); c.lineTo(x + 9, H - 42); c.closePath(); c.fill();
+      this.note(c, 'BOMBS FALL BELOW · nose down to see where', x, H - 52);
+      c.font = '600 11px "Chakra Petch",system-ui';
+    }
+    if (T?.alive && !s.behind) { // fall line: put the target on it and the bombs will hit
+      const ts = this.project(a1.copy(T.pos).setY(T.pos.y + 3)), near = Math.hypot(P.ccipP.x - T.pos.x, P.ccipP.z - T.pos.z) < blast * .6;
+      if (!ts.behind) { c.strokeStyle = near ? R : (A ? Y : G); c.lineWidth = 1.4; c.beginPath(); c.moveTo(s.x, s.y); c.lineTo(ts.x, ts.y); c.stroke(); }
+      c.fillStyle = near ? R : Y;
+      this.note(c, A ? 'AUTO RELEASE ARMED · fly the circle onto the target' : near ? 'ON TARGET · release now' : `${this.touchUI ? 'tap the weapon button' : 'press ' + (this.keyName?.('missile') ?? 'the weapon key')} to arm auto release`, W / 2, H * .7);
+    }
     if (!s.behind) {
       c.strokeStyle = G; c.lineWidth = 1.6;
       if (!bs.behind) { c.setLineDash([4, 6]); c.beginPath(); c.moveTo(bs.x, bs.y); c.lineTo(s.x, s.y); c.stroke(); c.setLineDash([]); }
