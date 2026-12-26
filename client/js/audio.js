@@ -1,5 +1,5 @@
 // Game audio: plays the rendered effects (soundgen.js), the engine and the guns, plus short cockpit and menu tones.
-import { SOUNDS, render, gunLoop, gunTail, gunFar } from './soundgen.js?v=109';
+import { SOUNDS, render, gunLoop, gunTail, gunFar } from './soundgen.js?v=111';
 
 let ctx, master, engBus, engine;
 export let muted = false;
@@ -28,7 +28,7 @@ function buffer(key, make) {
 }
 const sound = name => buffer(name, sr => render(name, sr));
 
-let live = 0;
+let live = 0, seatT = -9, seatN = 0;
 // play a rendered buffer once; vary = random pitch spread, so repeats don't sound stamped out
 function play(b, vol = 1, { rate = 1, vary = .04, at = 0 } = {}) {
   if (!ctx || muted || vol < .01 || live > 28) return;
@@ -54,8 +54,10 @@ export function sfx(name, vol = 1) {
   switch (name) {
     // ---- menus ----
     case 'click': tone(1400, .05, { type: 'square', vol: .05 * vol }); break;
-    case 'whoosh': fx('whoosh', .5); break;
-    case 'clank': fx('clank', .6); break;
+    case 'seat': { // a part seated in the hangar: a different one of four each time, and only every other part or so of a whole jet
+      if (ctx.currentTime - seatT < .35) break;
+      seatT = ctx.currentTime; seatN = (seatN + 1 + Math.floor(Math.random() * 3)) % 4; fx('seat' + (seatN + 1), .3, { vary: .05 }); break;
+    }
     case 'buy': tone(880, .12, { type: 'triangle', vol: .15 }); setTimeout(() => tone(1320, .2, { type: 'triangle', vol: .15 }), 90); break;
     case 'deny': tone(200, .2, { type: 'square', vol: .08 }); break;
     case 'xp': tone(1200 + Math.random() * 400, .08, { type: 'triangle', vol: .06 }); break;

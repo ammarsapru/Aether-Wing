@@ -92,6 +92,17 @@ function piston(sr) {
   return rmsTo(lp(two, sr, 700).slice(x.length), .22);
 }
 
+// a small piece of steel tapped lightly: the overtones of a struck bar, high ones dying first, behind a tiny soft
+// contact. again = further taps [time, level, pitch ratio].
+function clink(sr, f, ring, again = []) {
+  const x = buf(sr, .6);
+  for (const [t0, lev, p] of [[0, 1, 1], ...again]) {
+    for (const [m, g, d] of [[1, .5, 1], [1.007, .25, .9], [2.756, .3, .5], [5.404, .1, .22]]) add(x, sine(sr, .45, f * p * m), sr, t => lev * g * pluck(.0015, ring * d)(t), t0);
+    add(x, sine(sr, .06, f * p * .24), sr, t => lev * .3 * pluck(.002, .012)(t), t0);
+  }
+  return peakTo(fadeOut(lp(x, sr, 5200), sr, .1), .5);
+}
+
 // ---------- one-shots ----------
 const GEN = {
   jet, burner, turbine, piston,
@@ -230,17 +241,11 @@ const GEN = {
     for (const [t, g] of [[0, .5], [1.05, 1]]) { add(x, sine(sr, .3, u => 58 + 70 * Math.exp(-u * 25)), sr, u => g * pluck(.002, .06)(u), t); add(x, sine(sr, .1, 640), sr, u => .2 * g * pluck(.001, .02)(u), t); add(x, lp(blast(sr, .004), sr, 1800), sr, .5 * g, t); }
     return peakTo(fadeOut(x, sr, .1), .8);
   },
-  // workshop sounds in the hangar
-  clank(sr) {
-    const x = buf(sr, .7);
-    for (const [f, g, d] of [[196, .6, .09], [431, .5, .12], [787, .35, .1], [1319, .2, .06], [2093, .08, .03]]) add(x, sine(sr, .7, f), sr, t => g * pluck(.001, d)(t));
-    add(x, lp(blast(sr, .004), sr, 2400), sr, .9);
-    return peakTo(fadeOut(x, sr, .1), .7);
-  },
-  whoosh(sr) {
-    const R = rng(107), D = .6, e = t => Math.sin(Math.PI * t / D) ** 2;
-    return peakTo(rmsTo(bp(lp4(white(sr, D, R), sr, 1100), sr, t => 180 + 380 * e(t), 1.2), .2).map((v, i) => v * e(i / sr)), .5);
-  },
+  // a part being seated in the hangar: four small, soft workshop sounds
+  seat1: sr => clink(sr, 1240, .075),                         // a pin dropped home
+  seat2: sr => clink(sr, 930, .1, [[.085, .45, 1.19]]),       // a clamp closing, then settling
+  seat3: sr => clink(sr, 1560, .06, [[.06, .6, .94], [.115, .4, 1.06]]), // three light ratchet clicks
+  seat4: sr => clink(sr, 690, .12, [[.11, .35, 1.9]]),        // a heavier panel latch
 };
 export const SOUNDS = Object.keys(GEN);
 export const render = (name, sr) => GEN[name](sr);
