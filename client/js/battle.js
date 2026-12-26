@@ -1,32 +1,32 @@
-import { view, pt, local } from './view.js?v=126';
+import { view, pt, local } from './view.js?v=127';
 // Team sortie, up to 20 v 20: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=126';
-import { registerCustom, cleanCustom } from './custom.js?v=126';
+import { battleModel, useCustomModel } from './models.js?v=127';
+import { registerCustom, cleanCustom } from './custom.js?v=127';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=126';
-import { FX } from './fx.js?v=126';
-import { PlaneLOD } from './lod.js?v=126';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=126';
-import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=126';
-import { startEngine, flightAudio, machOf } from './flightaudio.js?v=126';
-import { callout, hush } from './voice.js?v=126';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=126';
-import { makeMode, botRole, seatUsed } from './modes.js?v=126';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=126';
-import { ARSENAL } from './arsenal.js?v=126';
-import { GroundForce, GroundView, PADS } from './ground.js?v=126';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=126';
-import { Landing } from './landing.js?v=126';
-import { NetSync } from './netsync.js?v=126';
-import { cmProgram, cmLength } from './cm.js?v=126';
-import { hudStyle } from './hudstyle.js?v=126';
-import { Hud } from './hud.js?v=126';
-import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=126';
-import { engineOf } from './traits.js?v=126';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=126';
-import { MedalTracker, drawMedal } from './medals.js?v=126';
+import { World, SECTORS, SUN_DIR } from './world.js?v=127';
+import { FX } from './fx.js?v=127';
+import { PlaneLOD } from './lod.js?v=127';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=127';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=127';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=127';
+import { callout, hush } from './voice.js?v=127';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=127';
+import { makeMode, botRole, seatUsed } from './modes.js?v=127';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=127';
+import { ARSENAL } from './arsenal.js?v=127';
+import { GroundForce, GroundView, PADS } from './ground.js?v=127';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=127';
+import { Landing } from './landing.js?v=127';
+import { NetSync } from './netsync.js?v=127';
+import { cmProgram, cmLength } from './cm.js?v=127';
+import { hudStyle } from './hudstyle.js?v=127';
+import { Hud } from './hud.js?v=127';
+import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=127';
+import { engineOf } from './traits.js?v=127';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=127';
+import { MedalTracker, drawMedal } from './medals.js?v=127';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -52,7 +52,7 @@ const ROLL_LEAD = .1, ROLL_GAIN = 5;   // mouse-aim roll: anticipate the roll la
 const ROLL_COORD = 1;                   // share of the roll flown about the flight path (sideslip-free roll)
 const ROLL_STOP = 20;                   // stick centred: roll-rate decay (1/s, × resp; was 14: ~12 deg coasting after a key tap)
 const PITCH_LEAD = .5, PITCH_GAIN = 7.2; // AoA loop: fraction of the pitch lag anticipated (damps nose bob), gain (was 5)
-const G_ONSET = .7, ARCADE_DRAG = .015, ARCADE_G = .75; // s for the pull to build to the G limit; speed cost of the game-feel turn rate (per s, full pull); that turn rate as a share of the jet's own max-G turn rate (so each jet keeps its character)
+const CAM_LEAN = .4, G_ONSET = .7, ARCADE_DRAG = .015, ARCADE_G = .75; // s for the pull to build to the G limit; speed cost of the game-feel turn rate (per s, full pull); that turn rate as a share of the jet's own max-G turn rate (so each jet keeps its character)
 const COBRA_QN = .62, COBRA_AOA = 1.95; // cobra entry: below this fraction of corner-speed dynamic pressure; nose to ~112 deg AoA
 // flight-model scratch vectors (fly() only): body axes, velocity dir, lift/side dirs, accel, path rotation
 const fF = V(), fU = V(), fL = V(), fV = V(), fLd = V(), fSd = V(), fA = V(), fW = V(), fQ = new THREE.Quaternion(), fQ2 = new THREE.Quaternion();
@@ -1755,7 +1755,18 @@ export class Battle {
         this._ce ||= new THREE.Euler();
         // look back (hold): swing the view round behind the jet; it eases back on release
         this._lb = (this._lb || 0) + ((this.held('lookBack') ? Math.PI : 0) - (this._lb || 0)) * (1 - Math.exp(-9 * dt));
-        this._cq.setFromEuler(this._ce.set(this.camPitch * Math.cos(this._lb), this.camYaw + this._lb, 0, 'YXZ'));
+        // lean: in a hard turn the view rolls part of the way with the jet (up to CAM_LEAN of its bank, faded in
+        // with the G and out near the vertical), so a hard banked pull doesn't look like the jet crabbing sideways
+        // across a level screen; it eases in and out smoothly and is off over the top of a loop
+        { let want = 0;
+          if (this.aim && !spec && P.alive && !this._lb) {
+            this._cq.setFromEuler(this._ce.set(this.camPitch, this.camYaw, 0, 'YXZ'));
+            const ju = tv1.set(0, 1, 0).applyQuaternion(P.q), cr = tv2.set(1, 0, 0).applyQuaternion(this._cq), cu = tv3.set(0, 1, 0).applyQuaternion(this._cq);
+            const rel = Math.atan2(ju.dot(cr), ju.dot(cu)), gk = clamp(((P.gLoad ?? 1) - 2) / 4, 0, 1), vk = clamp((1.05 - Math.abs(this.camPitch)) / .35, 0, 1);
+            if (Math.abs(rel) < 1.9) want = clamp(rel * CAM_LEAN * gk * vk, -.5, .5);
+          }
+          this._lean = (this._lean || 0) + (want - (this._lean || 0)) * (1 - Math.exp(-2.5 * dt)); }
+        this._cq.setFromEuler(this._ce.set(this.camPitch * Math.cos(this._lb), this.camYaw + this._lb, this._lean, 'YXZ'));
         const R = tq2.copy(this._cq).multiply(lq);
         cam.position.copy(tv1.set(0, up, -back).applyQuaternion(R).add(P.pos));
         const gy = this.world.height(cam.position.x, cam.position.z) + 3;
