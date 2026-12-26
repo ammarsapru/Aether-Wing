@@ -39,7 +39,7 @@ const WRECK_K = {
 const FLARE_CD = .004;
 const CAM_LEAD = 0, CAM_LEAD_MAX = 0, CAM_EASE = 7; // mouse-aim chase camera: follows the jet only (never ahead of it), eased
 const AIM_LEAD = .52; // the aim point stays within ~26 deg of the nose, so the marker is always on screen
-const AIM_RUDDER = .05; // mouse aim: sideways error (rad) flown with rudder alone // flare drag: a = -cd·|v|·v
+const AIM_RUDDER = .012; // mouse aim: sideways error (rad) flown with rudder alone // flare drag: a = -cd·|v|·v
 const MATCH_TIME = 600, SCORE_TO_WIN = 110, RESPAWN = 6; // 10-minute matches
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0);
@@ -430,12 +430,16 @@ export class Battle {
         // relative to the nose, so it never pulls you back), and the mouse still moves it on top of that
         if (this._keyHeld && this._pq) { dir.applyQuaternion(tq.copy(p.q).multiply(tq2.copy(this._pq).invert())).normalize(); this.aimFromDir(tvB.copy(dir)); }
         else if (!this._keyHeld) this.aimFromNose(p);
-        c.p = pitch; c.r = roll; c.y = yaw; this._keyHeld = true;
+        c.p = pitch; c.r = roll; c.y = yaw; this._keyHeld = true; p._rudKey = !!yaw;
       }
       else {
+        p._rudKey = false;
         if (this._keyHeld) {
           // just let go of the keys: the jet carries on toward the aim point, which rode along with it
           this._keyHeld = false;
+          // if the mouse didn't move the marker away from the nose meanwhile, aim along the flight path: the nose
+          // may be yawed off it (rudder) and chasing that made the jet bank hard right after you let go
+          if (p.speed > 40 && tvA.copy(FWD).applyQuaternion(p.q).angleTo(dir) < .1) { this.aimFromDir(tvB.copy(p.vel).normalize()); const cq = Math.cos(this.aimPitch); dir.set(Math.sin(this.aimYaw) * cq, -Math.sin(this.aimPitch), Math.cos(this.aimYaw) * cq); }
           if (Math.abs(this.aimPitch) > Math.PI / 2) { this.aimYaw = wrapPI(this.aimYaw + Math.PI); this.aimPitch = wrapPI(Math.PI - this.aimPitch); }
           // (no forced roll-out or pitch limit any more: it fought the player, e.g. rolling a deliberate inverted
           // dive back upright; the instructor only levels the wings once the mouse has been still for a moment)
@@ -519,7 +523,7 @@ export class Battle {
     const auth = Math.abs(alpha) > F.alphaS * 1.15 ? Math.max(1.1, auth0) : auth0;
     w.qa += (clamp(5 * (aCmd - alpha), -auth, auth) - w.qa) * Math.min(1, dt * 10 * F.resp);
     // --- yaw: rudder → small sideslip, otherwise auto-coordinated (beta → 0) ---
-    const bCmd = c.y * .07 * clamp(qn * 2, .3, 1);
+    const bCmd = c.y * (p.isPlayer && p._rudKey ? .17 : .07) * clamp(qn * 2, .3, 1); // (Q/E: full rudder, a real yaw kick)
     w.qb += (clamp((raw ? 2 : 4) * (bCmd - beta), -auth * .5, auth * .5) - w.qb) * Math.min(1, dt * 8);
     // --- roll: authority from dynamic pressure, a little lazier past top speed ---
     const qr = rho * v * v / (F.vRoll * F.vRoll);
@@ -616,14 +620,14 @@ export class Battle {
     // reached (keying it off the lift vector left the jet flying on its back after a rolling dive onto a target).
     const q = p.q, noseY = Math.abs(2 * (q.y * q.z - q.w * q.x)), vert = noseY > .87;
     const noHz = vert && off <= .5, tw = clamp((off - .015) / .07, 0, 1);
-    const t = off > .5 || vert ? 1 : clamp(side / .2, 0, 1), lat = t * (2 - t);
+    const t = off > .5 || vert ? 1 : clamp(side / .12, 0, 1), lat = t * (2 - t);
     // while the mouse is moving, a point straight above or below the canopy is reached by holding the bank you
     // have (inverted stays inverted, a 30 deg bank stays 30 deg); the wings only come level once it's been still
-    const idle = clamp(1 - (p._aimMv || 0) / .04, 0, 1), base = toLevel * idle;
+    const idle = clamp(1.5 - (p._aimMv || 0) / .1, 0, 1), base = toLevel * idle; // (smooth, so hand tremor doesn't flip it)
     let rollErr = noHz ? toT * tw : base + wrapPI(toT - base) * lat;
     // once the flight path is near the point (within ~8 deg), roll the wings level briskly instead of letting the
     // AoA and sideslip hold a lingering bank (it took 2-3 s to roll out after a turn)
-    if (!vert && p.speed > 1) { const fe = tvB.copy(p.vel).normalize().angleTo(dir); if (fe < .14) rollErr += (toLevel - rollErr) * Math.min(1, 1.5 * (1 - fe / .14)) * clamp(1 - (p._aimMv || 0) / .04, 0, 1); } // (not while the mouse is moving: a steady sweep banked late, in a jerk)
+    if (!vert && p.speed > 1) { const fe = tvB.copy(p.vel).normalize().angleTo(dir); if (fe < .14) rollErr += (toLevel - rollErr) * Math.min(1, 1.5 * (1 - fe / .14)) * clamp(1.5 - (p._aimMv || 0) / .1, 0, 1); } // (not while the mouse is moving: a steady sweep banked late, in a jerk)
     // no over-banking in a level turn: with the point near the horizon the bank is held under ~75 deg, so the lift
     // never points below the horizon and the nose (and the camera behind it) doesn't drop into a dive mid-turn
     if (!vert && p.speed > 1) {
@@ -642,7 +646,7 @@ export class Battle {
     const pErr = off < 1.2 ? Math.atan2(d.y, Math.max(d.z, .05)) : off * clamp(Math.cos(toTgt) * 1.5 - .3, 0, 1);
     const dn = 2.1 * pErr * Math.max(v, 60) / F.g;
     c.p = clamp(dn >= 0 ? dn / (F.gmax - 1) : dn / (1 - F.gmin), -1, 1);
-    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 4, -1, 1) * (off < .3 ? 1 : .3); // (rudder only nudges: an aircraft turns by banking) // (12 made the nose twitch with every tremor)
+    c.y = clamp(-Math.atan2(d.x, Math.max(d.z, .05)) * 2, -1, 1) * (off < .08 ? 1 : .15); // (rudder only nudges: an aircraft turns by banking) // (12 made the nose twitch with every tremor)
     // energy discipline: below corner speed ease the pull; near the stall unload (same rules as the bots)
     const vs = Math.sqrt(F.g / (F.Lk * F.CLmax * rho)), e = v / (vs * Math.sqrt(F.gmax));
     // full: the instructor nurses the energy like a bot; reduced: it only eases the pull below corner speed and
@@ -651,8 +655,9 @@ export class Battle {
       if (e < 1 && c.p > 0) c.p = Math.min(c.p, clamp((e - .3) / .55, .12, 1));
       if (v < vs * 1.3) c.p = Math.min(c.p, p.vel.y > 0 ? -.15 : .1);
     } else if (this.assist === 'reduced') {
-      if (e < 1 && c.p > 0) c.p = Math.min(c.p, clamp((e - .2) / .6, .25, 1));
-      if (v < vs * 1.15) c.p = Math.min(c.p, p.vel.y > 0 ? -.1 : .15);
+      // (it used to also cut the pull below corner speed, so the same mouse move gave a sharp turn one moment
+      // and a lazy one the next: now the jet always pulls what it can, and only unloads right at the stall)
+      if (v < vs * 1.1) c.p = Math.min(c.p, p.vel.y > 0 ? -.1 : .2);
     }
     return off;
   }
@@ -1590,7 +1595,9 @@ export class Battle {
           const ty = ny + clamp(wrapPI(this.aimYaw - ny) * CAM_LEAD, -CAM_LEAD_MAX, CAM_LEAD_MAX);
           const tp = np + clamp(wrapPI(this.aimPitch - np) * CAM_LEAD, -CAM_LEAD_MAX, CAM_LEAD_MAX);
           if (this._csInit !== this._camInitId) { this._csY = ty; this._csP = tp; this._csInit = this._camInitId; }
-          const ke = 1 - Math.exp(-CAM_EASE * dt);
+          // while a flight key is held the camera lags well behind, so you see the nose swing across the screen
+          // (direct control, as in War Thunder); it catches up once you let go
+          const ke = 1 - Math.exp(-(this._keyHeld ? 1.2 : CAM_EASE) * dt);
           this._csY += wrapPI(ty - this._csY) * ke; this._csP += wrapPI(tp - this._csP) * ke;
           this.camYaw = this._csY + this.lookOffY; this.camPitch = this._csP + this.lookOffP;
         }
@@ -2102,6 +2109,12 @@ export class Battle {
     if (S.gmax) line(`${S.cyr ? 'n' : 'G'}max ${P._gmx.toFixed(1)}`, P._gmx > fm.gmax * .95 ? Y : col);
     if (fm.vtol && (P.hover || P.nozT > .01)) line(`${this.inHover(P) ? 'HOVER' : 'NOZ'} ${Math.round((P.nozT ?? 0) * 90)}° · VS ${P.vel.y >= 0 ? '+' : ''}${P.vel.y.toFixed(0)}`, this.inHover(P) ? col : Y);
     if (P.stalled) this.blink(c, S.cyr ? 'СВАЛИВАНИЕ' : 'STALL', cx, cy + 96, R);
+    else if (P.alive && P.ctl.p > .45 && !this.inHover(P)) {
+      // why the nose won't come round faster: the airframe's G limit, or too little speed to make the lift
+      const rho = Math.exp(-(P.pos.y - fm.href) / fm.H), vc = Math.sqrt(fm.g * fm.gmax / (fm.Lk * fm.CLmax * rho));
+      const why = gl > fm.gmax * .9 ? `MAX G · ${fm.gmax.toFixed(1)} G LIMIT` : P.speed < vc * .8 ? 'LOW SPEED · TOO SLOW TO PULL HARDER' : '';
+      if (why) { c.textAlign = 'center'; c.fillStyle = Y; c.fillText(why, cx, cy + 96); }
+    }
     c.restore();
     // heading scale: top, bottom (Russian ILS) or none (no heading on a reflector sight)
     if (S.heading !== 'none') {
