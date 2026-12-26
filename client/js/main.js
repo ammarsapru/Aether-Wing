@@ -1,31 +1,31 @@
-import { boardHTML } from './scoreboard.js?v=116';
+import { boardHTML } from './scoreboard.js?v=117';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=116';
-import { setStyle, inkU } from './materials.js?v=116';
-import { Hangar } from './hangar.js?v=116';
-import { Battle, makeRoster } from './battle.js?v=116';
-import { Net, DEFAULT_SERVER } from './net.js?v=116';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=116';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=116';
-import { MODES, modeInfo } from './modes.js?v=116';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=116';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=116';
-import { initAudio, sfx, setMuted, muted } from './audio.js?v=116';
-import { STAGES } from './stages.js?v=116';
-import { view, updateView } from './view.js?v=116';
-import { TouchControls, isTouch } from './touch.js?v=116';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=116';
-import { Q, setQuality, probeQuality } from './quality.js?v=116';
-import { initMusic } from './music.js?v=116';
-import { setVoice } from './voice.js?v=116';
-import { MEDALS, medalById, medalImg } from './medals.js?v=116';
-import { ratingOf, rankOf, notesOf } from './character.js?v=116';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=116';
-import { useCustomModel } from './models.js?v=116';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=116';
+import { GradePass, gradeU } from './grade.js?v=117';
+import { setStyle, inkU } from './materials.js?v=117';
+import { Hangar } from './hangar.js?v=117';
+import { Battle, makeRoster } from './battle.js?v=117';
+import { Net, DEFAULT_SERVER } from './net.js?v=117';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=117';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=117';
+import { MODES, modeInfo, TEAM_MAX, cleanSize, sideSize, seatUsed, sizeFixed } from './modes.js?v=117';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=117';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=117';
+import { initAudio, sfx, setMuted, muted } from './audio.js?v=117';
+import { STAGES } from './stages.js?v=117';
+import { view, updateView } from './view.js?v=117';
+import { TouchControls, isTouch } from './touch.js?v=117';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=117';
+import { Q, setQuality, probeQuality } from './quality.js?v=117';
+import { initMusic } from './music.js?v=117';
+import { setVoice } from './voice.js?v=117';
+import { MEDALS, medalById, medalImg } from './medals.js?v=117';
+import { ratingOf, rankOf, notesOf } from './character.js?v=117';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=117';
+import { useCustomModel } from './models.js?v=117';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=117';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -63,7 +63,7 @@ save.customs = (save.customs ?? []).map(useDesign).filter(Boolean);
 for (const id of Object.keys(save.fleet)) if (!byId(id)) delete save.fleet[id];
 if (!byId(save.current)) save.current = 'kestrel';
 save.qSel ??= save.hiq === false ? 'medium' : 'auto';
-save.modeSel ??= 'sector'; save.campaign ??= {}; save.missionSel ??= 'm1'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= true; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.assist ??= 'reduced'; save.voice ??= true; save.tracers ??= 'mix'; save.tracerCol ??= 'auto'; save.binds = bindsFrom(save.binds);
+save.modeSel ??= 'sector'; save.size = cleanSize(save.size); save.campaign ??= {}; save.missionSel ??= 'm1'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= true; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.assist ??= 'reduced'; save.voice ??= true; save.tracers ??= 'mix'; save.tracerCol ??= 'auto'; save.binds = bindsFrom(save.binds);
 // War Thunder style mouse aim becomes the default control style (once); Classic stays in Settings
 if (!save.wtMig) { save.wtMig = 1; save.ctlMode = 'aim'; save.binds = defaultBinds('aim'); }
 save.ctlMode ??= 'aim';
@@ -692,31 +692,77 @@ $('launch').addEventListener('click', () => {
 });
 let testId = null;
 
+// ---------- team sizes ----------
+// Aircraft per side, you included (save.size = [Azure, Crimson]); bots fly every seat a person doesn't. The
+// same picker sits on the Mode & map screen and in the lobby. Online the room host's numbers count.
+const SIZES = [[1, 1], [2, 2], [4, 4], [8, 8], [12, 12], [20, 20], [1, 4], [4, 8]];
+const lobbyHost = () => net?.room?.players.find(p => p.id === net.room.host)?.profile;
+// the match being set up, as modes.js wants it
+function matchSetup() {
+  const hp = net?.room ? lobbyHost() : null;
+  return hp ? { mode: hp.mode, stage: hp.stage, size: cleanSize(hp.size) } : { mode: net?.room ? onlineMode() : save.modeSel, stage: save.stageSel, mission: save.missionSel, size: save.size };
+}
+const sizeText = S => `${sideSize(S, 0)}\u00a0v\u00a0${sideSize(S, 1)}`;
+function renderSize() {
+  const S = matchSetup(), room = net?.room, n = [sideSize(S, 0), sideSize(S, 1)], fixed = sizeFixed(S.mode);
+  const people = [0, 1].map(t => room ? room.players.filter(p => p.team === t).length : t ? 0 : 1);
+  const off = fixed || (room && !net.isHost) || (mode === 'lobby' && !room && lobbyReady);
+  const bots = [0, 1].map(t => Math.max(0, n[t] - people[t])), word = k => `${k} bot${k === 1 ? '' : 's'}`;
+  const note = fixed ? (S.mode === 'duel' ? 'One on one is always 1 v 1.' : 'Campaign missions set their own numbers.')
+    : room ? `${word(bots[0])} for Azure Wing, ${word(bots[1])} for Crimson Talon.${net.isHost ? '' : ' The host picks the team sizes.'}`
+    : `${bots[0] ? `You and ${word(bots[0])}` : 'You alone'} against ${word(bots[1])}.`;
+  const step = t => `<div class="szt ${'br'[t]}"><span>${room ? ['Azure Wing', 'Crimson Talon'][t] : ['Your team', 'Enemy team'][t]}</span>
+    <button data-szt="${t}" data-d="-1" aria-label="Fewer aircraft" ${off || n[t] <= 1 ? 'disabled' : ''}>−</button><b>${n[t]}</b><button data-szt="${t}" data-d="1" aria-label="More aircraft" ${off || n[t] >= TEAM_MAX ? 'disabled' : ''}>+</button></div>`;
+  const html = `<div class="szr">${step(0)}${step(1)}<div class="szp">${SIZES.map(([a, b]) => `<button data-sz="${a},${b}" class="${a === n[0] && b === n[1] ? 'sel' : ''}" ${off ? 'disabled' : ''}>${a} v ${b}</button>`).join('')}</div></div><div class="szn">${note}</div>`;
+  for (const id of ['sizeRow', 'lobbySize']) $(id).innerHTML = html;
+}
+function setSize(s) {
+  save.size = cleanSize(s); persist(); sfx('click'); renderSize(); renderStageBtn();
+  if (mode !== 'lobby') return;
+  if (net?.room) sendProfile(); else fillLobby();
+}
+for (const id of ['sizeRow', 'lobbySize']) $(id).addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.sz) { setSize(b.dataset.sz.split(',')); return; }
+  const s = [...save.size]; s[+b.dataset.szt] += +b.dataset.d; setSize(s);
+});
+// Lobby seat grid for both sides, one row per squadron; only the seats that will be flown are shown.
+function buildSeats(S, label, text) {
+  [['teamB', 'b'], ['teamR', 'r']].forEach(([id, k], t) => {
+    $(id).innerHTML = SQUAD_NAMES.map((sq, i) => {
+      const seats = [0, 1, 2, 3].filter(m => seatUsed(S, t, i, m));
+      return seats.length ? `<div class="sq"><div class="lab"><b>${sq}</b>${label(i)}</div>${seats.map(m => `<div class="seat" data-k="${k}${i}${m}">${text}</div>`).join('')}</div>` : '';
+    }).join('');
+  });
+}
+
 function startLobby(test = null) {
-  testId = test; lobbyFull = false; lobbyReady = false; testLoad = null;
+  testId = test; lobbyReady = false; testLoad = null;
   mode = 'lobby'; show('lobby');
-  const names = [...CALLSIGNS].sort(() => Math.random() - .5);
-  const build = (team) => SQUAD_NAMES.map((sq, i) => `<div class="sq"><div class="lab"><b>${sq}</b>${STAGES[stageIdx(save.stageSel)].sectors[i]}</div>${[0, 1, 2, 3].map(m => `<div class="seat" data-k="${team}${i}${m}">Open seat</div>`).join('')}</div>`).join('');
-  $('teamB').innerHTML = build('b'); $('teamR').innerHTML = build('r');
-  renderLoadout();
+  renderLoadout(); fillLobby();
+}
+let fillT = 0;
+function fillLobby() {
+  clearInterval(fillT); lobbyFull = false;
+  const S = matchSetup(), names = [...CALLSIGNS].sort(() => Math.random() - .5), stage = STAGES[stageIdx(save.stageSel)];
+  buildSeats(S, i => stage.sectors[i], 'Open seat'); renderSize();
   const seats = [...document.querySelectorAll('#lobby .seat')];
   const me = document.querySelector('[data-k="b20"]');
   me.textContent = `${save.callsign} (you)`; me.classList.add('in', 'me');
   const others = seats.filter(s => s !== me).sort(() => Math.random() - .5);
-  const myAcT = byId(test || save.current), M = modeInfo(save.modeSel);
-  const pool = matchPool(myAcT);
+  const pool = matchPool(byId(testId || save.current)), M = modeInfo(save.modeSel);
   let i = 0;
   const MS = save.modeSel === 'mission' ? missionById(save.missionSel) : null;
-  $('lobbyTitle').textContent = MS ? `MISSION ${MISSIONS.indexOf(MS) + 1} · ${MS.title.toUpperCase()}` : `${M.name.toUpperCase()} · ${STAGES[stageIdx(save.stageSel)].name.toUpperCase()} · 20 v 20`;
+  $('lobbyTitle').textContent = `${MS ? `MISSION ${MISSIONS.indexOf(MS) + 1} · ${MS.title.toUpperCase()}` : `${M.name.toUpperCase()} · ${stage.name.toUpperCase()}`} · ${sizeText(S)}`;
   $('lobbyStatus').textContent = `Matching ${[...new Set(pool.map(a => genOf(a).name))].join(' / ')} pilots…`;
-  const iv = setInterval(() => {
+  fillT = setInterval(() => {
     for (let k = 0; k < 2 && i < others.length; k++, i++) {
       others[i].textContent = `${names[i % names.length]} · ${pool[i % pool.length].name}`;
       others[i].classList.add('in'); sfx('hover', .5);
     }
-    $('lobbyStatus').textContent = `Lobby ${i + 1} / 40 · AI pilots filling open seats`;
+    $('lobbyStatus').textContent = `Lobby ${i + 1} / ${seats.length} · AI pilots filling open seats`;
     if (i >= others.length) {
-      clearInterval(iv); lobbyFull = true;
+      clearInterval(fillT); lobbyFull = true;
       if (!lobbyReady) { $('lobbyStatus').textContent = MS ? `Briefing: ${MS.brief} Pick your loadout, then press READY.` : 'Squadrons set. Pick your loadout, then press READY.'; return; }
       countdown();
     }
@@ -775,7 +821,7 @@ function loadoutClick(e) {
   const el = e.currentTarget, swap = el.id === 'swapLoad';
   if (b.id === 'swapApply') { battle?.requestSwap({ ac: save.current, parts: myAc().eq, load: curLoad(), pick: curPick(), livery: liveryOf(save.current), custom: designOf(save.current) }); sfx('buy'); renderSwap(); return; }
   if (b.id === 'readyBtn' && net?.room) { onlineReady(); return; }
-  if (b.id === 'readyBtn') { lobbyReady = true; sfx('buy'); renderLoadout(); if (lobbyFull) countdown(); else $('lobbyStatus').textContent = 'Ready. Waiting for the lobby to fill…'; return; }
+  if (b.id === 'readyBtn') { if (lobbyReady) return; lobbyReady = true; sfx('buy'); renderLoadout(); renderSize(); if (lobbyFull) countdown(); else $('lobbyStatus').textContent = 'Ready. Waiting for the lobby to fill…'; return; }
   const ac = byId(testId || save.current), f = testId ? (save.fleet[testId] ??= { eq: loadoutParts(), own: {} }) : myAc(), w = b.dataset.w;
   const load = curLoad();
   if (load[+b.dataset.k] === w) { // already fitted: switch to the next model of this type
@@ -864,7 +910,7 @@ function beginBattle() {
     $('help').style.display = 'block';
   }
   const online = netMatch; netMatch = null;
-  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, livery: liveryOf(testId || save.current), custom: designOf(testId || save.current), invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, assist: save.assist, gAssist: !!save.gAssist, tracers: save.tracers, tracerCol: save.tracerCol, onTracers: v => { save.tracers = v; persist(); }, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, pick: curPick(), load: curLoad() }, endBattle);
+  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, livery: liveryOf(testId || save.current), custom: designOf(testId || save.current), invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, assist: save.assist, gAssist: !!save.gAssist, tracers: save.tracers, tracerCol: save.tracerCol, onTracers: v => { save.tracers = v; persist(); }, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, size: save.size, pick: curPick(), load: curLoad() }, endBattle);
   battle.resize(view.w, view.h);
   renderer.shadowMap.enabled = false;
 }
@@ -1078,7 +1124,7 @@ let net = null, netMatch = null;
 const onlineMode = () => (save.modeSel === 'mission' ? 'sector' : save.modeSel);
 function myProfile() {
   const ac = save.current, f = save.fleet[ac];
-  return { ac, parts: f.eq, load: curLoad(), pick: pickFor(byId(ac), f.eq, f.pick), livery: liveryOf(ac), custom: designOf(ac), ready: lobbyReady, mode: onlineMode(), stage: save.stageSel };
+  return { ac, parts: f.eq, load: curLoad(), pick: pickFor(byId(ac), f.eq, f.pick), livery: liveryOf(ac), custom: designOf(ac), ready: lobbyReady, mode: onlineMode(), stage: save.stageSel, size: save.size };
 }
 function sendProfile() { net?.profile(myProfile()); }
 $('onlineBtn').addEventListener('click', () => {
@@ -1148,8 +1194,6 @@ $('netJoin').addEventListener('click', async () => {
 });
 function openOnlineLobby() {
   testId = null; lobbyReady = false; testLoad = null;
-  const build = (team) => SQUAD_NAMES.map((sq, i) => `<div class="sq"><div class="lab"><b>${sq}</b>Squadron ${i + 1}</div>${[0, 1, 2, 3].map(m => `<div class="seat" data-k="${team}${i}${m}">AI pilot</div>`).join('')}</div>`).join('');
-  $('teamB').innerHTML = build('b'); $('teamR').innerHTML = build('r');
   mode = 'lobby'; show('lobby'); $('lobby').classList.add('online');
   sendProfile(); renderLoadout(); renderOnlineLobby();
 }
@@ -1164,17 +1208,22 @@ function onlineReady() {
   if (waiting.length) { $('lobbyStatus').textContent = `Waiting for ${waiting.map(p => p.name).join(', ')} to press READY`; sfx('click'); return; }
   const P = net.room.players.find(p => p.id === net.id).profile;
   const S = { mode: P.mode, stage: P.stage };
+  S.size = roomSize({ ...S, size: cleanSize(P.size) });
   const humans = net.room.players.filter(p => p.profile).map(p => ({ id: p.id, team: p.team, name: p.name, ac: p.profile.ac, parts: p.profile.parts, load: p.profile.load, pick: p.profile.pick, livery: cleanLivery(p.profile.livery), custom: p.profile.custom ?? null }));
   humans.sort((a, b) => (b.id === net.id) - (a.id === net.id)); // the host's aircraft sets the bots' tier
   net.start({ mode: S.mode, stage: S.stage, roster: makeRoster(S, humans) });
 }
+// a side is never smaller than the people on it
+const roomSize = S => [0, 1].map(t => Math.min(TEAM_MAX, Math.max(sideSize(S, t), net.room.players.filter(p => p.team === t).length)));
 function renderOnlineLobby() {
   const R = net?.room; if (!R) return;
   const host = R.players.find(p => p.id === R.host), hp = host?.profile;
   $('lobbyTitle').textContent = `ROOM ${R.code} · ${modeInfo(hp?.mode ?? 'sector').name.toUpperCase()} · ${STAGES[stageIdx(hp?.stage ?? 'valley')].name.toUpperCase()}`;
   $('lobbyStatus').textContent = (net.isHost ? `You host. Share the code ${R.code}. Press START MATCH when everyone is READY.` : `Room ${R.code} · ${host?.name ?? 'host'} starts the match when everyone is READY.`) + ' Click a seat on either side to switch teams; bots fill the rest.';
-  const seats = [...document.querySelectorAll('#lobby .seat')];
-  for (const s of seats) { s.textContent = 'AI pilot'; s.className = 'seat in'; }
+  const S = matchSetup(), size = roomSize(S);
+  $('lobbyTitle').textContent += ` · ${size[0]}\u00a0v\u00a0${size[1]}`;
+  buildSeats({ mode: 'sector', size }, i => `Squadron ${i + 1}`, 'AI pilot'); renderSize();
+  for (const s of document.querySelectorAll('#lobby .seat')) s.classList.add('in');
   const ord = [2, 1, 3, 0, 4];
   for (const t of [0, 1]) R.players.filter(p => p.team === t).forEach((p, i) => {
     const el = document.querySelector(`[data-k="${'br'[t]}${ord[(i >> 2) % 5]}${i & 3}"]`); if (!el) return;
@@ -1211,14 +1260,15 @@ const stageIdx = id => Math.max(0, STAGES.findIndex(s => s.id === id));
 const swatch = s => `linear-gradient(180deg, ${s.swatch[0]} 0%, ${s.swatch[1]} 55%, ${s.swatch[2]} 56%, ${s.swatch[2]} 100%)`;
 function renderStageBtn() {
   const i = stageIdx(save.stageSel), s = STAGES[i];
-  $('stageLbl').textContent = save.modeSel === 'mission' ? `Mission ${MISSIONS.indexOf(missionById(save.missionSel)) + 1} · ${missionById(save.missionSel).title}` : `${modeInfo(save.modeSel).short} · ${s.name}`;
+  $('stageLbl').textContent = save.modeSel === 'mission' ? `Mission ${MISSIONS.indexOf(missionById(save.missionSel)) + 1} · ${missionById(save.missionSel).title}` : `${modeInfo(save.modeSel).short} · ${s.name} · ${sizeText({ mode: save.modeSel, size: save.size })}`;
   $('stageSw').style.background = swatch(s);
 }
 function renderStages() {
   $('campList').innerHTML = `<div class="sec-h">Campaign · offline missions</div><div class="camp">${MISSIONS.map((m, i) => {
     const open = missionOpen(save, i), done = !!save.campaign[m.id], sel = save.modeSel === 'mission' && save.missionSel === m.id;
     return `<button class="mcard ms ${sel ? 'sel' : ''} ${done ? 'done' : ''}" data-ms="${m.id}" ${open ? '' : 'disabled'}><b>${i + 1}. ${esc(m.title)}${done ? ' ✓' : ''}</b><span>${open ? esc(m.brief) : 'Complete the previous mission to unlock.'}</span><i>${esc(STAGES[stageIdx(m.stage)].name)} · ${m.wing} v ${m.enemy}</i></button>`;
-  }).join('')}</div><div class="sec-h">Online-style matches · 20 v 20</div>`;
+  }).join('')}</div><div class="sec-h">Online-style matches</div>`;
+  renderSize();
   $('modeList').innerHTML = MODES.filter(m => !m.hidden).map(m => `<button class="mcard ${m.id === save.modeSel ? 'sel' : ''}" data-mode="${m.id}"><b>${esc(m.name)}</b><span>${esc(m.blurb)}</span></button>`).join('');
   // real-world theatres first and always open; the fantasy stages keep their unlock ladder
   const card = (s, i) => {
