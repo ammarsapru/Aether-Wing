@@ -156,10 +156,13 @@ export function gateGeo(w, h, d, holes, segs = 10) {
 }
 
 // ---------- materials ----------
-function windowShader(m, night) {
+// pal.winDay: how dark the windows read by day (default .68); pal.winStyle 1: storey bands kept far away, cool-tinted
+// panes and 3.5 m mullions on glass (default 0 keeps the original look exactly)
+function windowShader(m, night, pal = {}, glass = false) {
   m.userData.uNight = { value: night };
+  const uDay = { value: pal.winDay ?? .68 }, uStyle = { value: pal.winStyle ?? 0 }, uGlass = { value: glass ? 1 : 0 };
   m.onBeforeCompile = sh => {
-    sh.uniforms.uNight = m.userData.uNight;
+    sh.uniforms.uNight = m.userData.uNight; sh.uniforms.uWinDay = uDay; sh.uniforms.uWinStyle = uStyle; sh.uniforms.uGlass = uGlass;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 wq = vec4(transformed, 1.0); mat3 nm = mat3(modelMatrix);
@@ -167,20 +170,22 @@ function windowShader(m, night) {
           wq = instanceMatrix * wq; nm = nm * mat3(instanceMatrix);
         #endif
         vWP = (modelMatrix * wq).xyz; vWN = normalize(nm * objectNormal);`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uNight;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uNight; uniform float uWinDay; uniform float uWinStyle; uniform float uGlass;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         vec3 an = abs(vWN);
         if (an.y < 0.5) {
           float u = an.x > an.z ? vWP.z : vWP.x;
-          vec2 g = vec2(u / 7.0, vWP.y / 4.6);
+          vec2 g = vec2(u / mix(7.0, mix(7.0, 3.5, uGlass), uWinStyle), vWP.y / 4.6);
           vec2 f = fract(g), id = floor(g);
           float fw = max(fwidth(g.x), fwidth(g.y));
           float win = step(0.16, f.x) * step(f.x, 0.84) * step(0.2, f.y) * step(f.y, 0.86);
-          float far = smoothstep(0.1, 0.3, fw);
+          float far = mix(smoothstep(0.1, 0.3, fw), smoothstep(0.25, 0.6, fw), uWinStyle);
           float rnd = fract(sin(dot(id + floor(vWP.xz / 40.0) * 7.0, vec2(12.9898, 78.233))) * 43758.5453);
           float lit = mix(win * step(0.5, rnd), 0.16, far);
-          win = mix(win, 0.5, far);
-          diffuseColor.rgb *= mix(1.0, 0.68, win);
+          float band = step(0.2, f.y) * step(f.y, 0.86) * 0.72; // the storeys as stripes when the windows blur
+          win = mix(win, mix(0.5, mix(band, 0.5, smoothstep(0.35, 0.7, fwidth(g.y))), uWinStyle), far);
+          diffuseColor.rgb *= mix(1.0, uWinDay, win);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.38, 0.46), win * 0.45 * uWinStyle * (1.0 - uNight));
           // mostly warm interiors, some cool office light; far away the blend of both
           vec3 wc = mix(vec3(1.0, 0.74, 0.4), vec3(0.62, 0.8, 1.0), mix(step(0.82, rnd), 0.3, far));
           totalEmissiveRadiance += lit * uNight * wc * 0.8;
@@ -189,13 +194,13 @@ function windowShader(m, night) {
   m.customProgramCacheKey = () => 'win';
   return m;
 }
-function makeMats(night) {
+function makeMats(night, pal = {}) {
   const std = o => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .85, metalness: 0, ...o });
   return {
     stone: std({ roughness: .92 }),
     rock: std({ roughness: 1, flatShading: true }),
-    building: windowShader(std({ roughness: .6, metalness: .15 }), night),
-    glass: windowShader(std({ roughness: .22, metalness: .55, envMapIntensity: 1.2 }), night),
+    building: windowShader(std({ roughness: .6, metalness: .15 }), night, pal),
+    glass: windowShader(std({ roughness: .22, metalness: .55, envMapIntensity: 1.2 }), night, pal, true),
     metal: std({ roughness: .4, metalness: .7 }),
     gold: std({ roughness: .3, metalness: 1, color: 0xffd27a }),
     leaf: std({ roughness: .95 }),
@@ -217,7 +222,7 @@ export class World {
     this.stage = STAGES.find(s => s.id === stageId) || STAGES[0];
     const P = this.pal = this.def.pal;
     SUN_DIR.set(...P.sun).normalize();
-    this.mats = makeMats(P.night || 0);
+    this.mats = makeMats(P.night || 0, P);
     this.batches = new Map(); this.culled = [];
     this.colliders = []; this.grid = new Map(); this.dyn = [];
     this.anims = [];
@@ -446,7 +451,7 @@ export class World {
         if (!g) continue;
         if (!g.attributes.normal) g.computeVertexNormals();
         const mat = this.mats[b.mat].clone();
-        if (b.mat === 'building' || b.mat === 'glass') windowShader(mat, this.pal.night || 0);
+        if (b.mat === 'building' || b.mat === 'glass') windowShader(mat, this.pal.night || 0, this.pal, b.mat === 'glass');
         if (hasCol) mat.vertexColors = true; else mat.color.set(b.color);
         this.scene.add(new THREE.Mesh(g, mat));
         continue;
