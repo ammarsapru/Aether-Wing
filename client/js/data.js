@@ -1,8 +1,8 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=106';
-import { airframeOf } from './airframes.js?v=106';
-import { COMBAT } from './combat.js?v=106';
+import { traitsOf } from './traits.js?v=107';
+import { airframeOf } from './airframes.js?v=107';
+import { COMBAT } from './combat.js?v=107';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.
@@ -824,7 +824,7 @@ export function flightModel(ac, s) {
 //   scale thrust (accel), lift (turn) and roll as before. Heavier jets answer the stick more slowly.
 const RHO0 = 1.06; // kg/m³ at the reference combat altitude
 const FM_TOP = 7000; // m: the top of the game's airspace
-const FM_MARGIN = 1.2; // solve a little past the real figure: speed creeps up near the top, so this lets a jet get there
+const FM_MARGIN = 1.25; // solve a little past the real figure: speed creeps up near the top, so this lets a jet get there
 export const machA = y => 20.05 * Math.sqrt(Math.max(216.65, 288.15 - .0065 * y)); // speed of sound, m/s
 // zero-lift drag multiplier against Mach: flat subsonic, a rise through the sound barrier (enough that dry thrust stalls
 // near Mach 1 and only the afterburner goes through), then easing so a jet keeps accelerating toward Mach 2
@@ -843,7 +843,7 @@ function realFlightModel(ac, s, R) {
   const CLmax = R.cl * up.l, alphaS = R.aoa * Math.PI / 180, CLa = CLmax / alphaS;
   const gmax = Math.min(R.g + 1, R.g * Math.pow(up.l, .6));
   const T0 = R.Td * 1000 / R.m * up.t, ab = Math.max(1.1, R.T / R.Td); // (no afterburner: boost is a short over-rev)
-  const shape = () => 1, abRam = M => 1 + .5 * M; // dry thrust flat with speed; the afterburner gains from ram air
+  const shape = () => 1, abRam = M => 1 + .6 * Math.max(0, M - .5); // dry thrust flat with speed; the afterburner gains from ram air past Mach .5 (so turning fights use the real static thrust)
   // real top speed: 'Mach 2.05' is reached on afterburner at the top of the game's airspace (7,000 m), where
   // the air is thin; lower down the same jet is slower, as in reality. Past Mach ~0.85 wave drag climbs steeply
   // (the transonic drag rise), so a jet needs its afterburner to go supersonic and the last tenths come slowly.
