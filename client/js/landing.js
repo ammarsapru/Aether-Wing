@@ -3,7 +3,7 @@
 // p.landed, p.svcT (service clock) and the wheel height p.gearH / three-point pitch p.gearPitch copied from
 // the model info when the plane spawns. The rig (anim.js) draws the gear from p.gearT.
 import * as THREE from 'three';
-import { sfx } from './audio.js?v=102';
+import { sfx } from './audio.js?v=103';
 
 const clamp = THREE.MathUtils.clamp, D = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0), LEFT = new THREE.Vector3(1, 0, 0), FWD = new THREE.Vector3(0, 0, 1);
@@ -29,7 +29,7 @@ export const Landing = {
     if (!p.alive) return;
     if (p.landed && p.gearCmd) { this.toast('Gear stays down on the ground', 'bad'); return; }
     p.gearCmd = !p.gearCmd; p.gearManualT = this.time;
-    this.toast(p.gearCmd ? 'Gear DOWN' : 'Gear UP', 'sub'); sfx('click');
+    this.toast(p.gearCmd ? 'Gear DOWN' : 'Gear UP', 'sub'); sfx('gear');
   },
   // every frame for every plane (local and remote): drive the gear toward the command
   gearStep(p, dt) {
@@ -39,12 +39,12 @@ export const Landing = {
     // auto gear: lowered on a slow, low approach to your own runway, raised after a climb-out
     const B = this.ground.bases[p.team], R = this.runwayFrame(p, B), agl = p.pos.y - this.world.height(p.pos.x, p.pos.z);
     const manual = this.time - (p.gearManualT ?? -99) < 25;
-    if (!p.gearCmd && !manual && this.inHover(p) && agl < 80) { p.gearCmd = true; this.toast('Gear DOWN (auto) · sink with BRAKE to land', 'sub'); sfx('click'); }
+    if (!p.gearCmd && !manual && this.inHover(p) && agl < 80) { p.gearCmd = true; this.toast('Gear DOWN (auto) · sink with BRAKE to land', 'sub'); sfx('gear'); }
     if (!p.gearCmd && !manual && R.s < B.len / 2 && R.s > -7000 && Math.abs(R.x) < 900 && agl < 420 && p.vel.y < 1 && p.speed < p.stats.speed * .62) {
-      p.gearCmd = true; this.toast('Gear DOWN (auto) · land on the runway to refuel, repair and rearm', 'sub'); sfx('click');
+      p.gearCmd = true; this.toast('Gear DOWN (auto) · land on the runway to refuel, repair and rearm', 'sub'); sfx('gear');
     }
     if (p.gearCmd && !manual && agl > 250 && p.vel.y > 2 && p.speed > this.vRotate(p) * 1.15 && p.liftT != null && this.time - p.liftT < 30) {
-      p.gearCmd = false; p.liftT = null; this.toast('Gear UP', 'sub'); sfx('click');
+      p.gearCmd = false; p.liftT = null; this.toast('Gear UP', 'sub'); sfx('gear');
     }
   },
   // ---------- VTOL (F-35B, Harrier): hover mode ----------

@@ -1,7 +1,7 @@
 // Cockpit voice warning system ("Betty"): short spoken callouts through the browser's speech engine.
 // Presentation only, so nothing here touches game state. Higher-priority calls cut off lower ones and
 // each phrase has its own cooldown so the cockpit never chatters.
-import { muted } from './audio.js?v=102';
+import { muted } from './audio.js?v=103';
 
 const SAY = {
   //            English                    Russian (eastern jets, when a Russian voice exists)   priority  cooldown s
@@ -18,6 +18,8 @@ const SAY = {
   damage:     ['Warning. Damage.',         'Внимание. Повреждение.',           4, 8],
   critical:   ['Warning. Critical damage.', 'Внимание. Критическое повреждение.', 5, 10],
   locked:     ['Target locked.',           'Захват.',                          1, 3],
+  mach1:      ['Mach one.',                'Мах один.',                        1, 5],
+  mach2:      ['Mach two.',                'Мах два.',                         1, 5],
   splash:     ['Splash.',                  'Цель поражена.',                   1, 2],
   ammo:       ['Missiles empty.',          'Ракеты израсходованы.',            1, 15],
   area:       ['Return to combat area.',   'Вернитесь в зону боя.',            2, 12],

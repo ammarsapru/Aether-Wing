@@ -1,29 +1,30 @@
-import { view, pt, local } from './view.js?v=102';
+import { view, pt, local } from './view.js?v=103';
 // 20 v 20 sortie: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=102';
-import { registerCustom, cleanCustom } from './custom.js?v=102';
+import { battleModel, useCustomModel } from './models.js?v=103';
+import { registerCustom, cleanCustom } from './custom.js?v=103';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=102';
-import { FX } from './fx.js?v=102';
-import { PlaneLOD } from './lod.js?v=102';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=102';
-import { sfx, engineSound, engineUpdate, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=102';
-import { callout, hush } from './voice.js?v=102';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=102';
-import { makeMode, botRole, seatUsed } from './modes.js?v=102';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=102';
-import { ARSENAL } from './arsenal.js?v=102';
-import { GroundForce, GroundView, PADS } from './ground.js?v=102';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=102';
-import { Landing } from './landing.js?v=102';
-import { NetSync } from './netsync.js?v=102';
-import { cmProgram, cmLength } from './cm.js?v=102';
-import { hudStyle } from './hudstyle.js?v=102';
-import { engineOf } from './traits.js?v=102';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=102';
-import { MedalTracker, drawMedal } from './medals.js?v=102';
+import { World, SECTORS, SUN_DIR } from './world.js?v=103';
+import { FX } from './fx.js?v=103';
+import { PlaneLOD } from './lod.js?v=103';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T } from './data.js?v=103';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=103';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=103';
+import { callout, hush } from './voice.js?v=103';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=103';
+import { makeMode, botRole, seatUsed } from './modes.js?v=103';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=103';
+import { ARSENAL } from './arsenal.js?v=103';
+import { GroundForce, GroundView, PADS } from './ground.js?v=103';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=103';
+import { Landing } from './landing.js?v=103';
+import { NetSync } from './netsync.js?v=103';
+import { cmProgram, cmLength } from './cm.js?v=103';
+import { hudStyle } from './hudstyle.js?v=103';
+import { engineOf } from './traits.js?v=103';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=103';
+import { MedalTracker, drawMedal } from './medals.js?v=103';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -158,7 +159,7 @@ export class Battle {
     this.mode = makeMode(setup.mode || 'sector', this); // rules: scoring, respawns, end of match, AI goals
     this.groundView = new GroundView(this.scene, this.ground); // render side
     this.bind(); this.netInit();
-    engineSound(true, byId(setup.aircraft).era);
+    startEngine(byId(setup.aircraft));
   }
 
   // ---------- setup ----------
@@ -959,7 +960,7 @@ export class Battle {
     if (jet && target && !target.isUnit) m.tgt0 = target;
     if (jet && target?.isPlayer) { sfx('launchWarn'); this.say('missile'); }
     this.missiles.push(m); this.netSendFire(m, jet ? w.cls : 'RKT');
-    if (p.isPlayer) sfx('missile'); else if (this.camDist(pos) < 1500) sfx('missile', .3);
+    { const s = jet ? 'missile' : 'rocket', d = this.camDist(pos); if (p.isPlayer) sfx(s); else if (d < 1500) sfx(s, .45 * (1 - d / 1500)); }
   }
 
   dropFlares(p) {
@@ -1435,7 +1436,7 @@ export class Battle {
     this.groundView.update(dt, this.camera);
     this.fx.tracers(this.bullets, this.camera.position);
     this.fx.update(dt, this.camera);
-    engineUpdate(P.alive ? (P.ctl.boost ? 1 : .7) : 0, P.speed / P.stats.speed, P.boosting);
+    flightAudio(this);
     // threat audio: missile warning beeps faster as impact nears; RWR chirp while an enemy holds a lock on us
     const rwr0 = this._rwrAny; this._rwrAny = P.alive && (this.planes.some(e => e.alive && e.team !== P.team && e.target === P && e.locked) || this.ground.units.some(u => u.alive && u.target === P && u.locked));
     if (this._rwrAny && !rwr0) { sfx('rwrSpike'); this.say('spike'); }
@@ -1491,8 +1492,9 @@ export class Battle {
       this.fx.smoke.emit(pos, tv2.copy(p.vel).multiplyScalar(.1), { life: 2.2, size: 4, grow: 10, c0: hpf < .3 ? [.1, .1, .1, .8] : [.6, .6, .6, .5], c1: [.5, .5, .5, 0] });
       if (hpf < .3) this.fx.glow.emit(pos, V(), { life: .15, size: 6, c0: [3, 1.5, .4, 1], c1: [1, .2, 0, 0] });
     }
-    // anime shock ring when breaking through top speed on boost
-    if (p.boosting && p.speed > p.stats.speed * 1.08 && !p._sonic) {
+    // anime shock ring when a jet goes through Mach 1 (its sound is in flightaudio.js), or a prop passes its top speed on boost
+    const jet = p.ac.era === 'jet';
+    if (!p._sonic && (jet ? machOf(p) >= 1 : p.boosting && p.speed > p.stats.speed * 1.08)) {
       p._sonic = true;
       const f = tv1.copy(FWD).applyQuaternion(p.q), r = tv2.copy(LEFT).applyQuaternion(p.q), u = tv3.copy(UP).applyQuaternion(p.q);
       for (let i = 0; i < 48; i++) {
@@ -1500,9 +1502,9 @@ export class Battle {
         const dir = V().addScaledVector(r, Math.cos(a)).addScaledVector(u, Math.sin(a));
         this.fx.glow.emit(V().copy(p.pos).addScaledVector(f, -p.info.length * .2), dir.multiplyScalar(60).addScaledVector(p.vel, .7), { life: .6, size: 5, grow: 8, drag: 2, c0: [1.4, 1.6, 2, .8], c1: [1, 1, 1, 0] });
       }
-      if (p.isPlayer) { sfx('boom', .35); this.camShake = Math.max(this.camShake, .25); }
+      if (p.isPlayer) { this.camShake = Math.max(this.camShake, .25); }
     }
-    if (p.speed < p.stats.speed * .98) p._sonic = false;
+    if (jet ? machOf(p) < .95 : p.speed < p.stats.speed * .98) p._sonic = false;
     // boosting prop gets glowing exhaust
     // (afterburner glow now lives in the plume shader, see fx.updateFlame)
   }
@@ -1627,20 +1629,6 @@ export class Battle {
     cam.updateProjectionMatrix();
     const Pl = this.player;
     Pl.mesh.visible = Pl.alive || Pl.dying > 0 ? this.camMode !== 1 || !Pl.alive || !!spec : false;
-  }
-
-  // The mood the soundtrack follows (score.js): plain numbers read from the match, nothing else.
-  musicState() {
-    const P = this.player, live = this.state === 'live';
-    let dn = 1e9; if (P.alive) for (const e of this.planes) if (e.alive && e.team !== P.team) dn = Math.min(dn, e.pos.distanceToSquared(P.pos));
-    dn = Math.sqrt(dn);
-    const prox = 1 - clamp((dn - 900) / 5000, 0, 1), tgt = P.target?.alive && P.target.pos.distanceTo(P.pos) < 3000 ? .15 : 0;
-    this._mBump = Math.max(0, (this._mBump ?? 0) - (this.rawDt ?? .016) * .08);
-    if (P.ctl?.fire) this._mBump = Math.max(this._mBump, .2);
-    if ((this._mHp ?? P.hp) > P.hp) this._mBump = Math.max(this._mBump, .3); this._mHp = P.hp;
-    const I = live ? clamp(.22 + .5 * prox + tgt + this._mBump, 0, 1) : this.state === 'intro' ? .2 : .15;
-    const D = !P.alive || !live ? 0 : this._mwarn ? 1 : this._rwr || this._rwrAny ? .6 : P.hp < P.stats.hp * .3 ? .45 : 0;
-    return { scene: 'battle', I, D, alive: P.alive, kills: this.stats.kills, over: this.state === 'over', win: !!this.win, era: P.ac.era === 'jet' ? 'jet' : 'prop' };
   }
 
   // cockpit voice: language follows the jet's HUD (Russian cockpits speak Russian when a Russian voice is installed)
