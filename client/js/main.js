@@ -37,6 +37,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const FREE = (() => { try { return new URLSearchParams(location.search).has('free') || localStorage.getItem('aetherwing-mode') === 'free'; } catch { return false; } })();
 const SAVE_KEY = FREE ? 'aetherwing-free-v1' : 'aetherwing-save-v1';
 const fresh = () => ({
+  tracers: 'mix', tracerCol: 'auto',
   xp: 0, credits: 0, current: 'kestrel', callsign: 'Ace', invert: false, hiq: true, style: true, gfx: 2, stageSel: 'valley', stageMax: 0, matches: 0, wins: 0, kills: 0,
   fleet: { kestrel: newKit('kestrel') }, medals: {},
 });
@@ -62,7 +63,7 @@ save.customs = (save.customs ?? []).map(useDesign).filter(Boolean);
 for (const id of Object.keys(save.fleet)) if (!byId(id)) delete save.fleet[id];
 if (!byId(save.current)) save.current = 'kestrel';
 save.qSel ??= save.hiq === false ? 'medium' : 'auto';
-save.modeSel ??= 'sector'; save.campaign ??= {}; save.missionSel ??= 'm1'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= true; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.assist ??= 'reduced'; save.voice ??= true; save.binds = bindsFrom(save.binds);
+save.modeSel ??= 'sector'; save.campaign ??= {}; save.missionSel ??= 'm1'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= true; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.assist ??= 'reduced'; save.voice ??= true; save.tracers ??= 'mix'; save.tracerCol ??= 'auto'; save.binds = bindsFrom(save.binds);
 // War Thunder style mouse aim becomes the default control style (once); Classic stays in Settings
 if (!save.wtMig) { save.wtMig = 1; save.ctlMode = 'aim'; save.binds = defaultBinds('aim'); }
 save.ctlMode ??= 'aim';
@@ -662,10 +663,10 @@ $('tabFleet').addEventListener('click', () => { if (ui.tab === 'fleet') return; 
 $('favBtn').addEventListener('click', () => { const id = viewingId(); if (save.fleet[id]) toggleFav(id); });
 $('muteBtn').addEventListener('click', () => { initAudio(); setMuted(!muted); renderTop(); });
 $('medalBtn').addEventListener('click', openMedals);
-$('setBtn').addEventListener('click', () => { $('callsign').value = save.callsign; $('invert').checked = save.invert; $('quality').value = save.qSel; $('perfOn').checked = !!save.perfHud; $('styleOn').checked = save.style; $('sens').value = save.sens; $('mouseLook').checked = save.mouseLook; $('ctlMode').value = save.ctlMode; $('assist').value = save.assist; $('gAssist').checked = !!save.gAssist; $('voiceOn').checked = save.voice !== false; $('settings').classList.add('on'); });
+$('setBtn').addEventListener('click', () => { $('callsign').value = save.callsign; $('invert').checked = save.invert; $('quality').value = save.qSel; $('perfOn').checked = !!save.perfHud; $('styleOn').checked = save.style; $('sens').value = save.sens; $('mouseLook').checked = save.mouseLook; $('ctlMode').value = save.ctlMode; $('assist').value = save.assist; $('gAssist').checked = !!save.gAssist; $('voiceOn').checked = save.voice !== false; $('tracers').value = save.tracers; $('tracerCol').value = save.tracerCol; $('settings').classList.add('on'); });
 $('setClose').addEventListener('click', () => {
   save.callsign = ($('callsign').value.trim() || 'Ace').slice(0, 12); save.invert = $('invert').checked; save.qSel = $('quality').value; save.perfHud = $('perfOn').checked; showPerf(save.perfHud); save.style = $('styleOn').checked; save.sens = +$('sens').value || 1; if ($('ctlMode').value !== save.ctlMode) { save.ctlMode = $('ctlMode').value; save.binds = defaultBinds(save.ctlMode); }
-  save.mouseLook = $('mouseLook').checked; save.assist = $('assist').value; save.arcade = save.assist === 'full'; save.gAssist = $('gAssist').checked; save.voice = $('voiceOn').checked; setVoice(save.voice); setStyle(save.style);
+  save.mouseLook = $('mouseLook').checked; save.assist = $('assist').value; save.arcade = save.assist === 'full'; save.gAssist = $('gAssist').checked; save.voice = $('voiceOn').checked; save.tracers = $('tracers').value; save.tracerCol = $('tracerCol').value; setVoice(save.voice); setStyle(save.style);
   persist(); $('settings').classList.remove('on'); applyQuality();
 });
 let resetArm = false;
@@ -862,14 +863,14 @@ function beginBattle() {
     $('help').style.display = 'block';
   }
   const online = netMatch; netMatch = null;
-  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, livery: liveryOf(testId || save.current), custom: designOf(testId || save.current), invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, assist: save.assist, gAssist: !!save.gAssist, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, pick: curPick(), load: curLoad() }, endBattle);
+  battle = new Battle(renderer, { ...(online ?? {}), aircraft: testId || save.current, parts: testId ? (save.fleet[testId]?.eq ?? defaultParts(byId(testId))) : myAc().eq, callsign: save.callsign, livery: liveryOf(testId || save.current), custom: designOf(testId || save.current), invert: save.invert, touch: touch?.state, binds: save.binds, sens: save.sens, mouseLook: save.mouseLook, ctlMode: save.ctlMode, arcade: save.arcade, assist: save.assist, gAssist: !!save.gAssist, tracers: save.tracers, tracerCol: save.tracerCol, onTracers: v => { save.tracers = v; persist(); }, stage: online?.stage ?? save.stageSel, style: !!save.style, mode: online?.mode ?? save.modeSel, mission: save.missionSel, pick: curPick(), load: curLoad() }, endBattle);
   battle.resize(view.w, view.h);
   renderer.shadowMap.enabled = false;
 }
 // Pause-menu cheat sheet, built from the player's current bindings.
 function renderKeyList() {
   const k = id => save.binds[id].filter(Boolean).map(c => `<kbd>${esc(codeLabel(c))}</kbd>`).join('/') || '<kbd>—</kbd>';
-  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · <kbd>1</kbd>–<kbd>7</kbd> pick weapon · ${k('radar')} radar on/off · ${k('map')} full map · ${k('gear')} landing gear · ${k('lookBack')} look back · ${k('boost')} boost · ${k('brake')} air brake<br>`
+  $('keyList').innerHTML = `${k('fire')} guns · ${k('missile')} fire weapon · ${k('wswitch')} switch weapon · <kbd>1</kbd>–<kbd>7</kbd> pick weapon · ${k('radar')} radar on/off · ${k('map')} full map · ${k('gear')} landing gear · ${k('tracer')} tracers · ${k('lookBack')} look back · ${k('boost')} boost · ${k('brake')} air brake<br>`
     + `${k('push')} ${k('pull')} pitch · ${k('rollL')} ${k('rollR')} roll · ${k('yawL')} ${k('yawR')} rudder · ${k('flares')} flares · ${k('target')} next target · ${k('camera')} view · <kbd>Esc</kbd> ${k('pause')} pause<br>`
     + (save.ctlMode === 'aim' && !isTouch() ? `Mouse aim: point the mouse and the jet flies there · ${k('boost')} afterburner · ${k('brake')} slow down · hold ${k('freelook')} to look around, double-tap it to lock the view (tap again or ${k('recenter')} to unlock) · ${k('zoom')} zoom · ${k('target')} lock target<br>`
       : save.mouseLook ? `Mouse looks around (the jet flies on the keys) · hold ${k('freelook')} to fly with the mouse instead · ${k('recenter')} puts the camera back behind the jet<br>`

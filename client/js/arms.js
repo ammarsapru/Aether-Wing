@@ -186,6 +186,7 @@ export const Arms = {
     if (!u) return false;
     const d = b.dmg * (u.type === 'tank' ? .35 : .7);
     if (b.owner?.sc) b.owner.sc.gunHitsGnd++;
+    if (b.owner?.isPlayer) this.markHit(null, 'gun');
     if (!this.isHost) this.net.send({ t: 'uhit', to: this.net.room?.host, list: [[u.id, Math.round(d * 10) / 10]], by: this.ref(b.owner) });
     else if (this.ground.hurt(u, d)) this.unitKilled(u, b.owner);
     if (this.camDist(b.pos) < 1200) this.fx.hit(b.pos, ZERO);

@@ -22,6 +22,7 @@ import { Landing } from './landing.js?v=109';
 import { NetSync } from './netsync.js?v=109';
 import { cmProgram, cmLength } from './cm.js?v=109';
 import { hudStyle } from './hudstyle.js?v=109';
+import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=109';
 import { engineOf } from './traits.js?v=109';
 import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=109';
 import { MedalTracker, drawMedal } from './medals.js?v=109';
@@ -274,7 +275,7 @@ export class Battle {
     const TAPS = {
       missile: () => this.fireOrdnance(this.player), flares: () => this.dropFlares(this.player),
       target: () => this.cycleTarget(), camera: () => { this.camMode = (this.camMode + 1) % 2; },
-      recenter: () => { this._recenter = .45; if (this._lookLock) this.toast('Mouse flies the jet again', 'sub'); this._lookLock = false; this.lookOffY = 0; this.lookOffP = 0; }, wswitch: () => this.cycleWeapon(), radar: () => this.toggleRadar(), map: () => this.toggleMap(), gear: () => this.toggleGear(), hover: () => this.toggleHover(),
+      recenter: () => { this._recenter = .45; if (this._lookLock) this.toast('Mouse flies the jet again', 'sub'); this._lookLock = false; this.lookOffY = 0; this.lookOffP = 0; }, wswitch: () => this.cycleWeapon(), tracer: () => this.cycleTracers(), radar: () => this.toggleRadar(), map: () => this.toggleMap(), gear: () => this.toggleGear(), hover: () => this.toggleHover(),
       ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, () => this.selectWeapon(this.player, n - 1)])),
     };
     const bound = new Set(Object.values(this.binds).flat().filter(Boolean));
@@ -954,10 +955,13 @@ export class Battle {
       dir.x -= gp.x / 400;
       dir.normalize().applyQuaternion(p.q);
       const vel = dir.multiplyScalar(jet ? 1050 : 850).add(p.vel);
-      this.bullets.push({ pos: pos.clone(), vel: vel.clone(), life: jet ? 1.3 : 1.2, owner: p, team: p.team, dmg: p.stats.gun, w: jet ? .5 : .4, len: jet ? 22 : 16, col: p.team === 0 ? [1.6, 2.6, 3.2] : [3.2, 1.8, .7] });
-      if (this.camDist(pos) < 1500) this.fx.muzzle(pos, p.vel);
+      // the player's rounds follow their tracer setting; everyone else's stay in team colours so friend and foe read apart
+      const look = p.isPlayer ? roundLook(p.gunIdx, this.setup, p.ac) : { w: jet ? .5 : .4, len: jet ? 22 : 16, col: p.team === 0 ? [1.6, 2.6, 3.2] : [3.2, 1.8, .7] };
+      this.bullets.push({ pos: pos.clone(), vel: vel.clone(), life: jet ? 1.3 : 1.2, owner: p, team: p.team, dmg: p.stats.gun, ghost: !this.owned(p), ...look });
+      if (this.camDist(pos) < 1500) this.fx.muzzle(pos, p.vel, p.isPlayer ? 1.5 : 1);
     }
     p.sc.gunShots += n;
+    if (p.isPlayer) this.camShake = Math.max(this.camShake, .05); // a light buzz through the airframe
     if (!p.isPlayer) { const d = this.camDist(p.pos); if (d < 1200 && Math.random() < .5) gunShot(p.gunVoice ??= gunVoiceOf(p.ac.id, p.ac.era), .35 * (1 - d / 1200)); }
   }
 
@@ -1067,7 +1071,7 @@ export class Battle {
     if (!this.owned(p)) { // online: the target's owner applies it
       this.net.send({ t: 'hit', to: this.ownerNetId(p), v: p.idx, d: Math.round(dmg * 10) / 10, by: this.ref(by), pos: pos ? pos.toArray().map(v => Math.round(v)) : null });
       if (pos && this.camDist(pos) < 2000) this.fx.hit(pos, p.vel);
-      if (by?.isPlayer) { this.hitMarker = .2; sfx('hit', .5); }
+      if (by?.isPlayer) { this.markHit(p, wpn); sfx('hit', .5); }
       return;
     }
     const hp0 = p.hp / p.stats.hp;
@@ -1077,8 +1081,22 @@ export class Battle {
     if (by) { p.dmgBy.set(by, this.time); p.lastW = wpn ?? p.lastW; by.hitOn = p; by.hitAt = this.time; } // (hitOn: Guardian Angel medal)
     if (pos && this.camDist(pos) < 2000) this.fx.hit(pos, p.vel);
     if (p.isPlayer) { this.hitFlash = .5; this.camShake = Math.max(this.camShake, .3); sfx('hit', 1); if (this.anime && by) this.camBump(V().subVectors(p.pos, by.pos), .5); }
-    if (by?.isPlayer) { this.hitMarker = .2; sfx('hit', .5); }
+    if (by?.isPlayer) { this.markHit(p, wpn); sfx('hit', .5); }
     if (p.hp <= 0) this.kill(p, by);
+  }
+
+  // on-screen confirmation of the player's hit; also shows the target's health bar for a few seconds
+  markHit(p, wpn) { this.hitMark = newMark(this.hitMark, wpn === 'gun' ? 'hit' : 'heavy'); if (p) p.barT = this.time; }
+  cycleTracers() {
+    const S = this.setup; S.tracers = TRACERS[(TRACERS.indexOf(S.tracers) + 1) % TRACERS.length];
+    this.toast(TRACER_LABEL[S.tracers], 'sub'); S.onTracers?.(S.tracers);
+  }
+  // The target's acceleration, smoothed, so the lead sight also follows a turning target.
+  trackTarget(dt) {
+    const t = this.player.target, G = this.gunTrack ??= { t: null, v: V(), a: V() };
+    if (G.t !== t) { G.t = t; G.a.set(0, 0, 0); if (t) G.v.copy(t.vel); return; }
+    if (!t || dt <= 0) return;
+    G.a.lerp(tv1.copy(t.vel).sub(G.v).divideScalar(dt).clampLength(0, 90), 1 - Math.exp(-dt * 6)); G.v.copy(t.vel);
   }
 
   kill(p, by, crash = false, wreck) {
@@ -1100,7 +1118,7 @@ export class Battle {
       by = last;
     }
     const k = by && by.team !== p.team ? by : null;
-    if (k) { k.kills++; if (k.sc) { const kw = { gun: 'kGun', aam: 'kAam', rkt: 'kRkt', ag: 'kAg' }[p.lastW]; if (kw) k.sc[kw]++; } if (k.isPlayer) { this.stats.kills++; this.say('splash'); this.popup(`TARGET DOWN`, `+${XP_RULES.kill} XP`); sfx('kill'); if (this.anime) this.killMoment(p); } }
+    if (k) { k.kills++; if (k.sc) { const kw = { gun: 'kGun', aam: 'kAam', rkt: 'kRkt', ag: 'kAg' }[p.lastW]; if (kw) k.sc[kw]++; } if (k.isPlayer) { this.hitMark = newMark(this.hitMark, 'kill'); this.stats.kills++; this.say('splash'); this.popup(`TARGET DOWN`, `+${XP_RULES.kill} XP`); sfx('kill'); if (this.anime) this.killMoment(p); } }
     const firstKill = k ? this.medals.anyKillHappened() : false;
     if (k?.isPlayer) this.medals.playerKill(p, { first: firstKill, t: this.time, wpn: p.lastW, dist: k.pos.distanceTo(p.pos), hpFrac: k.hp / k.stats.hp,
       guardian: !!p.hitOn && p.hitOn !== k && p.hitOn.team === k.team && this.time - (p.hitAt ?? -99) < 5 });
@@ -1312,25 +1330,27 @@ export class Battle {
 
   updateProjectiles(dt) {
     // bullets
-    const segA = tv1, segB = tv2, cp = tv3;
     const enemiesOf = [this.planes.filter(p => p.team === 1), this.planes.filter(p => p.team === 0)];
-    const gAny = this.ground.any, from = mv4;
+    const gAny = this.ground.any, from = mv4, rel = mv1, step = mv2;
     for (const b of this.bullets) {
       b.life -= dt;
-      segA.copy(b.pos); from.copy(b.pos);
+      from.copy(b.pos);
       b.pos.addScaledVector(b.vel, dt);
       b.vel.y -= 9.8 * dt;
-      segB.copy(b.pos);
+      const human = b.owner?.isPlayer || b.owner?.human;
+      b.flown = (b.flown || 0) + b.vel.length() * dt;
       for (const p of enemiesOf[b.team]) {
-        if (!p.alive) continue;
-        const r = p.info.length * .42 + 1.5;
-        const dx = p.pos.x - segB.x, dz = p.pos.z - segB.z, dy = p.pos.y - segB.y;
-        if (dx * dx + dy * dy + dz * dz > 4e4) continue;
-        const ab = cp.copy(segB).sub(segA); const l2 = ab.lengthSq();
-        const f = clamp(tv2.copy(p.pos).sub(segA).dot(ab) / l2, 0, 1);
-        const closest = ab.multiplyScalar(f).add(segA);
-        if (closest.distanceToSquared(p.pos) < r * r) { if (b.ghost) this.fx.hit(closest, p.vel); else { if (b.owner?.sc) b.owner.sc.gunHitsAir++; this.damage(p, b.dmg, b.owner, closest.clone(), 'gun'); } b.life = 0; break; }
-        segB.copy(b.pos);
+        if (!p.alive || p.pos.distanceToSquared(b.pos) > 4e4) continue;
+        // closest approach during this frame, as seen from the target (it moves several metres a frame too)
+        step.copy(b.pos).sub(from).addScaledVector(p.vel, -dt);
+        rel.copy(b.pos).sub(p.pos);
+        const back = clamp(rel.dot(step) / (step.lengthSq() || 1), 0, 1);
+        rel.addScaledVector(step, -back);
+        const L = p.info.length, r = hitRadius(L, human, b.flown);
+        if (rel.lengthSq() > r * r) continue;
+        const at = rel.clampLength(0, L * .3).add(p.pos).clone(); // the sparks fly off the aircraft, not the edge of the hit area
+        if (b.ghost) this.fx.hit(at, p.vel); else { if (b.owner?.sc) b.owner.sc.gunHitsAir++; this.damage(p, b.dmg, b.owner, at, 'gun'); }
+        b.life = 0; break;
       }
       if (b.life > 0 && gAny && !b.ghost && this.bulletVsGround(b, from)) b.life = 0;
       if (b.life > 0 && (b.pos.y < this.world.height(b.pos.x, b.pos.z) || this.world.collide(b.pos))) { b.life = 0; if (this.camDist(b.pos) < 900) this.fx.smoke.emit(b.pos, V().set(0, 8, 0), { life: 1, size: 6, grow: 8, c0: [.9, .95, 1, .8], c1: [.9, .95, 1, 0] }); }
@@ -1451,6 +1471,7 @@ export class Battle {
         if (p.respawnT <= 0) this.respawn(p);
       }
     }
+    this.trackTarget(dt);
     if (P.alive) { this.autoTarget(); this.updateLock(P, dt); this.updateGroundLock(P, dt); if (P.groups[P.sel] === 'bomb' || (P.groups[P.sel] === 'gbu' && !P.gLocked)) this.ccip(P); }
     if (this.isHost) this.ground.update(dt, this); else this.ground.any = this.ground.units.some(u => u.alive);
     this.netTick(dt);
@@ -1767,12 +1788,12 @@ export class Battle {
       }
       const fwd = V().copy(FWD).applyQuaternion(P.q);
       const S = this.hudS?.ac === P.ac ? this.hudS : (this.hudS = { ...hudStyle(P.ac), ac: P.ac }); this._hudDt = dt;
+      // the gun cross is drawn at the target's distance when one is in gun range, so it lines up with the lead ring
+      const tg = P.target?.alive && P.target.pos.distanceTo(P.pos);
+      this.gunD = (this.gunD ?? 600) + (clamp(tg && tg < P.stats.pipRange ? tg : 600, 150, 1500) - (this.gunD ?? 600)) * Math.min(1, dt * 5);
       const bs = this.flightHUD(c, W, H, P, fwd, S);
-      if (this.hitMarker > 0) {
-        this.hitMarker -= dt; c.save(); c.strokeStyle = '#fff'; c.lineWidth = 2.4;
-        for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; c.beginPath(); c.moveTo(bs.x + Math.cos(a) * 10, bs.y + Math.sin(a) * 10); c.lineTo(bs.x + Math.cos(a) * 20, bs.y + Math.sin(a) * 20); c.stroke(); }
-        c.restore();
-      }
+      // at the gun cross, or mid-screen when looking elsewhere
+      if (this.hitMark) { const on = bs.x > 0 && bs.x < W && bs.y > 0 && bs.y < H; if (!drawHitMark(c, on ? bs.x : W / 2, on ? bs.y : H / 2, this.hitMark, dt)) this.hitMark = null; }
       const alt = P.pos.y;
       if (alt < 250) this.blink(c, 'PULL UP', W / 2, H / 2 + 120, R);
       if (P.outside) this.blink(c, 'RETURN TO COMBAT AREA', W / 2, H / 2 - 140, Y);
@@ -1801,14 +1822,24 @@ export class Battle {
         for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { c.moveTo(s.x + sx * b, s.y + sy * b * .6); c.lineTo(s.x + sx * b, s.y + sy * b); c.lineTo(s.x + sx * b * .6, s.y + sy * b); }
         c.stroke();
         c.fillText(`${(d / 1000).toFixed(1)}`, s.x, s.y + b + 10);
+        if (this.time - (e.barT ?? -9) < 4) { // health bar on aircraft the player has just hit
+          const f = clamp(e.hp / e.stats.hp, 0, 1), y = s.y - b - (isT ? 28 : 12);
+          c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(s.x - 27, y, 54, 7); c.fillStyle = f > .5 ? '#fff' : f > .25 ? Y : R; c.fillRect(s.x - 26, y + 1, 52 * f, 5); c.fillStyle = R;
+        }
         if (isT) {
           c.fillText(e.name.toUpperCase(), s.x, s.y - b - 10);
           if (P.ac.era === 'jet') this.drawLockBox(c, s, b, d);
-          // gun lead pipper
-          if (d < P.stats.pipRange) {
-            const tof = d / (P.ac.era === 'jet' ? 1050 : 850);
-            const lead = this.project(tv3.copy(e.pos).addScaledVector(e.vel, tof).addScaledVector(P.vel, -tof * .0));
-            if (!lead.behind) { c.strokeStyle = Y; c.lineWidth = 1.6; c.beginPath(); c.arc(lead.x, lead.y, 7, 0, 7); c.moveTo(lead.x - 12, lead.y); c.lineTo(lead.x - 7, lead.y); c.moveTo(lead.x + 7, lead.y); c.lineTo(lead.x + 12, lead.y); c.stroke(); }
+          // gun lead sight: put the gun cross on this ring and fire. It fills in when the shot is on.
+          if (P.alive && d < P.stats.pipRange) {
+            const dir = tv2, tof = leadSolve(mv1.copy(e.pos).sub(P.pos), mv2.copy(e.vel).sub(P.vel), this.gunTrack?.t === e ? this.gunTrack.a : mv3.set(0, 0, 0), P.ac.era === 'jet' ? 1050 : 850, dir);
+            const on = dir.angleTo(mv3.copy(FWD).applyQuaternion(P.q)) * d < hitRadius(e.info.length, true, d);
+            const lead = this.project(mv3.copy(P.pos).addScaledVector(dir, this.gunD));
+            if (!lead.behind && tof < (P.ac.era === 'jet' ? 1.3 : 1.2)) {
+              c.strokeStyle = c.fillStyle = Y; c.globalAlpha = .45; c.lineWidth = 1.2; c.beginPath(); c.moveTo(s.x, s.y); c.lineTo(lead.x, lead.y); c.stroke();
+              c.globalAlpha = 1; c.lineWidth = on ? 3 : 1.8; const r = on ? 11 : 9;
+              c.beginPath(); c.arc(lead.x, lead.y, r, 0, 7); c.moveTo(lead.x - r - 7, lead.y); c.lineTo(lead.x - r, lead.y); c.moveTo(lead.x + r, lead.y); c.lineTo(lead.x + r + 7, lead.y); c.stroke();
+              if (on) { c.beginPath(); c.arc(lead.x, lead.y, 4, 0, 7); c.fill(); }
+            }
           }
         }
       }
@@ -1995,7 +2026,7 @@ export class Battle {
       c.save(); c.shadowBlur = 0; c.fillStyle = ca(.025); c.strokeStyle = ca(.13); c.lineWidth = 1.2;
       c.beginPath(); c.roundRect(cx - hw, cy - t, hw * 2, t + b, S.frame === 'wide' ? 26 : 14); c.fill(); c.stroke(); c.restore();
     }
-    const bs = this.project(tv3.copy(P.pos).addScaledVector(fwd, 600));
+    const bs = this.project(tv3.copy(P.pos).addScaledVector(fwd, this.gunD ?? 600));
     if (bs.behind) bs.x = bs.y = -1e4; // free look can put the nose behind the camera
     const gl = P.gLoad ?? 1;
     if (S.reticle === 'reflector') { // ring-and-bead reflector sight, the cross broken around the centre

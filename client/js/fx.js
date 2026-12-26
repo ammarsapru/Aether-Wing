@@ -422,6 +422,11 @@ export class FX {
     this.tracerMesh.frustumCulled = false;
     this.tracerMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.maxTr * 3).fill(1), 3);
     scene.add(this.tracerMesh);
+    // the player's tracer rounds: a solid coloured streak (additive light washes out to white against the sky)
+    this.glowMesh = new THREE.InstancedMesh(tg, new THREE.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false }), 200);
+    this.glowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.glowMesh.frustumCulled = false; this.glowMesh.visible = false;
+    this.glowMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(200 * 3).fill(1), 3);
+    scene.add(this.glowMesh);
     this.light = new THREE.PointLight(0xffa040, 0, 1500, 1.4);
     if (Q.ptLight) scene.add(this.light); // (Low: one light fewer in every lit shader)
     this.shockwaves = [];
@@ -745,7 +750,7 @@ export class FX {
   }
 
   tracers(bullets, camPos) {
-    let n = 0;
+    let n = 0, g = 0;
     const m = this._m, q = this._q, s = this._s;
     const fwd = new THREE.Vector3(0, 0, 1);
     for (const b of bullets) {
@@ -754,19 +759,26 @@ export class FX {
       q.setFromUnitVectors(fwd, this._v);
       const d = b.pos.distanceTo(camPos);
       const w = Math.max(1, d / 300);
-      s.set(w * b.w, w * b.w, b.len);
+      if (b.glow && g < 200) {
+        const gw = b.w * Math.max(1, d / 130); s.set(gw, gw, b.len); m.compose(b.pos, q, s);
+        this.glowMesh.setMatrixAt(g, m); this.glowMesh.instanceColor.setXYZ(g++, b.col[0], b.col[1], b.col[2]);
+      }
+      const cw = b.glow ? b.w * .35 : b.w; // (a tracer keeps a thin hot core)
+      s.set(w * cw, w * cw, b.glow ? b.len * .6 : b.len);
       m.compose(b.pos, q, s);
       this.tracerMesh.setMatrixAt(n, m);
       this.tracerMesh.instanceColor.setXYZ(n, b.col[0], b.col[1], b.col[2]);
       n++;
     }
+    this.glowMesh.count = g; this.glowMesh.visible = g > 0;
+    if (g) { this.glowMesh.instanceMatrix.needsUpdate = true; this.glowMesh.instanceColor.needsUpdate = true; }
     this.tracerMesh.count = n; this.tracerMesh.visible = n > 0; // (an empty instanced draw is still a draw call)
     this.tracerMesh.instanceMatrix.needsUpdate = true;
     this.tracerMesh.instanceColor.needsUpdate = true;
   }
 
-  muzzle(p, v) {
-    this.glow.emit(p, v, { life: .05, size: 6, c0: [3, 2.2, 1, 1], c1: [2, 1, .3, 0] });
+  muzzle(p, v, k = 1) {
+    this.glow.emit(p, v, { life: .05, size: 6 * k, c0: [3, 2.2, 1, 1], c1: [2, 1, .3, 0] });
   }
 
   // Smoke that becomes hard-edged ink puffs in the anime style.

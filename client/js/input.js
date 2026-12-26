@@ -29,6 +29,7 @@ export const ACTIONS = [
   ['lookBack', 'Look back (hold)', ['KeyY', ''], 'hold'],
   ['map', 'Full map (open / close)', ['KeyM', ''], 'tap'],
   ['board', 'Scoreboard and your statistics (hold)', ['Tab', ''], 'hold'],
+  ['tracer', 'Tracer rounds (off / every 4th / every round)', ['KeyU', ''], 'tap'],
   ['gear', 'Landing gear (up / down)', ['KeyL', ''], 'tap'],
   ['hover', 'Hover mode on / off (VTOL jets: F-35B, Harrier)', ['KeyJ', ''], 'tap'],
   ['pause', 'Pause menu (Esc always works)', ['KeyP', ''], 'tap'],
@@ -40,7 +41,7 @@ export const WT_BINDS = {
   pull: ['KeyS', 'ArrowDown'], push: ['KeyW', 'ArrowUp'], rollL: ['KeyA', 'ArrowLeft'], rollR: ['KeyD', 'ArrowRight'], yawL: ['KeyQ', ''], yawR: ['KeyE', ''],
   fire: ['Mouse0', ''], missile: ['Space', 'Mouse4'], boost: ['ShiftLeft', ''], brake: ['ControlLeft', 'KeyB'], flares: ['KeyF', 'Mouse3'],
   target: ['KeyX', 'Mouse1'], wswitch: ['KeyT', ''], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['KeyH', ''],
-  lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], lookBack: ['KeyY', ''], pause: ['KeyP', ''], radar: ['KeyN', ''], map: ['KeyM', ''], board: ['Tab', ''], gear: ['KeyL', ''], hover: ['KeyJ', ''],
+  lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], lookBack: ['KeyY', ''], pause: ['KeyP', ''], radar: ['KeyN', ''], map: ['KeyM', ''], tracer: ['KeyU', ''], board: ['Tab', ''], gear: ['KeyL', ''], hover: ['KeyJ', ''],
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, ['Digit' + n, 'Numpad' + n]])),
 };
 export function defaultBinds(style = 'classic') {
