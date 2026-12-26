@@ -1,7 +1,7 @@
 // What the player hears of flying: their engine, the sound barrier, and other jets passing close.
 // Reads the battle every frame and changes nothing in it except the plane's own audio markers.
-import { sfx, engineSound, engineUpdate, gunVoiceOf } from './audio.js?v=118';
-import { airframeOf } from './airframes.js?v=118';
+import { sfx, engineSound, engineUpdate, gunVoiceOf } from './audio.js?v=119';
+import { airframeOf } from './airframes.js?v=119';
 
 // Mach number from true airspeed and the standard atmosphere, the same figure the HUD shows
 export const machOf = p => p.speed / (20.05 * Math.sqrt(Math.max(216.65, 288.15 - .0065 * p.pos.y)));

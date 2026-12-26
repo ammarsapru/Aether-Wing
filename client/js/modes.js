@@ -2,21 +2,21 @@
 // few hooks, so a match server can own the same state later. Rendering bits (the boundary wall, beacons)
 // are read from that state in render(); nothing in the rules depends on them.
 import * as THREE from 'three';
-import { SECTORS } from './world.js?v=118';
-import { UNIT } from './ground.js?v=118';
-import { missionById } from './campaign.js?v=118';
-import { AGK } from './arms.js?v=118';
-import { sfx } from './audio.js?v=118';
+import { SECTORS } from './world.js?v=119';
+import { UNIT } from './ground.js?v=119';
+import { missionById } from './campaign.js?v=119';
+import { AGK } from './arms.js?v=119';
+import { sfx } from './audio.js?v=119';
 
 const clamp = THREE.MathUtils.clamp;
 const TEAM = ['#5fb4ff', '#ff4d5e'], NEUTRAL = '#ffd34d';
 const fmtT = s => { s = Math.max(0, s); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
 
 export const MODES = [
-  { id: 'sector', name: 'Sector battle', short: 'Sectors', blurb: 'Hold the most sectors and score kills. First to 70 points. Respawns on.' },
+  { id: 'sector', name: 'Sector battle', short: 'Sectors', blurb: 'Hold the most sectors and score kills. First to the points target wins. Respawns on.' },
   { id: 'kill', name: 'Kill and shoot', short: 'Kill & shoot', blurb: 'One life each, no respawns. Last team flying wins the round, best of 3. The map edge closes in.' },
   { id: 'zone', name: 'Zone capture', short: 'Zones', blurb: 'Three zones. Hold one with no enemies inside for 10 seconds to take it. Holding more zones drains enemy tickets.' },
-  { id: 'strike', name: 'Ground strike', short: 'Strike', blurb: 'Both sides field flak, SAM sites, radars, tanks and convoys. Score by destroying ground targets and aircraft. First to 120.' },
+  { id: 'strike', name: 'Ground strike', short: 'Strike', blurb: 'Both sides field flak, SAM sites, radars, tanks and convoys. Score by destroying ground targets and aircraft. First to the points target wins.' },
   { id: 'mission', name: 'Campaign mission', short: 'Campaign', hidden: true, blurb: 'Scripted offline missions.' },
   { id: 'duel', name: 'One on one', short: '1v1', blurb: 'A duel: you against one opponent (a friend online, or one AI ace offline). No bots, one life a round, best of 3, in a tight shrinking circle.' },
   { id: 'convoy', name: 'Bomber escort', short: 'Escort', blurb: 'A heavy bomber carries one special weapon to the enemy base. Escort it there and see it drop; every enemy fighter is hunting it.' },
@@ -24,13 +24,18 @@ export const MODES = [
 // Squads fill in this order, so a smaller roster keeps the player's squadron (Charlie) first.
 const SQ_ORDER = [2, 1, 3, 0, 4];
 const rank = (sq, m) => SQ_ORDER.indexOf(sq) * 4 + m;
-// Is this seat flown at all? (missions field smaller sides; other modes are 20 v 20)
-export function seatUsed(S, team, sq, m) {
-  if (S.mode === 'duel') return rank(sq, m) < 1; // one aircraft a side
-  if (S.mode !== 'mission') return true;
-  const M = missionById(S.mission);
-  return rank(sq, m) < (team === 0 ? M.wing : M.enemy);
+// Aircraft per side, people included: S.size = [Azure, Crimson], picked before the match. A duel is always
+// one a side and a campaign mission sets its own numbers.
+export const TEAM_MAX = 20;
+export const sizeFixed = mode => mode === 'duel' || mode === 'mission';
+export const cleanSize = s => [0, 1].map(t => { const n = Math.round(Number(s?.[t])); return n >= 1 ? Math.min(TEAM_MAX, n) : TEAM_MAX; });
+export function sideSize(S, team) {
+  if (S.mode === 'duel') return 1;
+  if (S.mode === 'mission') { const M = missionById(S.mission); return team === 0 ? M.wing : M.enemy; }
+  return cleanSize(S.size)[team];
 }
+// Is this seat flown at all?
+export const seatUsed = (S, team, sq, m) => rank(sq, m) < sideSize(S, team);
 // Which bots fly strike loadouts (ground attack) in each mode; the rest fly air-to-air.
 export function botRole(mode, team, m, S, sq) {
   if (mode === 'mission') {
@@ -38,13 +43,20 @@ export function botRole(mode, team, m, S, sq) {
     if (team === 1) return rank(sq, m) >= M.enemy - (M.strikers || 0) ? 'strike' : 'fighter';
     return M.goal.type === 'destroy' && m >= 2 ? 'strike' : 'fighter'; // half your wing flies ground attack
   }
-  if (mode === 'strike') return m >= 2 ? 'strike' : 'fighter';
+  if (mode === 'strike') return m >= 2 || (m === 1 && sideSize(S, team) === 2) ? 'strike' : 'fighter'; // (a pair still gets one attacker)
   return 'fighter';
 }
 export const modeInfo = id => MODES.find(m => m.id === id) ?? MODES[0];
 
 class Mode {
-  constructor(b) { this.b = b; }
+  constructor(b) {
+    this.b = b;
+    // aircraft on each side as the match starts (the roster is the same in every player's game)
+    this.sides = [0, 1].map(t => b.planes.filter(p => p.team === t).length);
+  }
+  // A points target set for 20 v 20, scaled to this match. Ground held scores the same however many fly, so
+  // only the share that comes from kills shrinks with the teams.
+  target(full, fixed) { return Math.round(full * (fixed + (1 - fixed) * Math.min(1, (this.sides[0] + this.sides[1]) / (2 * TEAM_MAX))) / 5) * 5; }
   get info() { return modeInfo(this.id); }
   respawns() { return true; }
   onKill() { }
@@ -68,10 +80,11 @@ class Mode {
 // ---------- Sector battle (the original mode) ----------
 class SectorMode extends Mode {
   id = 'sector';
+  constructor(b) { super(b); this.goalPts = this.target(SECTOR_WIN, .2); }
   onKill(p, k) { this.b.score[k ? k.team : 1 - p.team]++; }
   update(dt) {
     const b = this.b; b.updateSectors(dt);
-    if (b.clock <= 0 || b.score[0] >= SECTOR_WIN || b.score[1] >= SECTOR_WIN) b.finish();
+    if (b.clock <= 0 || b.score[0] >= this.goalPts || b.score[1] >= this.goalPts) b.finish();
   }
   beacons() { return this.b.sectorOwn; }
   intro() { return 'Engage! Hold your sector'; }
@@ -94,7 +107,7 @@ class SectorMode extends Mode {
     c.fillStyle = TEAM[0]; c.fillText(b.score[0], x - 120, y);
     c.fillStyle = TEAM[1]; c.fillText(b.score[1], x + 120, y);
     c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
-    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText(`FIRST TO ${SECTOR_WIN}`, x, y + 14);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText(`FIRST TO ${this.goalPts}`, x, y + 14);
     for (let i = 0; i < 5; i++) {
       const o = b.sectorOwn[i], sx = x - 60 + i * 30;
       c.fillStyle = o > .99 ? TEAM[0] : o < -.99 ? TEAM[1] : NEUTRAL;
@@ -108,7 +121,7 @@ class SectorMode extends Mode {
 // One life each. A round ends when a team has no aircraft left (or at the time limit: more alive wins,
 // a tie is a draw that nobody scores). Best of 3. The combat area is a circle that shrinks over the
 // first two minutes; outside it you take damage. Dead pilots spectate a teammate.
-const SECTOR_WIN = 110; // sector battle: first to this many points (10-minute clock)
+const SECTOR_WIN = 110; // sector battle: first to this many points at 20 v 20 (10-minute clock)
 const KS = { rounds: 2, time: 270, r0: 12500, r1: 3200, shrink: 120, outDmg: 7, grace: 2.5, rest: 4.5 };
 class KillMode extends Mode {
   id = 'kill';
@@ -235,9 +248,10 @@ class ZoneMode extends Mode {
     super(b);
     // on the centre line (z = 0), equally far from both teams' spawns
     this.zones = [0, 2, 4].map((si, i) => ({ id: 'ABC'[i], si, x: SECTORS[si].x, z: 0, top: Math.max(0, b.world.height(SECTORS[si].x, 0)) + ZC.ceil, owner: -1, capT: -1, prog: 0, n: [0, 0] }));
-    this.tickets = [ZC.tickets, ZC.tickets]; this.tickT = 0;
+    const full = this.target(ZC.tickets, .6);
+    this.tickets = [full, full]; this.tickT = 0;
     for (const z of this.zones) b.world.placeBeacon(z.si, z.x, z.z);
-    b.clock = ZC.time; b.score[0] = b.score[1] = ZC.tickets;
+    b.clock = ZC.time; b.score[0] = b.score[1] = full;
   }
   inZone(p, z) { const dx = p.pos.x - z.x, dz = p.pos.z - z.z; return dx * dx + dz * dz < ZC.radius * ZC.radius && p.pos.y < z.top; }
   update(dt) {
@@ -282,12 +296,12 @@ class ZoneMode extends Mode {
     if (mine.owner === p.team) {
       let bd = Infinity;
       for (const o of this.zones) if (o.owner !== p.team) { const d = Math.hypot(o.x - mine.x, o.z - mine.z) + (p.m % 2) * 3000; if (d < bd) { bd = d; z = o; } }
-      if (p.m === 0) z = mine; // a leader stays to defend
+      if (p.m === 0 && this.sides[p.team] > 2) z = mine; // a leader stays to defend
     }
     const h = (p._home ??= new THREE.Vector3()).set(z.x, 0, z.z); h.top = z.top; return h;
   }
-  // two pilots per squadron hold the objective: they orbit tight over the zone and only fight close threats
-  capper(p) { return p.m >= 2; }
+  // two pilots per squadron hold the objective (everyone, on a side of one or two): they orbit tight over the zone and only fight close threats
+  capper(p) { return p.m >= 2 || this.sides[p.team] <= 2; }
   patrolR(p) { return this.capper(p) ? 700 : 1600; }
   patrolY(p, h) { return this.capper(p) ? h.top - 450 : null; }
   beacons() { const o = SECTORS.map(() => 0); for (const z of this.zones) o[z.si] = z.owner < 0 ? (z.capT < 0 ? 0 : (z.capT ? -1 : 1) * z.prog / ZC.hold * .8) : z.owner ? -1 : 1; return o; }
@@ -352,13 +366,13 @@ class ZoneMode extends Mode {
 const GS = { win: 180, time: 720, air: 2 };
 class StrikeMode extends Mode {
   id = 'strike';
-  constructor(b) { super(b); b.ground.deploy(0); b.ground.deploy(1); b.clock = GS.time; }
+  constructor(b) { super(b); b.ground.deploy(0); b.ground.deploy(1); b.clock = GS.time; this.goalPts = this.target(GS.win, .2); }
   onKill(p, k) { this.b.score[k ? k.team : 1 - p.team] += GS.air; }
   onUnitKill(u) { this.b.score[1 - u.team] += UNIT[u.type].pts; }
   left(t) { let n = 0; for (const u of this.b.ground.units) if (u.alive && u.team === t) n++; return n; }
   update() {
     const b = this.b;
-    if (b.clock <= 0 || b.score[0] >= GS.win || b.score[1] >= GS.win || !this.left(0) || !this.left(1)) b.finish();
+    if (b.clock <= 0 || b.score[0] >= this.goalPts || b.score[1] >= this.goalPts || !this.left(0) || !this.left(1)) b.finish();
   }
   // fighters cover their sector; strikers head for the enemy front line
   home(p) { return p.role === 'strike' ? (this._h ??= new THREE.Vector3()).set(SECTORS[p.sq].x, 0, (p.team ? -1 : 1) * 4200) : SECTORS[p.sq]; }
@@ -376,7 +390,7 @@ class StrikeMode extends Mode {
     c.fillStyle = TEAM[0]; c.fillText(b.score[0], x - 120, y);
     c.fillStyle = TEAM[1]; c.fillText(b.score[1], x + 120, y);
     c.fillStyle = '#fff'; c.fillText(fmtT(b.clock), x, y);
-    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText(`FIRST TO ${GS.win}`, x, y + 14);
+    c.font = '600 10px "Chakra Petch",system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText(`FIRST TO ${this.goalPts}`, x, y + 14);
     c.fillText(`ground units ${this.left(0)} : ${this.left(1)}`, x, y + 28);
     c.restore();
   }
