@@ -723,107 +723,640 @@ const kashmir = {
 // ====================================================================================
 // KANDAHAR · the city, the Arghandab green zone and the airfield
 // ====================================================================================
-const KD = { sand: H(0xd2b88c), sand2: H(0xc4a274), dust: H(0xe0cba0), rock: H(0x8a6e56), rock2: H(0x6a5444), green: H(0x5a7a32), green2: H(0x8a8a48), vine: H(0x748a46),
-  mud: H(0xb89a70), city: H(0xb49870), road: H(0x55504a), wadi: H(0xc8b490) };
+const KD = { sand: H(0xd2b88c), sand2: H(0xc4a274), dasht: H(0xb8a888), rock: H(0x7e6450), rock2: H(0x6a5444), rockD: H(0x574538), talus: H(0xa8987e),
+  gravel: H(0xab9a7c), gravel2: H(0x9a8a6e), wadiD: H(0xa08a6c), green: H(0x4e6030), green2: H(0x5e6c36),
+  city: H(0xa48c6c), red: H(0xc08a62), red2: H(0xcc9a6e), redL: H(0x9a6a4c) };
+const KDT = new THREE.Color();
+const kdL = (e, n) => { const f = field('kandahar'), E = f.east, [cx, cz] = f.P.city; return [cx + Math.cos(E) * e - Math.sin(E) * n, cz - Math.sin(E) * e - Math.cos(E) * n]; }; // (e, n) metres east and north of the city centre
+// distance (m) to the Arghandab and Tarnak centre lines on a 200 m grid, for masks wider than riverT's reach
+let _kdDist = null;
+function kdDist() {
+  if (_kdDist) return _kdDist;
+  const f = field('kandahar'), N = 129, S = 250, A = new Float32Array(N * N), T = new Float32Array(N * N);
+  const segD = (x, z, s) => { const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1, t = clamp01(((x - s[0]) * dx + (z - s[1]) * dz) / l2); return Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t); };
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = -16000 + i * S, z = -16000 + j * S; let a = 1e9, t = 1e9;
+    for (const s of f.segs) { const d = segD(x, z, s); if (s[5] === 'Arghandab') { if (d < a) a = d; } else if (d < t) t = d; }
+    A[j * N + i] = a; T[j * N + i] = t;
+  }
+  const samp = (G, x, z) => { const fx = Math.min(N - 1.001, Math.max(0, (x + 16000) / S)), fz = Math.min(N - 1.001, Math.max(0, (z + 16000) / S)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+    return (G[j * N + i] * (1 - u) + G[j * N + i + 1] * u) * (1 - v) + (G[(j + 1) * N + i] * (1 - u) + G[(j + 1) * N + i + 1] * u) * v; };
+  return _kdDist = { a: (x, z) => samp(A, x, z), t: (x, z) => samp(T, x, z) };
+}
+// the Dahla dam stand-in: across the Arghandab where it leaves the hills (the real dam lies beyond the map edge),
+// its reservoir up the valley toward the rim; s runs upstream from the dam axis, q across it
+let _kdDam = null;
+function kdDam() {
+  if (_kdDam) return _kdDam;
+  const R = field('kandahar').G.rivers[0].pts, cross = X => { for (let k = 0; k + 1 < R.length; k++) if (R[k][0] <= X && R[k + 1][0] > X) { const t = (X - R[k][0]) / (R[k + 1][0] - R[k][0]); return [X, R[k][1] + (R[k + 1][1] - R[k][1]) * t]; } return [X, 0]; };
+  const [cx, cz] = cross(-10950), [ex, ez] = cross(-13300), l = Math.hypot(ex - cx, ez - cz), ux = (ex - cx) / l, uz = (ez - cz) / l;
+  return _kdDam = { cx, cz, ux, uz, lx: -uz, lz: ux, crest: 42, bed: 22, lake: 34 };
+}
+function kdResv(x, z) { // [s, q with the shore wiggle, lake half-width at s, plain q]
+  const D = kdDam(), dx = x - D.cx, dz = z - D.cz, s = dx * D.ux + dz * D.uz, q = dx * D.lx + dz * D.lz;
+  if (s < -600 || s > 3500 || Math.abs(q) > 1950) return [s, q, 0, q];
+  const hw = s < 0 ? 0 : (250 + 300 * smooth(0, 700, s) - 550 * smooth(1500, 2450, s)) * (.85 + .3 * fbm(s * .003 + 3, 1.7, 2));
+  return [s, q + (fbm(s * .0016, 4.2, 2) - .5) * 260 * smooth(200, 900, s), hw, q];
+}
+// the Registan: a red dune sea in the real south-west, beyond the Tarnak
+const kdRed = (x, z) => { if (x < 3700 || z > -4700) return 0; const n = (fbm(x * .0007 + 1, z * .0007 + 4, 2) - .5) * 1600; return smooth(0, 1400, x - 4600 + n) * smooth(0, 1400, -5600 - z + n) * (1 - smooth(12600, 14000, Math.max(Math.abs(x), Math.abs(z)))); };
+function kdDunePh(x, z) { // crest-line phase: gentle stoss slope for 74% of each wave, a steep lee face after the crest
+  const u = x * .42 + z * .91, v = -x * .91 + z * .42, ph = u / 600 + (fbm(v * .0006 + 3, u * .0003, 2) - .5) * 1.6 + (fbm(v * .0019 - 2, u * .0011 + 5, 2) - .5) * .9;
+  return ph - Math.floor(ph);
+}
+const kdDune = (x, z) => { const fr = kdDunePh(x, z), tri = fr < .78 ? fr / .78 : (1 - fr) / .22, v = -x * .91 + z * .42, u = x * .42 + z * .91;
+  return Math.pow(tri, 1.3) * (46 + 36 * fbm(x * .0007 + 5, z * .0007 - 2, 2)) * (.55 + .45 * smooth(.3, .7, fbm(v * .0012, u * .0012 + 7, 2))); };
+// braided dry wadis across the plains (broad bands, wide enough for the 100 m vertex grid)
+const kdWadi = (x, z) => { const a = 1 - Math.abs(2 * fbm(x * .00055 + 11, z * .00055 - 4, 3) - 1), b = 1 - Math.abs(2 * fbm(x * .0011 + 3, z * .0011 + 8, 2) - 1);
+  return Math.max(smooth(.9, .97, a), smooth(.93, .985, b) * smooth(.45, .6, fbm(x * .0004 - 6, z * .0004 + 2, 2))); };
+// irrigated land: the Arghandab green zone (1-1.5 km either side), patches along the Tarnak, the Panjwai district,
+// orchards starting below the dam
+function kdGreen(x, z, h, s) {
+  const K = kdDist(), P = field('kandahar').P, dA = K.a(x, z), dT = K.t(x, z), dP = Math.hypot(x - P.panjwai[0], z - P.panjwai[1]);
+  if (dA > 2000 && dT > 1100 && dP > 2800) return 0;
+  let g = 1 - smooth(950, 1550, dA + (fbm(x * .0013, z * .0013, 3) - .5) * 700);
+  if (g < 1) g = Math.max(g, (1 - smooth(380, 800, dT + (fbm(x * .002 + 4, z * .002, 2) - .5) * 400)) * smooth(.38, .55, fbm(x * .0004 + 9, z * .0004, 2)));
+  if (g < 1) g = Math.max(g, 1 - smooth(1500, 2400, dP + (fbm(x * .002, z * .002 + 3, 2) - .5) * 600));
+  if (g <= 0) return 0;
+  const [sR, , , qR] = kdResv(x, z);
+  if (Math.abs(qR) < 1900 && sR < 3600) g *= smooth(-160, -380, sR) + smooth(1700, 1900, Math.abs(qR)) * (1 - smooth(-160, -380, sR));
+  return g * (1 - smooth(60, 100, h)) * (1 - smooth(.14, .24, s));
+}
 const kandahar = {
   pal: {
-    sun: [-.45, .68, -.5], sunCol: 0xfff0d6, sunInt: 2.7, hemiSky: 0xc6d8ee, hemiGround: 0xb8966a, hemiInt: .95,
+    sun: [-.45, .68, -.5], sunCol: 0xfff0d6, sunInt: 2.7, hemiSky: 0xd6d4ce, hemiGround: 0xb8966a, hemiInt: .95,
     zen: 0x2a62b8, mid: 0x6a9ad6, hor: 0xe0d8c8, horSun: 0xfff0d8, fog: 0xd8cdb8, fogD: .000019,
-    water: { deep: 0x4a5a48, shallow: 0x7a8a68, sky: 0xb8c8d8 }, cloud: { n: 5, alt: 3200, lit: 0xffffff, shade: 0xc8c0b0 }, night: 0, exposure: .97,
+    // the rivers and the reservoir are ribbons drawn in build (muddy turquoise); the sea plane is never seen
+    water: { deep: 0x3e6a64, shallow: 0x6a8a78, sky: 0x8aa49a, foam: 0 }, cloud: { n: 5, alt: 3200, lit: 0xffffff, shade: 0xc8c0b0 }, night: 0, exposure: .97,
+    runway: 0x8c8474, apron: 0xb6aa96, // sun-bleached concrete, not the default dark asphalt (read navy in the desert light)
+    detail: { rockCell: 1 }, // soft ledge banding on the bare rock ridges
   },
   base: { style: 'fob', names: ['Kandahar Airfield', 'Arghandab strip'] }, landRim: true,
   height(x, z) {
     const f = field('kandahar');
     let h = f.h(x, z);
-    const rock = smooth(30, 140, h);
+    const rock = smooth(30, 140, h), rd = kdRed(x, z);
     h += (ridged(x * .0022, z * .0022, 4) - .4) * 60 * rock * rock;
-    // wadis and low dunes on the open desert
-    h += (fbm(x * .0018, z * .0018, 3) - .5) * 18 * (1 - rock) + Math.pow(Math.abs(Math.sin(x * .0011 + z * .0006 + fbm(x * .0004, z * .0004) * 3)), 6) * 16 * (1 - rock) * smooth(.3, .6, fbm(x * .0002 + 7, z * .0002));
-    return carve(f, x, z, h, { bank: 140 });
+    // the open desert: low swells and braided wadis cut a few metres in; the Registan's dunes
+    h += (fbm(x * .0018, z * .0018, 3) - .5) * 14 * (1 - rock) * (1 - rd) - kdWadi(x, z) * 3 * (1 - rock);
+    if (rd > 0) h += kdDune(x, z) * rd;
+    // river beds: flat pale gravel out to 120 m (Tarnak 80 m) beyond the banks, then the bank up to the plain;
+    // the water itself is a narrow ribbon laid on the bed in build, so nothing is carved below the sea plane
+    const [t, , sg] = f.riverT(x, z);
+    if (t < 420) { const ark = sg[5] === 'Arghandab'; h = Math.max(1.6, lerp(1.6, h, smooth(ark ? 100 : 70, ark ? 260 : 220, t))); }
+    // the dam's valley: the basin and its shores, hills either side, the abutments and the gorge mouth below
+    const D = kdDam(), [s, qq, hw, q] = kdResv(x, z);
+    if (s > -520 && s < 3400 && Math.abs(q) < 1800) {
+      const aq = Math.abs(qq), hills = 70 + ridged(x * .0017, z * .0017, 4) * 190;
+      let zh;
+      if (s >= 0) zh = aq < hw + 60 ? lerp(D.bed, D.crest + 6, hw > 0 ? smooth(hw - 140, hw + 60, aq) : .62) : lerp(D.crest + 6, hills, smooth(hw + 60, hw + 520, aq));
+      else { const open = 240 + -s * .9; zh = lerp(h, Math.max(h, D.crest + hills * smooth(-520, -60, s)), smooth(open, open + 140, Math.abs(q))); }
+      h = lerp(h, zh, smooth(-520, -380, s) * (1 - smooth(3000, 3400, s)) * (1 - smooth(1400, 1800, Math.abs(q))));
+    }
+    return h;
   },
   color(x, z, h, s, c) {
     const f = field('kandahar');
-    if (h < 1.5) return c.copy(KD.mud);
-    const [t] = f.riverT(x, z), u = f.urban(x, z);
-    // irrigated green zone along the rivers: orchards, vineyards, wheat
-    const gz = (1 - smooth(500, 1400, t + (fbm(x * .002, z * .002) - .5) * 600)) * (1 - smooth(40, 90, h));
-    mix(c, KD.sand, KD.sand2, fbm(x * .003, z * .003) * 1.3 - .1);
-    if (s > .2 || h > 60) mix(c, c, KD.rock, smooth(.2, .5, s) + smooth(60, 160, h) * .6);
-    if (h > 200) mix(c, c, KD.rock2, smooth(200, 400, h) * .6);
-    if (gz > 0) { const k = hash(Math.floor(x / 60 + z / 200), Math.floor(z / 45)); mix(c, c, k < .45 ? KD.green : k < .8 ? KD.vine : KD.green2, gz * (.85 + .15 * k)); }
-    if (u > .2) mix(c, c, KD.city, smooth(.2, .5, u) * .9);
-    const [rd] = f.lineD(ROADS_KD(), x, z); if (rd < 14) mix(c, c, KD.road, 1 - smooth(9, 14, rd));
+    const [t] = f.riverT(x, z), u = f.urban(x, z), rd = kdRed(x, z);
+    // desert plain: beige with broad tone fields and greyer gravel dasht
+    mix(c, KD.sand, KD.sand2, fbm(x * .0012, z * .0012, 3) * 1.4 - .2);
+    mix(c, c, KD.dasht, smooth(.55, .75, fbm(x * .0005 + 20, z * .0005, 3)) * .45);
+    if (rd > 0) { const fr = kdDunePh(x, z); KDT.copy(KD.red).lerp(KD.red2, fbm(x * .002, z * .002, 2)).lerp(KD.redL, smooth(.78, .86, fr) * .5).multiplyScalar(.92 + .14 * smooth(.4, .78, fr) * (1 - smooth(.78, .8, fr))); mix(c, c, KDT, rd); }
+    // bare dark rock on the inselbergs, from the foot up; a pale talus apron round them
+    const rk = Math.max(smooth(.14, .3, s), smooth(60, 130, h) * smooth(.03, .1, s));
+    if (s > .06 && s < .2) mix(c, c, KD.talus, smooth(.06, .12, s) * (1 - rk) * .6);
+    if (rk > 0) { KDT.copy(KD.rock).lerp(KD.rock2, smooth(.22, .45, s)).lerp(KD.rockD, smooth(.45, .8, s) * .7); mix(c, c, KDT, rk); }
+    const g = kdGreen(x, z, h, s);
+    const wk = (1 - g) * (1 - rd) * (1 - rk) * (1 - smooth(.15, .3, u)), wd = wk > .02 ? kdWadi(x, z) * wk : 0;
+    if (wd > 0) mix(c, c, KD.wadiD, wd * .62);
+    if (g > 0) { KDT.copy(KD.green).lerp(KD.green2, fbm(x * .004, z * .004, 2) * 1.4 - .2); mix(c, c, KDT, g); }
+    if (t < 130 && h < 14) { KDT.copy(KD.gravel).lerp(KD.gravel2, fbm(x * .006, z * .006, 2)); mix(c, c, KDT, (1 - smooth(40, 110, t)) * (1 - smooth(6, 14, h))); }
+    if (u > .2) mix(c, c, KD.city, smooth(.2, .5, u) * .85 * smooth(90, 160, t));
     return c;
   },
-  tree(x, z, h, s, r) {
-    const [t] = field('kandahar').riverT(x, z);
-    if (t > 0 && t < 1100 && h < 40 && r() < .9) return { type: 'blob', s: 7 + r() * 6, c: r() < .5 ? 0x4a6e2a : 0x5f7f34 };
-    return null;
-  },
-  treeCount: 9000,
   build(W) {
-    const f = field('kandahar'), P = f.P, E = f.east, r = rng(911);
-    // mud-brick compounds: walled courtyards with flat roofs and domed rooms, dense in the city
-    const mud = [0xc4a478, 0xb8966a, 0xceb088, 0xa88a62];
-    let n = 0;
-    for (let a = -15000; a <= 15000; a += 60) for (let b = -15000; b <= 15000; b += 60) {
-      const x = a + (r() - .5) * 20, z = b + (r() - .5) * 20, u = f.urban(x, z), [t] = f.riverT(x, z);
-      const rural = t > 60 && t < 1500 ? .045 : .004;
-      if (r() > Math.max(u * .85, rural)) continue;
-      const g = W.height(x, z); if (g < 3 || W.slopeAt(x, z) > .15) continue;
-      const rot = E + (u > .4 ? 0 : (r() - .5) * .6), col = mud[Math.floor(r() * 4)], cw = 24 + r() * 16;
-      const hh = 4 + r() * (u > .6 ? 6 : 2);
-      W.add('box', 'stone', x, g + hh / 2 - 1, z, cw * .55, hh + 2, cw * .4, rot, col, false);
-      if (r() < .3) W.add('sphere', 'stone', x, g + hh, z, cw * .25, cw * .2, cw * .25, 0, col, false);
-      if (u < .7) { // compound walls (two sides drawn, the rest is the house)
-        const c = Math.cos(rot), s = Math.sin(rot);
-        W.add('box', 'stone', x + c * cw * .5, g + 1.2, z - s * cw * .5, 1.4, 3.4, cw, rot, col, false);
-        W.add('box', 'stone', x - s * cw * .5, g + 1.2, z - c * cw * .5, cw, 3.4, 1.4, rot, col, false);
+    const f = field('kandahar'), P = f.P, E = f.east, r = rng(911), PI = Math.PI;
+    const EV = [Math.cos(E), -Math.sin(E)], NV = [-Math.sin(E), -Math.cos(E)], C = P.city;
+    const eOf = (x, z) => (x - C[0]) * EV[0] + (z - C[1]) * EV[1], nOf = (x, z) => (x - C[0]) * NV[0] + (z - C[1]) * NV[1];
+    const along = (rot, a, b) => [Math.cos(rot) * a + Math.sin(rot) * b, -Math.sin(rot) * a + Math.cos(rot) * b]; // a along the box's length, b across it
+    const G = kdGeos(), IL = {}; for (const k in G) IL[k] = [];
+    const put = (k, x, y, z, sx, sy, sz, rot, col) => IL[k].push([x, y, z, sx, sy, sz, rot, col]);
+    const R = ROADS_KD(), roadD = (x, z) => f.lineD(R, x, z)[0];
+    const okGround = (x, z, sl = .14) => { const g = W.height(x, z); if (g < 2.5 || W.slopeAt(x, z) > sl || f.riverT(x, z)[0] < 150 || W.onPad(x, z, 40)) return null; const [s, , , q] = kdResv(x, z); if (s > -450 && s < 3400 && Math.abs(q) < 1800) return null; return g; };
+    const wmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .6, metalness: 0, envMapIntensity: .3, normalMap: rippleNormals(), normalScale: new THREE.Vector2(.22, .22) });
+    W.animate((dt, t) => wmat.normalMap.offset.set(t * .006, -t * .02));
+    let nCity = 0, nHouse = 0, nCol = 0;
+    const coll = (x, y, z, hx, hy, hz, rot) => { W.collider({ type: 'box', x, y, z, hx, hy, hz, rot }); nCol++; };
+
+    // ---------- the rivers: a narrow muddy-turquoise channel on a wide pale gravel bed; the Tarnak runs dry ----------
+    const D = kdDam();
+    const chaikin = (pts, n) => { for (let it = 0; it < n; it++) { const o = [pts[0]]; for (let k = 0; k + 1 < pts.length; k++) { const a = pts[k], b = pts[k + 1]; o.push(a.map((v, i) => v * .75 + b[i] * .25), a.map((v, i) => v * .25 + b[i] * .75)); } o.push(pts[pts.length - 1]); pts = o; } return pts; };
+    const ribbon = (P0, half, y, cols, mat, color) => { // a strip along P0 ([x, z]); half(k, cum) the half width; 3 columns (edge, centre, edge)
+      const pos = [], col = [], uv = [], idx = []; let cum = 0;
+      for (let k = 0; k < P0.length; k++) {
+        const a = P0[Math.max(0, k - 1)], b = P0[Math.min(P0.length - 1, k + 1)], tx = b[0] - a[0], tz = b[1] - a[1], l = Math.hypot(tx, tz) || 1, nx = -tz / l, nz = tx / l;
+        if (k) cum += Math.hypot(P0[k][0] - P0[k - 1][0], P0[k][1] - P0[k - 1][1]);
+        const hw = half(k, cum), yy = typeof y === 'function' ? y(P0[k][0], P0[k][1], hw, nx, nz) : y;
+        for (const s of [-1, 0, 1]) { pos.push(P0[k][0] + nx * hw * s, yy, P0[k][1] + nz * hw * s); const c0 = s ? cols[0] : cols[1]; col.push(c0.r, c0.g, c0.b); uv.push(s * hw / 40, cum / 40); }
+        if (k) { const o = (k - 1) * 3; idx.push(o, o + 3, o + 1, o + 1, o + 3, o + 4, o + 1, o + 4, o + 2, o + 2, o + 4, o + 5); }
       }
-      if (++n > 9000) break;
-    }
-    // qalats: square mud forts with corner towers in the green zone
-    for (let k = 0; k < 60; k++) {
-      const s = f.segs[Math.floor(r() * f.segs.length)], off = (r() < .5 ? -1 : 1) * (250 + r() * 900), dx = s[2] - s[0], dz = s[3] - s[1], l = Math.hypot(dx, dz) || 1;
-      const x = s[0] - dz / l * off, z = s[1] + dx / l * off, g = W.height(x, z); if (g < 3 || W.slopeAt(x, z) > .15) continue;
-      const q = 34 + r() * 20, rot = r() * Math.PI, c = Math.cos(rot), sn = Math.sin(rot);
-      for (let e = 0; e < 4; e++) { const a = rot + e * Math.PI / 2; W.add('box', 'stone', x + Math.sin(a) * q / 2, g + 3.5, z + Math.cos(a) * q / 2, q, 7, 2.2, a, 0xb89468, false); }
-      for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) W.add('cyl', 'stone', x + (u * c + v * sn) * q / 2, g + 5, z + (-u * sn + v * c) * q / 2, 7, 10, 7, 0, 0xb08c60, false);
-      // grape-drying huts (kishmish khana) beside it
-      W.add('box', 'stone', x + c * (q + 20), g + 4, z - sn * (q + 20), 9, 8, 30, rot, 0xc0a074, false);
-    }
-    // the Shrine of the Cloak and Ahmad Shah Durrani's mausoleum: turquoise domes and minarets; the old citadel
-    { const [x, z] = P.kherqa, g = W.height(x, z);
-      W.add('box', 'stone', x, g + 9, z, 44, 18, 44, E, 0xe8e0d0); W.add('cyl', 'stone', x, g + 22, z, 28, 10, 28, 0, 0x2aa0b8); W.add('sphere', 'stone', x, g + 32, z, 30, 30, 30, 0, 0x2ab0c8);
-      W.add('cone', 'gold', x, g + 51, z, 3, 10, 3, 0, 0xffffff, false);
-      for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) W.add('cylLo', 'stone', x + u * 30, g + 22, z + v * 30, 4, 44, 4, 0, 0xe4dccc);
-      const x2 = x - 60, g2 = W.height(x2, z - 40);
-      W.add('cyl', 'stone', x2, g2 + 10, z - 40, 34, 20, 34, 0, 0xe8e0d0); W.add('sphere', 'stone', x2, g2 + 26, z - 40, 26, 30, 26, 0, 0x2f8fc0);
-    }
-    { const [x, z] = P.arg, g = W.height(x, z), q = 300;
-      for (let e = 0; e < 4; e++) { const a = E + e * Math.PI / 2; W.add('box', 'stone', x + Math.sin(a) * q / 2, g + 8, z + Math.cos(a) * q / 2, q, 16, 6, a, 0xa88a60); W.add('cyl', 'stone', x + Math.sin(a + .785) * q * .707, g + 11, z + Math.cos(a + .785) * q * .707, 18, 22, 18, 0, 0xa08458); }
-    }
-    // Chehel Zina: the forty steps cut up the ridge to the inscription
-    { const [x, z] = P.chehelzina; for (let k = 0; k < 40; k++) { const px = x + k * 2.2, g = W.height(px, z); W.add('box', 'stone', px, g + .5, z, 2.4, 1, 6, 0, 0x8a7058, false); } }
-    // Highway 1: a raised road with its traffic
-    { const R = ROADS_KD();
-      for (let k = 0; k + 1 < R.length; k++) { const [ax, az] = R[k], [bx, bz] = R[k + 1], L = Math.hypot(bx - ax, bz - az);
-        for (let d = 0; d < L; d += 260) { const x = ax + (bx - ax) * d / L, z = az + (bz - az) * d / L, g = W.height(x, z); if (g > 1 && r() < .5) W.add('box', 'metal', x + (r() - .5) * 8, g + 1.6, z, 3, 3, 8, Math.atan2(bx - ax, bz - az), [0xe8e0d0, 0x2a6ab0, 0xc8402a, 0xd8b020][Math.floor(r() * 4)], false); }
+      if (idx.length < 3) return;
+      const i0 = idx[0] * 3, i1 = idx[1] * 3, i2 = idx[2] * 3, ux = pos[i1] - pos[i0], uz = pos[i1 + 2] - pos[i0 + 2], vx = pos[i2] - pos[i0], vz = pos[i2 + 2] - pos[i0 + 2];
+      if (uz * vx - ux * vz < 0) for (let k = 0; k < idx.length; k += 3) { const t = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = t; } // wind the faces upward
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+      if (mat) { g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.computeBoundingSphere(); W.scene.add(new THREE.Mesh(g, mat)); }
+      else { g.computeVertexNormals(); W.geo(g, 'stone', color); }
+    };
+    const runsOf = (pts, keep) => { const out = [[]]; for (const p of pts) { if (keep(p[0], p[1])) out[out.length - 1].push(p); else if (out[out.length - 1].length) out.push([]); } return out.filter(q => q.length > 2); };
+    const inMap = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 13250;
+    { const ark = f.G.rivers.find(v => v.name === 'Arghandab'), tar = f.G.rivers.find(v => v.name === 'Tarnak');
+      const deep = H(0x2f5c58), shal = H(0x5a8072), wet = [H(0x8e8068), H(0x8e8068)];
+      for (const run of runsOf(chaikin(ark.pts.map(p => [p[0], p[1], p[2]]), 2), (x, z) => inMap(x, z) && kdResv(x, z)[0] < -95)) {
+        const wid = (k, cum) => 15 + 9 * fbm(cum * .0012, 3.3, 2) + 6 * Math.sin(cum * .0021); // 30-60 m across
+        ribbon(run, (k, cum) => wid(k, cum) + 9, 2.12, wet, null, 0x8e8068);
+        ribbon(run, wid, 2.4, [shal, deep], wmat);
+        // gravel bars in the channel
+        for (let k = 6; k < run.length; k += 9) if (r() < .3) { const [x, z] = run[k], [x2, z2] = run[k - 1], a = Math.atan2(x - x2, z - z2), o = (r() - .5) * 22; W.add('blob', 'stone', x + Math.cos(a) * o, 2.1, z - Math.sin(a) * o, 7 + r() * 8, .9, 24 + r() * 30, a, 0x8e8270, false); }
+      }
+      // the Tarnak: a dry braided bed, two darker gravel threads wandering across it
+      for (const run of runsOf(chaikin(tar.pts.map(p => [p[0], p[1]]), 2), inMap)) for (const ph of [0, 2.1]) {
+        const off = [], cumL = [0];
+        for (let k = 1; k < run.length; k++) cumL.push(cumL[k - 1] + Math.hypot(run[k][0] - run[k - 1][0], run[k][1] - run[k - 1][1]));
+        for (let k = 0; k < run.length; k++) { const a = run[Math.max(0, k - 1)], b = run[Math.min(run.length - 1, k + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, o = Math.sin(cumL[k] / 260 + ph) * 34 + (fbm(cumL[k] * .003 + ph, 1, 2) - .5) * 40; off.push([run[k][0] - (b[1] - a[1]) / l * o, run[k][1] + (b[0] - a[0]) / l * o]); }
+        ribbon(off, (k, cum) => 4 + 4 * fbm(cum * .004 + ph, 2, 2), 1.85, [H(0x958a76), H(0x958a76)], null, 0x958a76);
       }
     }
-    // the Arghandab bridge and the Dahla dam
-    bridge(W, f, P.arghandab[0], P.arghandab[1], { deck: 10, ramp: 40, width: 14, piers: 4, color: 0x9a8a72 });
-    { const [x, z] = P.dahla; bridge(W, f, x, z, { deck: 30, ramp: 10, width: 40, piers: 8, color: 0xa09a8a }); }
-    // a few burning compounds
-    fires(W, Array.from({ length: 6 }, () => { const x = P.city[0] + (r() - .5) * 6000, z = P.city[1] + (r() - .5) * 6000; return [x, W.height(x, z) + 2, z, 6 + r() * 4]; }), { puffs: 6, lit: 0x5a5048, shade: 0x2a2624 });
-    riverBoats(W, f.G.rivers[0], 4, 34, 'skiff');
+    // ---------- roads: Highway 1 (bleached asphalt with dust shoulders) and the road north to Arghandab ----------
+    const roadY = (x, z, hw, nx, nz) => { let y = -1e9; for (const s of [-1, 0, 1]) y = Math.max(y, W.height(x + nx * hw * s, z + nz * hw * s)); const [t] = f.riverT(x, z); return Math.max(y, 9.5 * (1 - smooth(60, 170, t))) + .32; };
+    const dense = (pts, step) => { const o = []; for (let k = 0; k + 1 < pts.length; k++) { const [ax, az] = pts[k], [bx, bz] = pts[k + 1], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / step)); for (let j = 0; j < n; j++) o.push([ax + (bx - ax) * j / n, az + (bz - az) * j / n]); } o.push(pts[pts.length - 1]); return o; };
+    const ROADN = [kdL(0, 470), kdL(-150, 1500), P.arghandab, [P.arghandab[0] - 1500, P.arghandab[1] + 4200]];
+    for (const [pts, hw] of [[R, 6], [ROADN, 4.5]]) for (const run of runsOf(dense(chaikin(pts.map(p => [p[0], p[1]]), 2), 25), inMap)) {
+      ribbon(run, () => hw + 5, (x, z, w, nx, nz) => roadY(x, z, w, nx, nz) - .06, [H(0xc4ae8c), H(0xc4ae8c)], null, 0xc4ae8c);
+      ribbon(run, () => hw, roadY, [H(0x77706a), H(0x77706a)], null, 0x77706a);
+      // bridges: where the road is carried above the river bed, a deck under it on piers
+      for (let k = 0; k + 1 < run.length; k++) {
+        const [ax, az] = run[k], [bx, bz] = run[k + 1], mx = (ax + bx) / 2, mz = (az + bz) / 2, g = W.height(mx, mz), dy = 9.5 * (1 - smooth(60, 170, f.riverT(mx, mz)[0]));
+        if (dy < g + 1.2) continue;
+        const rot = Math.atan2(bx - ax, bz - az); W.add('box', 'stone', mx, dy - .5, mz, hw * 2 + 3, 1.8, Math.hypot(bx - ax, bz - az) + .6, rot, 0x9a9080, false);
+        for (const sd of [-1, 1]) W.add('box', 'stone', mx + Math.cos(rot) * sd * (hw + 1.2), dy + .9, mz - Math.sin(rot) * sd * (hw + 1.2), .5, 1, Math.hypot(bx - ax, bz - az), rot, 0xb8b0a0, false);
+        if (k % 2 === 0) W.add('box', 'stone', mx, (g + dy) / 2 - 1, mz, hw * 2 + 1, dy - g + 1, 2.4, rot, 0x8e8676, false);
+      }
+    }
+    // traffic on Highway 1
+    for (let k = 0; k + 1 < R.length; k++) { const [ax, az] = R[k], [bx, bz] = R[k + 1], L = Math.hypot(bx - ax, bz - az);
+      for (let d = 0; d < L; d += 180) { const x = ax + (bx - ax) * d / L, z = az + (bz - az) * d / L, g = W.height(x, z); if (g > 2 && inMap(x, z) && r() < .55) W.add('box', 'metal', x + (r() - .5) * 6, g + 1.8, z, 2.6, 2.8, r() < .3 ? 12 : 5, Math.atan2(bx - ax, bz - az), [0xe8e0d0, 0x2a6ab0, 0xc8402a, 0xd8b020, 0x3a8a5a][Math.floor(r() * 5)], false); } }
+
+    // ---------- the Dahla dam: earth embankment, concrete spillway, intake tower, the reservoir behind ----------
+    { const M = new THREE.Matrix4().makeBasis(new THREE.Vector3(D.ux, 0, D.uz), new THREE.Vector3(0, 1, 0), new THREE.Vector3(D.lx, 0, D.lz)).setPosition(D.cx, 0, D.cz);
+      const sh = new THREE.Shape(); // cross-section in (s, y): riprap face upstream, a bermed earth face downstream
+      sh.moveTo(70, 14); sh.lineTo(6, D.crest); sh.lineTo(-6, D.crest); sh.lineTo(-96, -2); sh.lineTo(70, -2);
+      const g = new THREE.ExtrudeGeometry(sh, { depth: 700, bevelEnabled: false }); g.translate(0, 0, -350);
+      const gn = g.toNonIndexed(); gn.computeVertexNormals();
+      const pp = gn.attributes.position, nn = gn.attributes.normal, cc = new Float32Array(pp.count * 3), cU = H(0x9a948a), cD = H(0xb4a688), cT = H(0x6e6a64);
+      for (let i = 0; i < pp.count; i++) { const k = nn.getY(i) > .95 && pp.getY(i) > D.crest - .5 ? cT : nn.getX(i) > .05 ? cU : cD; cc[i * 3] = k.r; cc[i * 3 + 1] = k.g; cc[i * 3 + 2] = k.b; }
+      gn.setAttribute('color', new THREE.BufferAttribute(cc, 3)); gn.applyMatrix4(M); W.geo(gn, 'stone', 0xd0d001);
+      const at = (s, q) => [D.cx + D.ux * s + D.lx * q, D.cz + D.uz * s + D.lz * q], rotS = Math.atan2(D.ux, D.uz);
+      // berms across the downstream face and a white parapet along the crest road
+      for (const [s0, y0, w, col] of [[-6 - 10 * 2.2, D.crest - 10, 3.5, 0xd8ccb0], [-6 - 20 * 2.2, D.crest - 20, 3.5, 0xd8ccb0], [-6 - 30 * 2.2, D.crest - 30, 3.5, 0xd8ccb0], [-5, D.crest + .7, 1, 0xf0ece4], [5, D.crest + .7, 1, 0xf0ece4]]) { const b = new THREE.BoxGeometry(w, 1.4, 640); b.translate(s0, y0, 0); b.applyMatrix4(M); W.geo(b, 'stone', col); }
+      // spillway chute down the downstream face, its walls and the stilling basin
+      for (const [w, th, q, col] of [[28, 1.4, -190, 0xd2cec4], [1.6, 5, -205, 0xc0bcb2], [1.6, 5, -175, 0xc0bcb2]]) {
+        const b = new THREE.BoxGeometry(102, th, w); b.rotateZ(Math.atan2(D.crest - 1, 90)); b.translate(-51, D.crest / 2 + th / 2, q); b.applyMatrix4(M); W.geo(b, 'stone', col);
+      }
+      { const [x, z] = at(-120, -190); W.add('box', 'stone', x, 1.4, z, 44, 3, 46, rotS, 0xc8c4b8); }
+      { const [x, z] = at(-130, 150); W.add('box', 'building', x, 8, z, 22, 14, 44, rotS, 0xc8c0b0); }
+      // intake tower in the lake with its footbridge to the crest; crest parapet posts
+      { const [x, z] = at(118, 70); W.add('cyl', 'stone', x, 38, z, 13, 34, 13, 0, 0xd4d0c6); W.add('box', 'stone', x, 56, z, 15, 3, 15, rotS, 0x8a8478);
+        const [bx, bz] = at(60, 70); W.add('box', 'stone', bx, D.crest + 1.2, bz, 3, 1.2, 116, rotS, 0xb8b4aa, false); }
+      for (let q = -330; q <= 330; q += 30) { const [x, z] = at(6, q); W.add('box', 'stone', x, D.crest + .6, z, .6, 1.2, .6, 0, 0xe0dcd2, false); }
+      coll(D.cx, D.crest / 2, D.cz, 40, D.crest / 2, 340, rotS + PI / 2);
+      // the reservoir: a flat sheet at lake level held in by the shores and the dam
+      const lpos = [], lcol = [], dc = H(0x2a5250);
+      for (let i = 0; i < 26; i++) for (let j = 0; j < 2; j++) { const [x, z] = at(i * 104, j ? 980 : -980); lpos.push(x, D.lake, z); lcol.push(dc.r, dc.g, dc.b); }
+      const li = []; for (let i = 0; i < 25; i++) { const a = i * 2; li.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lpos, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(lcol, 3)); lg.setAttribute('uv', new THREE.Float32BufferAttribute(lpos.map((v, i) => i % 3 === 0 ? v / 40 : v / 40).filter((_, i) => i % 3 !== 1), 2));
+      { const ux = lpos[3] - lpos[0], uz = lpos[5] - lpos[2], vx = lpos[6] - lpos[0], vz = lpos[8] - lpos[2]; if (uz * vx - ux * vz < 0) for (let k = 0; k < li.length; k += 3) { const t = li[k + 1]; li[k + 1] = li[k + 2]; li[k + 2] = t; } }
+      lg.setIndex(li); lg.setAttribute('normal', new THREE.Float32BufferAttribute(lpos.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); lg.computeBoundingSphere(); W.scene.add(new THREE.Mesh(lg, wmat));
+      W.damAt = at(-200, 0);
+    }
+
+    // ---------- houses: courtyard houses wall to wall in lane rows ----------
+    const MUD = [0xc8ad84, 0xb89a70, 0xa88d68, 0xc0a47c, 0xb4966c], NEW = [0xb8a484, 0xae9c7e, 0xbcaa8a, 0xb09a7a, 0xa89a84];
+    const house = (x, z, w, d, rot, o) => {
+      const g = okGround(x, z); if (g === null || (o.ok && !o.ok(x, z))) return false;
+      const hb = o.h0 + r() * o.hr, v = o.vari ? o.vari() : Math.floor(r() * 6);
+      KDT.setHex(o.cols[Math.floor(r() * o.cols.length)]).multiplyScalar(.93 + r() * .12);
+      put('h' + v, x, g, z, w, hb, d, rot, KDT.getHex());
+      if (r() < (o.tank ?? .06)) { const [ax, az] = along(rot, (r() - .5) * w * .6, d * .3); put('tank', x + ax, g + hb, z + az, 1.6, 1.4, 1.6, 0, [0x2a2a2a, 0x3a6ab0, 0xd8d8d0][Math.floor(r() * 3)]); }
+      if (r() < (o.yard ?? .07)) { const [ax, az] = along(rot, w * .12, -d * .12), s = 4 + r() * 3; put('crown', x + ax, g + s * .7, z + az, s, s * .9, s, r() * 6, r() < .5 ? 0x4a6a2a : 0x56702e); }
+      nHouse++; if (Math.hypot(x - C[0], z - C[1]) < 2600) nCity++;
+      return true;
+    };
+    // rows of plots along u, two rows back to back between lanes; fronts face the lanes
+    const rows = (cx, cz, rot, hu, hv, o) => {
+      const ux = Math.cos(rot), uz = -Math.sin(rot), vx = Math.sin(rot), vz = Math.cos(rot);
+      let v = -hv + r() * 3;
+      while (v < hv) {
+        const d1 = o.d0 + r() * o.dr, d2 = o.d0 + r() * o.dr;
+        for (const [dv, dd, back] of [[v + d1 / 2, d1, 0], [v + d1 + d2 / 2, d2, 1]]) {
+          if (dv + dd / 2 > hv) break;
+          let u = -hu + r() * 3;
+          while (u < hu) {
+            if (r() < (o.cross ?? .06)) { u += 5 + r() * 4; continue; }
+            const w = o.w0 + r() * o.wr; if (u + w > hu) break;
+            house(cx + ux * (u + w / 2) + vx * dv, cz + uz * (u + w / 2) + vz * dv, w, dd, back ? rot + PI : rot, o);
+            u += w;
+          }
+        }
+        v += d1 + d2 + o.l0 + r() * o.lr;
+      }
+    };
+    // ---------- the old city: rampart square with four gates, the bazaars to the Char Suq, the Arg, the shrine ----------
+    const OH = 450, ARG = [eOf(...P.arg), nOf(...P.arg)], KH = [eOf(...P.kherqa), nOf(...P.kherqa)];
+    const inArg = (e, n) => Math.abs(e - ARG[0]) < 125 && Math.abs(n - ARG[1]) < 125, inKh = (e, n) => Math.abs(e - KH[0]) < 72 && Math.abs(n - KH[1]) < 72;
+    const oldOk = (x, z) => { const e = eOf(x, z), n = nOf(x, z); return Math.abs(e) < OH - 14 && Math.abs(n) < OH - 14 && Math.abs(e) > 19 && Math.abs(n) > 19 && !inArg(e, n) && !inKh(e, n); };
+    { const q = OH / 2;
+      for (const [se, sn, k] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 0], [1, -1, 1]]) for (const [a, b] of [[-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5]]) {
+        const [x, z] = kdL(se * q + a * q, sn * q + b * q);
+        rows(x, z, E + ((k + (a * b > 0 ? 1 : 0)) % 2) * PI / 2 + (r() - .5) * .06, q / 2 + 2, q / 2 + 2, { ok: oldOk, cols: MUD, w0: 9, wr: 6, d0: 12, dr: 6, l0: 3.5, lr: 2.5, h0: 3.6, hr: 3.4, cross: .07, tank: .05 });
+      }
+    }
+    // bazaar shop rows along the four streets: two-storey fronts with painted shutters and awnings
+    { const AW = [0x2a6aa0, 0xc8402a, 0x2a8a5a, 0xd8a020, 0xe8e0d0, 0x8a3a8a, 0x3aa0a0];
+      for (const ax of [0, 1]) for (const side of [-1, 1]) for (let a = -OH + 16; a < OH - 16;) {
+        const w = 6 + r() * 3; a += w; if (Math.abs(a) < 34) continue;
+        const e = ax ? side * 13 : a - w / 2, n = ax ? a - w / 2 : side * 13; if (inArg(e, n) || inKh(e, n)) continue;
+        const [x, z] = kdL(e, n), g = W.height(x, z), rot = ax ? E + PI / 2 : E, hh = 6 + r() * 3;
+        W.add('box', 'stone', x, g + hh / 2 - 1, z, w - .3, hh + 2, 8, rot, r() < .25 ? [0x7aa8b0, 0xd8c8a0, 0xc89a6a][Math.floor(r() * 3)] : MUD[Math.floor(r() * 5)], false);
+        const [ox, oz] = ax ? [EV[0] * -side * 5, EV[1] * -side * 5] : [NV[0] * -side * 5, NV[1] * -side * 5];
+        if (r() < .7) W.add('box', 'cloth', x + ox, g + 3.4, z + oz, w - .8, .25, 2.6, rot, AW[Math.floor(r() * AW.length)], false);
+      }
+      // the Char Suq: a domed crossing
+      const g = W.height(C[0], C[1]);
+      W.add('cylLo', 'stone', C[0], g + 6, C[1], 34, 14, 34, PI / 8, 0xb89a70); W.add('cylLo', 'stone', C[0], g + 15, C[1], 26, 4, 26, PI / 8, 0xc0a47c);
+      put('dome', C[0], g + 17, C[1], 24, 10, 24, 0, 0xc4aa80);
+      for (let k = 0; k < 4; k++) { const a = E + k * PI / 2, [x, z] = [C[0] + Math.cos(a) * 19, C[1] - Math.sin(a) * 19]; W.add('box', 'stone', x, g + 5, z, 3, 10, 14, a, 0x6a5a48, false); }
+    }
+    // rampart: mud walls with round bastions, gate towers at the four bazaar ends
+    for (let k = 0; k < 4; k++) {
+      const a = E + k * PI / 2, ca = Math.cos(a), sa = -Math.sin(a); // outward normal (east, north, west, south)
+      const ox = ca * OH, oz = sa * OH, tx = -sa, tz = ca; // along the wall
+      for (const sd of [-1, 1]) { const m = (OH + 14) / 2 * sd, x = C[0] + ox + tx * m, z = C[1] + oz + tz * m, g = W.height(x, z); W.add('box', 'stone', x, g + 3.5, z, 9, 11, OH - 14, a, 0xa88a60, false); coll(x, g + 3.5, z, 4.5, 5.5, (OH - 14) / 2, a); }
+      for (let j = -4; j <= 4; j++) { if (!j) continue; const m = j * OH / 4, x = C[0] + ox + tx * m, z = C[1] + oz + tz * m; W.add('cylLo', 'stone', x, W.height(x, z) + 5, z, 16, 14, 16, 0, 0xa08458, false); }
+      for (const sd of [-1, 1]) { const x = C[0] + ox + tx * 13 * sd, z = C[1] + oz + tz * 13 * sd, g = W.height(x, z); W.add('cyl', 'stone', x, g + 7, z, 12, 18, 12, 0, 0xae9064, false); W.add('box', 'stone', C[0] + ox, g + 14, C[1] + oz, 10, 4, 26, a, 0xa88a60, false); }
+    }
+    // the Arg: the citadel's curtain walls and towers, a gate on the bazaar side, palace and barrack blocks inside
+    { const [x0, z0] = P.arg, g = W.height(x0, z0), q = 220;
+      for (let e = 0; e < 4; e++) {
+        const a = E + e * PI / 2, ox = Math.cos(a) * q / 2, oz = -Math.sin(a) * q / 2, tx = Math.sin(a), tz = Math.cos(a);
+        if (e === 0) for (const sd of [-1, 1]) { const m = sd * (q / 2 + 14) / 2, x = x0 + ox + tx * m, z = z0 + oz + tz * m; W.add('box', 'stone', x, g + 7, z, 8, 16, q / 2 - 14, a, 0xa48660); coll(x, g + 7, z, 4, 8, (q / 2 - 14) / 2, a); W.add('cyl', 'stone', x0 + ox + tx * 12 * sd, g + 10, z0 + oz + tz * 12 * sd, 13, 22, 13, 0, 0xa88a62); }
+        else { W.add('box', 'stone', x0 + ox, g + 7, z0 + oz, 8, 16, q, a, 0xa48660); coll(x0 + ox, g + 7, z0 + oz, 4, 8, q / 2, a); }
+        W.add('cyl', 'stone', x0 + Math.cos(a + PI / 4) * q * .707, g + 10, z0 - Math.sin(a + PI / 4) * q * .707, 20, 24, 20, 0, 0xa08458);
+      }
+      W.add('box', 'stone', x0 + Math.cos(E) * q / 2, g + 17, z0 - Math.sin(E) * q / 2, 10, 6, 28, E, 0xa88a62, false); W.add('box', 'stone', x0 + Math.cos(E) * (q / 2 + 4.2), g + 5, z0 - Math.sin(E) * (q / 2 + 4.2), 1, 9, 9, E, 0x3a3028, false);
+      const blk = (e, n, w, d, h, c) => { const x = x0 + EV[0] * e + NV[0] * n, z = z0 + EV[1] * e + NV[1] * n; W.add('box', 'stone', x, g + h / 2 - 1, z, w, h + 2, d, E, c, false); };
+      blk(-40, 30, 70, 46, 13, 0xc0a47c); blk(-40, 30, 74, 50, 1.2, 0xa08660); put('dome', x0 + EV[0] * -40 + NV[0] * 30, g + 12, z0 + EV[1] * -40 + NV[1] * 30, 16, 7, 16, 0, 0xc8b088);
+      for (let k = 0; k < 4; k++) { blk(-80 + k * 50, -80, 38, 14, 7, 0xb4966c); blk(-90, -40 + k * 40, 14, 30, 6, 0xae9268); }
+      W.add('box', 'stone', x0 + EV[0] * 30 + NV[0] * 10, g + .3, z0 + EV[1] * 30 + NV[1] * 10, 70, .6, 70, E, 0xc8b490, false);
+    }
+    // the shrine precinct: Ahmad Shah Durrani's mausoleum (octagon, ribbed turquoise dome on a drum, gold finial) and the
+    // Kherqa Sharif mosque (white and blue tile, four slender minarets), in a walled garden of cypresses on white paving
+    { const [x0, z0] = P.kherqa, g = W.height(x0, z0), at = (e, n) => [x0 + EV[0] * e + NV[0] * n, z0 + EV[1] * e + NV[1] * n], Q = 120;
+      W.add('box', 'stone', x0, g + .4, z0, Q - 4, 1.2, Q - 4, E, 0xeee8dc, false);
+      for (let k = 0; k < 4; k++) { const a = E + k * PI / 2; for (const sd of [-1, 1]) { if (k === 3 && sd > 0) continue; const [x, z] = [x0 + Math.cos(a) * Q / 2 + Math.sin(a) * sd * Q / 4, z0 - Math.sin(a) * Q / 2 + Math.cos(a) * sd * Q / 4]; W.add('box', 'stone', x, g + 2.5, z, 1.6, 5, Q / 2, a, 0xe8e0d0); } }
+      for (const [e, n] of [[-50, -50], [-50, 50], [50, -50], [50, 50], [-50, 0], [50, 0], [0, -50], [-25, -50], [25, -50], [-50, 25], [-50, -25], [50, 25], [50, -25], [25, 50], [-25, 50]]) { const [x, z] = at(e, n); W.add('coneT', 'leaf', x, g + 7, z, 4.5, 17, 4.5, 0, 0x2a4a2c, false); }
+      // mausoleum (south half)
+      { const [x, z] = at(0, -18);
+        W.add('cylLo', 'stone', x, g + 8, z, 34, 16, 34, PI / 8 + E, 0xf2eee6); W.add('cylLo', 'stone', x, g + 15.4, z, 34.8, 2.4, 34.8, PI / 8 + E, 0x2a62a8, false);
+        W.add('cyl', 'stone', x, g + 20.5, z, 22, 8, 22, 0, 0x3a9ab0); put('rib', x, g + 23.5, z, 23, 20, 23, 0, 0xffffff);
+        W.add('cylLo', 'gold', x, g + 45, z, .9, 6, .9, 0, 0xffffff, false); W.add('sphere', 'gold', x, g + 44, z, 2.2, 2.2, 2.2, 0, 0xffffff, false); W.add('cone', 'gold', x, g + 49.5, z, 1.6, 3.5, 1.6, 0, 0xffffff, false);
+        for (let k = 0; k < 4; k++) { const a = E + PI / 4 + k * PI / 2, px = x + Math.cos(a) * 15, pz = z - Math.sin(a) * 15; W.add('cylLo', 'stone', px, g + 18, pz, 4, 4, 4, 0, 0xf2eee6, false); put('dome', px, g + 20, pz, 4.4, 2.6, 4.4, 0, 0x3aa8b8); }
+        coll(x, g + 20, z, 17, 20, 17, E);
+      }
+      // Kherqa Sharif mosque (north half)
+      { const [x, z] = at(0, 30);
+        W.add('box', 'stone', x, g + 7, z, 46, 14, 26, E, 0xf2f0ea); W.add('box', 'stone', x, g + 12.5, z, 46.6, 2, 26.6, E, 0x2a62a8, false);
+        { const [px, pz] = at(0, 16.5); W.add('box', 'stone', px, g + 10, pz, 16, 20, 4, E, 0xf2f0ea); const [qx, qz] = at(0, 18.7); W.add('box', 'stone', qx, g + 9, qz, 9, 13, .6, E, 0x2a5aa0, false); }
+        W.add('cylLo', 'stone', x, g + 16, z, 16, 4, 16, 0, 0x3a9ab0); put('dome', x, g + 18, z, 17, 11, 17, 0, 0xf4f2ec);
+        for (const [e, n] of [[-24, -14], [24, -14], [-24, 14], [24, 14]]) { const [fx, fz] = at(e, 30 + n);
+          W.add('cyl', 'stone', fx, g + 21, fz, 3.4, 42, 3.4, 0, 0xf0ece4, false); W.add('cylLo', 'stone', fx, g + 31, fz, 6.4, 1.4, 6.4, 0, 0x2a62a8, false); W.add('cylLo', 'stone', fx, g + 43, fz, 4.2, 2.2, 4.2, 0, 0xf0ece4, false); W.add('cone', 'stone', fx, g + 46.5, fz, 3.6, 5, 3.6, 0, 0x3aa8b8, false); }
+        coll(x, g + 9, z, 23, 9, 13, E);
+      }
+    }
+    // Shahr-e-Naw: the newer town west of the walls, a regular grid with wide streets and bigger compound houses
+    { const BE = 124, BN = 88;
+      for (let i = 0; i < 9; i++) for (let j = 0; j < 16; j++) {
+        const e = -560 - BE / 2 - i * BE - (i > 3 ? 14 : 0), n = -880 + BN / 2 + j * BN + (j > 7 ? 14 : 0), [x, z] = kdL(e, n);
+        if (Math.hypot(e, n) > 2500 || f.urban(x, z) < .25) continue;
+        rows(x, z, E, BE / 2 - 9, BN / 2 - 9, { ok: (px, pz) => roadD(px, pz) > 22, cols: r() < .5 ? NEW : MUD, w0: 13, wr: 8, d0: 15, dr: 5, l0: 4, lr: 2, h0: 4, hr: 4.5, cross: 0, tank: .12, yard: .16, vari: () => [0, 1, 2, 5][Math.floor(r() * 4)] });
+      }
+    }
+    // the mahallas round the old town: 200 m blocks of lane rows, turned block by block, thinning outward
+    { const blocks = []; for (let e = -2625; e <= 2700; e += 210) for (let n = -2625; n <= 2700; n += 210) blocks.push([e, n, r()]);
+      blocks.sort((a, b) => a[2] - b[2]);
+      for (const [e, n] of blocks) {
+        if ((Math.abs(e) < OH + 60 && Math.abs(n) < OH + 60) || (e < -500 && e > -1700 && n > -900 && n < 600)) continue;
+        const [x, z] = kdL(e, n), u = f.urban(x, z), d = Math.hypot(e, n);
+        if (d > 2650 || u * (.7 + .6 * fbm(x * .0016, z * .0016, 2)) < .22) continue;
+        rows(x, z, E + Math.floor(r() * 2) * PI / 2 + (r() - .5) * .2, 96, 96, { ok: (px, pz) => { const e = eOf(px, pz), n = nOf(px, pz); return !(Math.abs(e) < OH + 14 && Math.abs(n) < OH + 14) && !(e < -548 && e > -1700 && n > -890 && n < 640) && roadD(px, pz) > 20 && Math.hypot(px - C[0], pz - C[1]) < 2650 && f.urban(px, pz) > .12 && W.height(px, pz) < 75; }, cols: r() < .3 ? NEW : MUD, w0: 10, wr: 7, d0: 13, dr: 6, l0: 4, lr: 3, h0: 3.6, hr: 3.6, cross: .05, tank: .07, yard: .09 });
+        if (nHouse > 11000) break;
+      }
+    }
+    // 3-5 storey concrete blocks along Highway 1 through the city
+    for (let k = 0; k + 1 < R.length; k++) { const [ax, az] = R[k], [bx, bz] = R[k + 1], L = Math.hypot(bx - ax, bz - az), rot = Math.atan2(bx - ax, bz - az), nx = (bz - az) / L, nz = -(bx - ax) / L;
+      for (let d = 0; d < L; d += 26 + r() * 6) for (const sd of [-1, 1]) {
+        const x = ax + (bx - ax) * d / L + nx * sd * (24 + r() * 4), z = az + (bz - az) * d / L + nz * sd * (24 + r() * 4);
+        if (Math.hypot(x - C[0], z - C[1]) > 2300 || r() < .06) continue;
+        const g = okGround(x, z); if (g === null) continue;
+        const hh = 10 + Math.floor(r() * 3) * 3.4 + (r() < .12 ? 6.8 : 0), w = 26 + r() * 8, dd = 12 + r() * 5;
+        W.add('box', 'building', x, g + hh / 2 - 1, z, dd, hh + 2, w, rot, [0xb4a286, 0xa89880, 0xa0927c, 0xb8a68a, 0x9c9488][Math.floor(r() * 5)], false); W.add('box', 'stone', x, g + hh + .4, z, dd + .6, .8, w + .6, rot, 0x8a8274, false);
+        if (hh > 20) coll(x, g + hh / 2, z, dd / 2, hh / 2, w / 2, rot);
+        if (r() < .5) W.add('box', 'cloth', x - nx * sd * (dd / 2 + 1.2), g + 3.4, z - nz * sd * (dd / 2 + 1.2), 2.4, .25, w - 1, rot, [0x2a6aa0, 0xc8402a, 0x2a8a5a, 0xd8a020][Math.floor(r() * 4)], false);
+      }
+    }
+    // Arghandab town at the bridge and Panjwai in its green zone: bazaar towns of lane rows
+    for (const [p, R0, cap] of [[P.arghandab, 700, 420], [P.panjwai, 640, 520]]) { let m = 0;
+      for (let a = -R0; a <= R0; a += 120) for (let b = -R0; b <= R0; b += 120) {
+        const x = p[0] + a, z = p[1] + b; if (Math.hypot(a, b) > R0 * (.75 + .5 * fbm(x * .003, z * .003, 2)) || m > cap) continue;
+        const n0 = nHouse; rows(x, z, E + (r() - .5) * .3, 54, 54, { ok: (px, pz) => Math.hypot(px - p[0], pz - p[1]) < R0 && roadD(px, pz) > 14, cols: MUD, w0: 10, wr: 6, d0: 12, dr: 5, l0: 4, lr: 3, h0: 3.6, hr: 3, cross: .08 }); m += nHouse - n0;
+      }
+    }
+
+    // ---------- the green zone: field parcels turned with the river, vineyards in trench rows, orchards in rows ----------
+    const K = kdDist(), fcols = [[H(0x4a6230), .26], [H(0x56682f), .2], [H(0x5c7038), .16], [H(0x7a7e44), .14], [H(0x8a8a4c), .1], [H(0x9a8a64), .08], [H(0x3e5428), .06]];
+    const vineD = H(0x3c4c26), vineL = H(0x66743a), GND = H(0x52683a);
+    const chunks = new Map(), orchards = [], edgeRows = [];
+    { const BS = 360, seedOf = new Map();
+      const seed = (bi, bj) => { const q = bi * 1000 + bj; let o = seedOf.get(q); if (!o) seedOf.set(q, o = [(bi + .5 + (hash(bi * 1.7 + .2, bj * .9 - .4) - .5) * .7) * BS, (bj + .5 + (hash(bi * .8 - 3.1, bj * 1.3 + .6) - .5) * .7) * BS]); return o; };
+      const intrude = (bi, bj, px, pz) => { const [ox, oz] = seed(bi, bj), d0 = (px - ox) ** 2 + (pz - oz) ** 2; let m = -1e9;
+        for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { if (!di && !dj) continue; const [nx, nz] = seed(bi + di, bj + dj), sep = Math.hypot(nx - ox, nz - oz); m = Math.max(m, (d0 - (px - nx) ** 2 - (pz - nz) ** 2) / (2 * sep)); }
+        return m; };
+      const gAt = (x, z) => { const g = W.height(x, z); return kdGreen(x, z, g, W.slopeAt(x, z)); };
+      const nB = Math.ceil(13400 / BS);
+      for (let bi = -nB; bi < nB; bi++) for (let bj = -nB; bj < nB; bj++) {
+        const [sx, sz] = seed(bi, bj);
+        if (Math.min(K.a(sx, sz), K.t(sx, sz) + 300, Math.hypot(sx - P.panjwai[0], sz - P.panjwai[1])) > 2700) continue;
+        if (gAt(sx, sz) < .3 && gAt(sx + 150, sz) < .3 && gAt(sx - 150, sz) < .3 && gAt(sx, sz + 150) < .3 && gAt(sx, sz - 150) < .3) continue;
+        const rs = f.riverT(sx, sz)[2] ?? f.segs.reduce((b, s) => { const d = Math.hypot((s[0] + s[2]) / 2 - sx, (s[1] + s[3]) / 2 - sz); return d < b[0] ? [d, s] : b; }, [1e9, null])[1];
+        const ba = Math.atan2(rs[2] - rs[0], rs[3] - rs[1]) + (hash(bi + .3, bj - .7) - .5) * .35, cb = Math.cos(ba), sb = Math.sin(ba);
+        const PW = 45 + hash(bi - 1.3, bj + 2.2) * 65, PD = 40 + hash(bi + 4.1, bj - .9) * 50, ou0 = hash(bi * .3, bj * 1.9) * PW, ov0 = hash(bi * 2.1, bj * .4) * PD;
+        const hero = Math.min(Math.hypot(sx - P.arghandab[0], sz - P.arghandab[1]), Math.hypot(sx - P.panjwai[0], sz - P.panjwai[1]) + 500, Math.hypot(sx - P.babawali[0], sz - P.babawali[1]) + 800, Math.hypot(sx - D.cx, sz - D.cz) + 1200);
+        const orchBlock = hash(bi + 7.7, bj - 2.2) < (hero < 3500 ? .55 : .25);
+        const nI = Math.ceil(330 / PW), nJ = Math.ceil(330 / PD);
+        for (let ii = -nI; ii <= nI; ii++) for (let jj = -nJ; jj <= nJ; jj++) {
+          const u = ou0 + (ii + hash(bi * 3.1 + jj, bj - .5) * .8) * PW, v = ov0 + jj * PD, x = sx + u * cb + v * sb, z = sz - u * sb + v * cb;
+          if (!inMap(x, z) || intrude(bi, bj, x, z) > 0) continue;
+          const g = W.height(x, z); if (g < 2.5) continue;
+          const [rt] = f.riverT(x, z); if (rt < 150 || W.slopeAt(x, z) > .07 || f.urban(x, z) > .3 || W.onPad(x, z, 60) || roadD(x, z) < 16) continue;
+          const gz = kdGreen(x, z, g, W.slopeAt(x, z)); if (gz < .55) continue;
+          const i = bi * 97 + ii, j = bj * 89 + jj, k = hash(i * 1.37, j * .91);
+          let cc = null, acc = 0; for (const [c0, p] of fcols) { acc += p; if (k < acc) { cc = c0; break; } } cc ??= fcols[0][0];
+          const kind = orchBlock && hash(i + 2, j - 3) < .6 ? 'orch' : hash(i - 4, j + 1) < .32 ? 'vine' : 'field';
+          if (kind === 'orch') cc = H(0x4e6030);
+          const tint = KDT.copy(cc).multiplyScalar(.92 + hash(i + 3, j) * .12).lerp(GND, (1 - smooth(.55, .8, gz)) * .7).clone();
+          const key = Math.floor(x / 4000) * 100 + Math.floor(z / 4000); let ch = chunks.get(key); if (!ch) chunks.set(key, ch = { p: [], c: [] });
+          const hu = (PW / 2 - 2) * (.86 + hash(i - 2, j + 5) * .14), hv = (PD / 2 - 2) * (.86 + hash(i + 6, j - 1) * .14);
+          const toW = (a, b) => [x + a * cb + b * sb, z - a * sb + b * cb];
+          if (![[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]].every(([a, b]) => { const [px, pz] = toW(a, b); return intrude(bi, bj, px, pz) < 3; })) continue;
+          const quad = (a0, b0, a1, b1, cq) => { // split into ~50 m cells so it follows the ground
+            const na = Math.max(1, Math.ceil((a1 - a0) / 50)), nb = Math.max(1, Math.ceil((b1 - b0) / 50));
+            for (let p = 0; p < na; p++) for (let q = 0; q < nb; q++) {
+              const A0 = a0 + (a1 - a0) * p / na, A1 = a0 + (a1 - a0) * (p + 1) / na, B0 = b0 + (b1 - b0) * q / nb, B1 = b0 + (b1 - b0) * (q + 1) / nb;
+              const cs = [[A0, B0], [A1, B0], [A1, B1], [A0, B1]].map(([a, b]) => { const [px, pz] = toW(a, b); return [px, W.height(px, pz) + .45, pz]; });
+              for (const t of [0, 2, 1, 0, 3, 2]) { ch.p.push(...cs[t]); ch.c.push(cq.r, cq.g, cq.b); }
+            }
+          };
+          if (kind === 'vine') { // the joie: raised mud trench rows, dark and light strips across the parcel
+            const nS = Math.max(4, Math.round(hv * 2 / 7));
+            for (let q = 0; q < nS; q++) quad(-hu, -hv + 2 * hv * q / nS, hu, -hv + 2 * hv * (q + .55) / nS, KDT.copy(q % 2 ? vineL : vineD).lerp(tint, .25).clone()), quad(-hu, -hv + 2 * hv * (q + .55) / nS, hu, -hv + 2 * hv * (q + 1) / nS, KDT.copy(vineL).lerp(tint, .5).clone());
+          } else quad(-hu, -hv, hu, hv, tint);
+          if (kind === 'orch') orchards.push([x, z, hu, hv, cb, sb, hero]);
+          else if (hash(i + .5, j + 9) < .35) edgeRows.push([toW(-hu, hv + 1.5), toW(hu, hv + 1.5)]);
+        }
+      }
+      let ci = 0;
+      for (const ch of chunks.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(ch.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(ch.c, 3)); g.computeVertexNormals(); W.geo(g, 'leaf', 0xfeef00 + (ci++)); }
+    }
+    // pomegranate and apricot orchards: rows of round crowns inside the parcels (the hero areas first); mulberry lines on parcel edges
+    { let nT = 0; const CROWNS = 11500, TC = [0x3e5a26, 0x4a6a2a, 0x56702e, 0x445e28];
+      orchards.sort((a, b) => a[6] - b[6] + (hash(a[0], a[1]) - hash(b[0], b[1])) * 2500);
+      for (const [x, z, hu, hv, cb, sb] of orchards) {
+        if (nT > CROWNS * .72) break;
+        const sp = 7 + hash(x, z) * 2, rw = 9 + hash(z, x) * 3;
+        for (let b = -hv + rw / 2; b < hv; b += rw) for (let a = -hu + sp / 2; a < hu; a += sp) {
+          const px = x + a * cb + b * sb + (r() - .5) * 1.5, pz = z - a * sb + b * cb + (r() - .5) * 1.5, g = W.height(px, pz), s = 5.5 + r() * 2.5;
+          put('crown', px, g + s * .55, pz, s, s * .85, s, r() * 6, TC[Math.floor(r() * 4)]); nT++;
+        }
+      }
+      for (let q = edgeRows.length - 1; q > 0; q--) { const j = Math.floor(r() * (q + 1)); [edgeRows[q], edgeRows[j]] = [edgeRows[j], edgeRows[q]]; }
+      for (const [[ax, az], [bx, bz]] of edgeRows) {
+        if (nT > CROWNS) break;
+        const L = Math.hypot(bx - ax, bz - az);
+        for (let d = 4; d < L; d += 9) { const px = ax + (bx - ax) * d / L, pz = az + (bz - az) * d / L, g = W.height(px, pz), s = 7 + r() * 3; put('crown', px, g + s * .6, pz, s, s * 1.05, s, r() * 6, TC[Math.floor(r() * 4)]); nT++; }
+      }
+      W._crowns = nT;
+    }
+    // qalats: square mud forts (5-7 m walls, round corner towers, rooms along the inside walls, a gate) in hamlets of
+    // 3-8 along the canals of the green zone and at its desert edge; grape-drying huts (kishmish khana) beside them
+    { const QL = [], segs = f.segs.filter(s => s[5] === 'Arghandab' || r() < .5); let tries = 0, nH = 0;
+      const free = (x, z, rad, own = -1) => QL.every(([qx, qz, qr], i) => i === own || Math.hypot(x - qx, z - qz) > rad + qr + 14);
+      let nQ = 0; const HS = [0, 1, 2, 3, 4, 5].map(k => [P.arghandab[0] + Math.cos(k * 1.05 + .3) * 900, P.arghandab[1] + Math.sin(k * 1.05 + .3) * 900]);
+      while (nQ < 330 && tries++ < 1200) {
+        const s = segs[Math.floor(r() * segs.length)], t = r(), dx = s[2] - s[0], dz = s[3] - s[1], l = Math.hypot(dx, dz) || 1, off = (r() < .5 ? -1 : 1) * (260 + Math.pow(r(), .7) * 1300);
+        const [hx, hz] = tries <= HS.length ? HS[tries - 1] : [s[0] + dx * t - dz / l * off, s[1] + dz * t + dx / l * off]; if (!inMap(hx, hz) || Math.hypot(hx - C[0], hz - C[1]) < 2400) continue;
+        const rot0 = Math.atan2(dx, dz) + (r() - .5) * .3; let n = 3 + Math.floor(r() * 6);
+        for (let k = 0; k < n * 3 && n > 0; k++) {
+          const a = r() * PI * 2, d = 30 + r() * 230, x = hx + Math.cos(a) * d, z = hz + Math.sin(a) * d, q = 30 + r() * 40;
+          const g = okGround(x, z, .1); if (g === null || !free(x, z, q * .72) || roadD(x, z) < q * .7 + 10 || f.urban(x, z) > .3) continue;
+          const rot = rot0 + Math.floor(r() * 4) * PI / 2 + (r() - .5) * .12;
+          const own = QL.length; QL.push([x, z, q * .72]); nQ++; put(r() < .5 ? 'qA' : 'qB', x, g, z, q, 1, q, rot, MUD[Math.floor(r() * 5)]); coll(x, g + 3, z, q / 2, 4, q / 2, rot);
+          for (let j = 0, nt = 1 + Math.floor(r() * 3); j < nt; j++) { const [ox, oz] = along(rot, (r() - .5) * q * .4, (r() - .6) * q * .35), s = 5 + r() * 3; put('crown', x + ox, g + s * .6, z + oz, s, s, s, r() * 6, 0x4a6a2a); }
+          for (let j = 0, nh = r() < .35 ? 2 : 1; j < nh; j++) { // drying huts outside a wall
+            const side = j ? -1 : 1, L = 25 + r() * 10, [ox, oz] = along(rot, side * (q / 2 + 9), (r() - .5) * q * .4), px = x + ox, pz = z + oz;
+            if (!free(px, pz, 2, own) || W.height(px, pz) < 2.5) continue; const gh = W.height(px, pz); put('hut', px, gh, pz, 10, 8, L, rot, [0xc4a478, 0xb8986c, 0xccb084][Math.floor(r() * 3)]); QL.push([px, pz, 14]); nH++;
+          }
+          n--;
+        }
+      }
+      // more drying huts along field edges
+      for (let k = 0; k < 140 && edgeRows.length; k++) { const [[ax, az], [bx, bz]] = edgeRows[Math.floor(r() * edgeRows.length)], px = (ax + bx) / 2, pz = (az + bz) / 2, g = W.height(px, pz); if (g < 2.5 || !free(px, pz, 16)) continue; put('hut', px, g, pz, 10, 8, 26 + r() * 8, Math.atan2(bx - ax, bz - az), 0xc0a074); QL.push([px, pz, 14]); nH++; }
+      W._qalats = IL.qA.length + IL.qB.length; W._ql = IL.qA.slice(0, 6).map(q => [Math.round(q[0]), Math.round(q[2])]); W._huts = nH;
+      // dirt tracks out of the hamlets into the desert
+      for (let k = 0; k < 90; k++) {
+        const [x0, z0] = k % 2 ? QL[Math.floor(r() * QL.length)] ?? [0, 0] : [(r() - .5) * 24000, (r() - .5) * 24000]; let x = x0, z = z0, a = r() * PI * 2; const pts = [[x, z]];
+        for (let s = 0; s < 120; s++) { a += (r() - .5) * .25; x += Math.sin(a) * 35; z += Math.cos(a) * 35; if (!inMap(x, z) || f.riverT(x, z)[0] < 160 || W.slopeAt(x, z) > .12 || W.onPad(x, z, 60)) break; pts.push([x, z]); }
+        if (pts.length > 8) ribbon(pts, () => 3.2, (px, pz) => W.height(px, pz) + .28, [H(0xdac6a0), H(0xdac6a0)], null, 0xdac6a0);
+      }
+    }
+
+    // ---------- the desert floor: camel-thorn scrub, kuchi tent camps, ruined compounds ----------
+    { let n = 0;
+      for (let k = 0; k < 70000 && n < 7500; k++) {
+        const x = (r() - .5) * 26000, z = (r() - .5) * 26000, d = Math.min(K.a(x, z), K.t(x, z));
+        if (d > 5200 || r() > (d < 2600 ? .9 : .45)) continue;
+        const g = W.height(x, z); if (g < 3 || W.slopeAt(x, z) > .16 || W.onPad(x, z, 60) || kdGreen(x, z, g, W.slopeAt(x, z)) > .2 || f.urban(x, z) > .2) continue;
+        for (let j = 0, nc = 2 + Math.floor(r() * 4); j < nc; j++) { const px = x + (r() - .5) * 36, pz = z + (r() - .5) * 36, s = 2.2 + r() * 2.8; W.add('blob', 'leaf', px, W.height(px, pz) + s * .2, pz, s, s * .55, s * (.8 + r() * .4), r() * 6, [0x8a8a5a, 0x7a7a4e, 0x9a9262, 0x8e7e58][Math.floor(r() * 4)], false); n++; }
+      }
+      for (let k = 0, m = 0; k < 400 && m < 26; k++) { // kuchi camps: black goat-hair tents near the green-zone edge
+        const x = (r() - .5) * 24000, z = (r() - .5) * 24000, d = Math.min(K.a(x, z), K.t(x, z)); if (d < 1500 || d > 3500) continue;
+        const g = okGround(x, z, .08); if (g === null || kdRed(x, z) > .3) continue;
+        for (let j = 0, nt = 4 + Math.floor(r() * 6); j < nt; j++) { const a = r() * 6.28, rr = 15 + r() * 50, px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr; W.add('pyr', 'cloth', px, W.height(px, pz) + 1.2, pz, 9 + r() * 4, 2.6, 6 + r() * 2, r() * 6, 0x2a2624, false); }
+        for (let j = 0; j < 12; j++) W.add('blob', 'leaf', x + (r() - .5) * 120, W.height(x, z) + .6, z + (r() - .5) * 120, 1.4, 1, 1.8, r() * 6, r() < .5 ? 0xd8d0c0 : 0x3a3430, false);
+        m++;
+      }
+      for (let k = 0, m = 0; k < 600 && m < 70; k++) { // ruined compounds: broken walls of uneven height
+        const x = (r() - .5) * 25000, z = (r() - .5) * 25000, d = Math.min(K.a(x, z), K.t(x, z)); if (d > 3200) continue;
+        const g = okGround(x, z, .1); if (g === null || kdGreen(x, z, g, .02) > .5 || f.urban(x, z) > .2) continue;
+        const q = 20 + r() * 26, rot = r() * PI;
+        for (let e = 0; e < 4; e++) { const a = rot + e * PI / 2; for (let p = 0; p < 3; p++) { if (r() < .15) continue; const m2 = (p - 1) * q / 3, [ox, oz] = along(a, m2, q / 2), hh = .8 + r() * 3.6; W.add('box', 'stone', x + ox, g + hh / 2 - .5, z + oz, q / 3 - r() * 3, hh + 1, 1.3, a, 0xb49a74, false); } }
+        m++;
+      }
+    }
+
+    // boulder spills at the foot of the rock ridges and loose stone on the gravel plains
+    for (let k = 0, m = 0; k < 9000 && m < 1100; k++) {
+      const x = (r() - .5) * 26000, z = (r() - .5) * 26000, g = W.height(x, z), sl = W.slopeAt(x, z);
+      if (g < 3 || sl > .3 || W.onPad(x, z, 80) || f.urban(x, z) > .15 || kdRed(x, z) > .2 || kdGreen(x, z, g, sl) > .1 || f.riverT(x, z)[0] < 200) continue;
+      if (sl < .05 && r() < .7) continue;
+      for (let j = 0, nb = 2 + Math.floor(r() * 5); j < nb; j++) { const px = x + (r() - .5) * 40, pz = z + (r() - .5) * 40, s = 2.5 + r() * 5; W.add('blob', 'rock', px, W.height(px, pz) + s * .15, pz, s, s * .6, s * (.7 + r() * .5), r() * 6, [0x6a5444, 0x7a6450, 0x5e4a3c][Math.floor(r() * 3)], false); m++; }
+    }
+    // ---------- Kandahar Airfield: HAS rows, the ramp with transports, T-wall lines, B-huts, clamshell, boardwalk, berm ----------
+    { const BX = 0, BZ = -11200, gB = W.height(BX, BZ), conc = 0xb4aa98, tw = 0x8a8680;
+      const twall = (x0, z0, x1, z1, h = 4.5) => { const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 100)), rot = Math.atan2(x1 - x0, z1 - z0);
+        for (let k = 0; k < n; k++) { const x = x0 + (x1 - x0) * (k + .5) / n, z = z0 + (z1 - z0) * (k + .5) / n, g = W.height(x, z); W.add('box', 'stone', x, g + h / 2 - .3, z, 1.4, h + .6, L / n - .4, rot, tw, false); W.add('box', 'stone', x, g + .6, z, 3.4, 1.2, L / n - .4, rot, tw, false); coll(x, g + h / 2, z, .6, h / 2, L / n / 2, rot); } };
+      // 14 hardened aircraft shelters west of the runway, mouths toward it, blast walls between them
+      for (let k = 0; k < 14; k++) {
+        const z = BZ - 910 + k * 140, x = -700, arch = new THREE.CylinderGeometry(14, 14, 38, 14, 1, true, 0, PI);
+        arch.rotateZ(PI / 2); arch.rotateY(0); arch.translate(x, gB, z); W.geo(arch, 'stone', 0x9a968c);
+        W.add('box', 'stone', x - 18, gB + 6, z, 2.4, 12, 28, 0, 0x8e8a80, false); W.add('box', 'stone', x + 19.3, gB + 5.5, z, .6, 11, 22, 0, 0x3a3a38, false);
+        W.add('box', 'stone', x + 54, W.height(x + 54, z) + .2, z, 52, .6, 26, 0, conc, false); coll(x, gB + 7, z, 19, 7, 14, 0);
+        if (k < 13) twall(x - 22, z + 70, x + 30, z + 70, 5);
+      }
+      for (let z = BZ - 1000; z < BZ + 1000; z += 100) W.add('box', 'stone', -606, W.height(-606, z + 50) + .2, z + 50, 24, .6, 100, 0, conc, false);
+      twall(-740, BZ - 1000, -740, BZ + 1000, 5);
+      // the ramp east of the apron: concrete pads, parked transports, T-walls round it
+      for (let x = 600; x < 1000; x += 100) for (let z = BZ - 700; z < BZ + 700; z += 100) W.add('box', 'stone', x + 50, W.height(x + 50, z + 50) + .2, z + 50, 100, .8, 100, 0, conc, false);
+      for (let k = 0; k < 7; k++) { const x = 720 + (k % 2) * 160, z = BZ - 600 + k * 180, rot = PI / 2, gy = W.height(x, z) + .5;
+        W.add('box', 'metal', x, gy + 3.4, z, 4.4, 4.4, 30, rot, 0x8a9096, false); W.add('box', 'metal', x - 2, gy + 5.6, z, 4.4, .8, 40, rot, 0x868c92, false);
+        W.add('box', 'metal', x + 13, gy + 8, z, 5, 7, .8, rot, 0x80868c, false); W.add('box', 'metal', x + 13, gy + 5.6, z, 3.2, .5, 15, rot, 0x80868c, false); }
+      twall(580, BZ - 720, 580, BZ + 720); twall(1020, BZ - 720, 1020, BZ + 720); twall(580, BZ - 720, 1020, BZ - 720); twall(580, BZ + 720, 1020, BZ + 720);
+      // B-hut and tent rows, the clamshell, the boardwalk
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 12; j++) { const x = 1110 + i * 42, z = BZ - 650 + j * 34; if (r() < .1) continue; const tent = i > 5, gh = W.height(x, z); W.add('box', 'stone', x, gh + 1.6, z, 9, 4, 22, 0, tent ? 0xc8b896 : 0xb8a684, false); W.add('pyr', 'stone', x, gh + 4.4, z, 7, 1.6, 22, 0, tent ? 0xbcaa88 : 0x8a7a64, false); }
+      twall(1080, BZ - 690, 1080, BZ + 690, 3.6); twall(1460, BZ - 690, 1460, BZ + 690, 3.6);
+      { const cs = new THREE.CylinderGeometry(24, 24, 72, 18, 1, true, 0, PI); cs.rotateX(PI / 2); cs.rotateZ(PI / 2); cs.translate(800, gB, BZ - 900); W.geo(cs, 'cloth', 0xece8e0); }
+      for (const [x, z, w, d] of [[1280, BZ + 860, 210, 12], [1280, BZ + 1060, 210, 12], [1180, BZ + 960, 12, 210], [1380, BZ + 960, 12, 210]]) W.add('box', 'stone', x, W.height(x, z) + 1, z, w, 1.4, d, 0, 0x8a6a48, false);
+      W.add('box', 'stone', 1280, W.height(1280, BZ + 960) + .3, BZ + 960, 120, .5, 70, 0, 0x7a8a5a, false);
+      for (let k = 0; k < 24; k++) { const a = k % 6, s = Math.floor(k / 6), x = s < 2 ? 1180 + (s ? 200 : 0) + (s ? -10 : 10) : 1200 + a * 32, z = s < 2 ? BZ + 880 + a * 32 : BZ + (s === 2 ? 870 : 1050); W.add('box', 'stone', x, W.height(x, z) + 2, z, 8, 4, 8, 0, [0xd8d0c0, 0x2a6aa0, 0xc8402a, 0xd8b020][k % 4], false); }
+      // perimeter berm with the patrol road inside it (gap for the approach)
+      const berm = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 100)), rot = Math.atan2(x1 - x0, z1 - z0), nx = (z1 - z0) / L, nz = -(x1 - x0) / L;
+        for (let k = 0; k < n; k++) { const x = x0 + (x1 - x0) * (k + .5) / n, z = z0 + (z1 - z0) * (k + .5) / n; if (Math.abs(x) < 360 && z > BZ) continue; const g = W.height(x, z);
+          W.add('box', 'stone', x, g + 1, z, 14, 5, L / n + 1, rot, 0xb09a78, false); W.add('box', 'stone', x + nx * 16, g + .15, z + nz * 16, 8, .5, L / n + 1, rot, 0x9a907c, false); } };
+      berm(-900, BZ - 1650, 1650, BZ - 1650); berm(1650, BZ - 1650, 1650, BZ + 1550); berm(1650, BZ + 1550, -900, BZ + 1550); berm(-900, BZ + 1550, -900, BZ - 1650);
+    }
+    // the Arghandab strip: a small FOB, HESCO squares and guard towers round the pad
+    { const BZ = 11200, g0 = W.height(0, BZ);
+      for (const [x, z, q] of [[-640, BZ - 400, 70], [-640, BZ + 300, 90], [650, BZ - 200, 80], [650, BZ + 500, 60]]) {
+        for (let e = 0; e < 4; e++) { const a = e * PI / 2, [ox, oz] = along(a, 0, q / 2); W.add('box', 'stone', x + ox, g0 + 1.2, z + oz, q, 2.4, 2, a, 0xb59c74, false); }
+        W.add('box', 'stone', x + q / 2 - 3, g0 + 5, z + q / 2 - 3, 4, 10, 4, 0, 0x8a8478, false); W.add('box', 'stone', x + q / 2 - 3, g0 + 11, z + q / 2 - 3, 6, 2.5, 6, 0, 0x7a7468, false);
+        for (let j = 0; j < 4; j++) W.add('box', 'cloth', x + (j % 2 - .5) * q * .4, g0 + 1.6, z + (Math.floor(j / 2) - .5) * q * .4, 8, 3.2, 16, 0, 0xc8b896, false);
+      }
+    }
+
+    // ---------- Baba Wali: the hilltop shrine above the river, a green dome on a white drum ----------
+    { let [x, z] = P.babawali, best = -1; for (let k = 0; k < 60; k++) { const px = P.babawali[0] + (r() - .5) * 500, pz = P.babawali[1] + (r() - .5) * 500, h = W.height(px, pz); if (h > best && W.slopeAt(px, pz) < .22) { best = h; x = px; z = pz; } }
+      const g = W.height(x, z);
+      W.add('box', 'stone', x, g + 1, z, 60, 4, 44, E, 0xd8ccb4); W.add('box', 'stone', x, g + 7, z, 20, 10, 20, E, 0xf0ece2);
+      W.add('cyl', 'stone', x, g + 14, z, 14, 5, 14, 0, 0xf0ece2); put('dome', x, g + 16.5, z, 15, 9, 15, 0, 0x3a8a4a); W.add('cone', 'gold', x, g + 26.5, z, 1.2, 3, 1.2, 0, 0xffffff, false);
+      { const [ox, oz] = along(E, 18, 10); W.add('cyl', 'stone', x + ox, g + 14, z + oz, 2.6, 24, 2.6, 0, 0xf0ece2, false); W.add('cone', 'stone', x + ox, g + 27.5, z + oz, 3, 3.5, 3, 0, 0x3a8a4a, false); }
+      for (let k = 0; k < 10; k++) { const a = k * .63, px = x + Math.cos(a) * 34, pz = z + Math.sin(a) * 30; W.add('broad', 'tree', px, W.height(px, pz) + 6, pz, 9, 12, 9, k, 0x4a6a2a, false); }
+      coll(x, g + 8, z, 12, 9, 12, E);
+    }
+    // ---------- Chehel Zina: forty steps cut up a rock face to the inscription niche, a terrace at the foot ----------
+    { let best = null, bs = 0; for (let k = 0; k < 500; k++) { const a = r() * 6.28, d = 200 + r() * 2600, x = P.chehelzina[0] + Math.cos(a) * d, z = P.chehelzina[1] + Math.sin(a) * d, h = W.height(x, z), s = W.slopeAt(x, z); if (h > 60 && h < 220 && s > bs && s < 1.2) { bs = s; best = [x, z]; } }
+      if (best) { const [x, z] = best, e = 30, gx = W.height(x + e, z) - W.height(x - e, z), gz = W.height(x, z + e) - W.height(x, z - e), gl = Math.hypot(gx, gz) || 1, ux = gx / gl, uz = gz / gl, rot = Math.atan2(ux, uz);
+        // walk down to the foot of the face
+        let fx = x, fz = z; for (let k = 0; k < 40 && W.height(fx - ux * 10, fz - uz * 10) < W.height(fx, fz) - 1; k++) { fx -= ux * 10; fz -= uz * 10; }
+        const g0 = W.height(fx, fz), top = g0 + 40 * 1.1;
+        W.add('box', 'stone', fx - ux * 16, g0 + .6, fz - uz * 16, 34, 1.8, 26, rot, 0xd8ccb4); W.add('box', 'stone', fx - ux * 29, g0 + 1.8, fz - uz * 29, 34, 1, .5, rot, 0xe8e0d0, false);
+        let d = 0; for (let k = 0; k < 40; k++) { // each step 1.1 m up; tread long enough to reach the face
+          const y = g0 + k * 1.1; while (d < 600 && W.height(fx + ux * d, fz + uz * d) < y + 1.1) d += 1.5;
+          const px = fx + ux * (d - 1), pz = fz + uz * (d - 1); W.add('box', 'stone', px, y + .55 - 6, pz, 7, 12, 3.2, rot, 0xd4c4a4, false);
+          for (const sd of [-1, 1]) W.add('box', 'stone', px + uz * sd * 5, y + 2.5, pz - ux * sd * 5, 3, 8, 3.4, rot, 0x3e3028, false);
+        }
+        const nx = fx + ux * (d + 2), nz = fz + uz * (d + 2); W.add('box', 'stone', nx, top + 6, nz, 22, 16, 3, rot, 0xd8ccb0, false); W.add('box', 'stone', nx - ux * 1.6, top + 5.5, nz - uz * 1.6, 14, 11, 1, rot, 0x2e241e, false);
+        W._chehel = [Math.round(fx), Math.round(fz)];
+      }
+    }
+    // a few burning compounds out in the green zone
+    fires(W, Array.from({ length: 5 }, () => { const s = f.segs[Math.floor(r() * f.segs.length)], x = s[0] + (r() - .5) * 2400, z = s[1] + (r() - .5) * 2400; return [x, W.height(x, z) + 2, z, 6 + r() * 4]; }), { puffs: 6, lit: 0x5a5048, shade: 0x2a2624 });
+
+    for (const k in G) instGeo(W, G[k], 'tree', IL[k]);
+    W.cityStats = { houses: nHouse, city26: nCity, qalats: W._qalats, huts: W._huts, crowns: W._crowns, colliders: nCol, ql: W._ql, chehel: W._chehel, dam: W.damAt };
   },
 };
+// custom instanced shapes for Kandahar (unit footprints; vertex shade times the instance colour, drawn with the
+// vertex-coloured 'tree' material): courtyard houses, qalats, grape-drying huts, domes, round crowns, water tanks
+let _kdGeos = null;
+function kdGeos() {
+  if (_kdGeos) return _kdGeos;
+  const parts = [];
+  const shade = (g, fn) => { g = g.index ? g.toNonIndexed() : g; if (!g.attributes.normal) g.computeVertexNormals(); const P = g.attributes.position, N = g.attributes.normal, c = new Float32Array(P.count * 3); for (let i = 0; i < P.count; i++) { const k = fn(P.getX(i), P.getY(i), P.getZ(i), N.getY(i)); c[i * 3] = k; c[i * 3 + 1] = k; c[i * 3 + 2] = k * .98; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(a)) g.deleteAttribute(a); return g; };
+  const box = (x0, x1, y0, y1, z0, z1, top = .97) => { const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0); g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); return shade(g, (x, y, z, ny) => ny > .5 ? top : ny < -.5 ? .5 : .74 + .26 * clamp01((y - y0) / (y1 - y0 || 1))); };
+  const roof = (x0, x1, y, z0, z1, k = .84) => { const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0); g.rotateX(-Math.PI / 2); g.translate((x0 + x1) / 2, y, (z0 + z1) / 2); return shade(g, () => k); };
+  const slot = (x, y, z, w, h, face, k = .2) => { const g = new THREE.PlaneGeometry(w, h); if (face === 'x+') g.rotateY(Math.PI / 2); else if (face === 'x-') g.rotateY(-Math.PI / 2); else if (face === 'z-') g.rotateY(Math.PI); g.translate(x, y, z); return shade(g, () => k); };
+  const dome = (x, y, z, rx, ry, rz, seg = 10, rings = 4) => { const g = new THREE.SphereGeometry(.5, seg, rings, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(rx * 2, ry * 2, rz * 2); g.translate(x, y, z); return shade(g, (px, py) => .9 + .14 * clamp01((py - y) / ry)); };
+  const merge = list => { const n = list.reduce((a, g) => a + g.attributes.position.count, 0), P = new Float32Array(n * 3), N = new Float32Array(n * 3), Cc = new Float32Array(n * 3); let o = 0; for (const g of list) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); Cc.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('color', new THREE.BufferAttribute(Cc, 3)); g.computeBoundingSphere(); return g; };
+  // courtyard house, unit plot (x across the front, z from the lane (-.5) to the back (+.5)), y = 1 at the main roof:
+  // the main rooms across the back, a wing down one side, a low wall and gate on the lane, a wall on the open side
+  const houseGeo = ({ db = .46, ws = .34, mirror = false, wing2 = false, domes = 0, top = 1, room = false }) => {
+    const L = [], m = v => mirror ? -v : v, X = (a, b) => mirror ? [-b, -a] : [a, b], y0 = -.3;
+    L.push(box(-.5, .5, y0, top, .5 - db, .5), roof(-.47, .47, top + .004, .5 - db + .03, .47));
+    L.push(box(...X(-.5, -.5 + ws), y0, .72, -.5, .5 - db, .95), roof(...X(-.47, -.5 + ws - .03), .724, -.47, .5 - db - .02));
+    if (wing2) L.push(box(...X(.5 - ws * .8, .5), y0, .66, -.5, .5 - db, .95), roof(...X(.5 - ws * .8 + .03, .47), .664, -.47, .5 - db - .02));
+    else L.push(box(...X(.46, .5), y0, .42, -.5, .5 - db));
+    L.push(box(...X(-.5 + ws, wing2 ? .5 - ws * .8 : .5), y0, .42, -.5, -.46));
+    L.push(slot(m(.16), .05, -.502, .1, .26, 'z-', .28));
+    for (let k = 0; k < domes; k++) L.push(dome((k - (domes - 1) / 2) * .26, top, .5 - db / 2, .1, .22, Math.min(.16, db * .36), 7, 2));
+    if (room) L.push(box(...X(.12, .46), top, top + .5, .5 - db + .04, .46, .92));
+    return merge(L);
+  };
+  // qalat: unit square (x, z), heights in metres; walls 6 m with a gate gap, round towers, rooms inside
+  const qalatGeo = mirror => {
+    const L = [], X = (a, b) => mirror ? [-b, -a] : [a, b], t = .035;
+    L.push(box(-.5, -.05, -1, 6, -.5, -.5 + t), box(.05, .5, -1, 6, -.5, -.5 + t), box(-.05, .05, 4.6, 6.4, -.5, -.5 + t), slot(0, 1.8, -.501, .1, 5.2, 'z-', .3));
+    L.push(box(-.5, .5, -1, 6, .5 - t, .5), box(-.5, -.5 + t, -1, 6, -.5, .5), box(.5 - t, .5, -1, 6, -.5, .5));
+    for (const [cx, cz] of [[-.5, -.5], [.5, -.5], [-.5, .5], [.5, .5]]) { const g = new THREE.CylinderGeometry(.055, .062, 9.5, 8); g.translate(cx, 3.75, cz); L.push(shade(g, (x, y, z, ny) => ny > .5 ? .95 : .74 + .26 * clamp01((y + 1) / 9.5))); }
+    L.push(box(-.5 + t, .5 - t, -1, 4, .5 - t - .2, .5 - t, .96), roof(-.5 + t + .02, .5 - t - .02, 4.004, .5 - t - .18, .5 - t - .02));
+    L.push(box(...X(-.5 + t, -.5 + t + .17), -1, 3.6, -.22, .5 - t - .2, .96), roof(...X(-.5 + t + .02, -.5 + t + .15), 3.604, -.2, .5 - t - .22));
+    return merge(L);
+  };
+  // grape-drying hut: a tall blind mud box with rows of dark ventilation slots on every face
+  const hutGeo = () => {
+    const L = [box(-.5, .5, -.1, 1, -.5, .5, .92)];
+    for (let r = 0; r < 4; r++) { const y = .2 + r * .19;
+      for (let c = 0; c < 13; c++) { const z = -.45 + c * .075; L.push(slot(.503, y, z, .022, .1, 'x+'), slot(-.503, y, z, .022, .1, 'x-')); }
+      for (let c = 0; c < 4; c++) { const x = -.33 + c * .22; L.push(slot(x, y, .503, .07, .1, 'z+'), slot(x, y, -.503, .07, .1, 'z-')); } }
+    return merge(L);
+  };
+  // a ribbed dome: alternate gores darker, a slightly bulbous profile
+  const ribGeo = () => { const g = new THREE.SphereGeometry(.5, 24, 8, 0, Math.PI * 2, 0, Math.PI * .58); g.translate(0, .02, 0); const n = g.toNonIndexed(); n.computeVertexNormals();
+    const P = n.attributes.position, c = new Float32Array(P.count * 3), A = H(0x3aa8b8), B = H(0x2a7e90);
+    for (let i = 0; i < P.count; i += 3) { const cx = (P.getX(i) + P.getX(i + 1) + P.getX(i + 2)) / 3, cz = (P.getZ(i) + P.getZ(i + 1) + P.getZ(i + 2)) / 3, k = Math.floor((Math.atan2(cz, cx) + Math.PI) / (Math.PI * 2) * 24 + .001) % 2 ? B : A; for (let j = 0; j < 3; j++) { c[(i + j) * 3] = k.r; c[(i + j) * 3 + 1] = k.g; c[(i + j) * 3 + 2] = k.b; } }
+    n.setAttribute('color', new THREE.BufferAttribute(c, 3)); for (const a of Object.keys(n.attributes)) if (!['position', 'normal', 'color'].includes(a)) n.deleteAttribute(a); return n; };
+  // round crown: an icosahedron with smooth normals (20 triangles), darker underneath
+  const crownGeo = () => { const g = new THREE.IcosahedronGeometry(.5, 0).toNonIndexed(), P = g.attributes.position, N = new Float32Array(P.count * 3), c = new Float32Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), l = Math.hypot(x, y, z) || 1; N[i * 3] = x / l; N[i * 3 + 1] = y / l; N[i * 3 + 2] = z / l; const k = .7 + .4 * (y + .5); c[i * 3] = k * .96; c[i * 3 + 1] = k; c[i * 3 + 2] = k * .9; }
+    g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.deleteAttribute('uv'); return g; };
+  return _kdGeos = {
+    h0: houseGeo({}), h1: houseGeo({ mirror: true }), h2: houseGeo({ domes: 3, ws: .3 }), h3: houseGeo({ wing2: true, ws: .28, db: .4 }), h4: houseGeo({ mirror: true, domes: 2 }), h5: houseGeo({ top: 1.05, room: true, db: .5 }),
+    qA: qalatGeo(false), qB: qalatGeo(true), hut: hutGeo(), dome: dome(0, 0, 0, .5, 1, .5, 14), rib: ribGeo(), crown: crownGeo(),
+    tank: (() => { const g = new THREE.CylinderGeometry(.5, .5, 1, 8); g.translate(0, .5, 0); return shade(g, (x, y, z, ny) => ny > .5 ? 1 : .8); })(),
+  };
+}
 let _roadsKd = null;
-function ROADS_KD() { // Highway 1 from the east edge past the airfield, through the city and out west
+function ROADS_KD() { // Highway 1 from the south-east edge past the airfield, along the old city's south side as the boulevard through Shahr-e-Naw, then west to Herat
   if (_roadsKd) return _roadsKd;
   const P = field('kandahar').P;
-  return _roadsKd = [P.hwy_e, [P.kaf[0] - 1200, P.kaf[1] + 900], [P.city[0] - 400, P.city[1] - 600], P.city, [P.city[0] + 900, P.city[1] + 400], P.hwy_w];
+  return _roadsKd = [P.hwy_e, [P.kaf[0] - 1200, P.kaf[1] + 900], kdL(800, -1300), kdL(560, -560), kdL(-2300, -560), kdL(-4200, -900), P.hwy_w];
 }
 
 // ====================================================================================
