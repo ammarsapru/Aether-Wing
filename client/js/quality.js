@@ -12,12 +12,14 @@
 //   cull            : scenery props are dropped beyond cull × their size (m) from the camera
 //   ptLight         : explosion point light (one extra light in every lit shader)
 //   lodInk          : anime ink outline on mid / far aircraft too (instanced; near planes always have it)
+//   terrTex / bakeMs: baked 25 m ground texture with forest canopy on stages that opt in (world.js TerrainTex), and
+//                     its per-frame bake budget in ms while it refines; off on low (100 m vertex colours)
 import * as THREE from 'three';
 
 export const PRESETS = {
-  high: { name: 'high', dprCap: 2, dprMin: 1, msaa: 4, bloom: true, shadows: true, particles: 1, lodNear: 40, lodMid: 10, terrainLod: false, cull: 900, ptLight: true, lodInk: true },
-  medium: { name: 'medium', dprCap: 1.5, dprMin: 1, msaa: 2, bloom: true, shadows: true, particles: .7, lodNear: 60, lodMid: 14, terrainLod: true, cull: 500, ptLight: true, lodInk: false },
-  low: { name: 'low', dprCap: 1, dprMin: .7, msaa: 0, bloom: false, shadows: false, particles: .4, lodNear: 90, lodMid: 20, terrainLod: true, cull: 300, ptLight: false, lodInk: false },
+  high: { name: 'high', dprCap: 2, dprMin: 1, msaa: 4, bloom: true, shadows: true, particles: 1, lodNear: 40, lodMid: 10, terrainLod: false, cull: 900, ptLight: true, lodInk: true, terrTex: true, bakeMs: 3 },
+  medium: { name: 'medium', dprCap: 1.5, dprMin: 1, msaa: 2, bloom: true, shadows: true, particles: .7, lodNear: 60, lodMid: 14, terrainLod: true, cull: 500, ptLight: true, lodInk: false, terrTex: true, bakeMs: 2 },
+  low: { name: 'low', dprCap: 1, dprMin: .7, msaa: 0, bloom: false, shadows: false, particles: .4, lodNear: 90, lodMid: 20, terrainLod: true, cull: 300, ptLight: false, lodInk: false, terrTex: false, bakeMs: 0 },
 };
 export const Q = { ...PRESETS.high };
 export function setQuality(name) { Object.assign(Q, PRESETS[name] || PRESETS.high); return Q; }
