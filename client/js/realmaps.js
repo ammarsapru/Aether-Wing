@@ -1851,6 +1851,19 @@ function ldComb(n) {
   const g = mergeGeometries(parts); _ldComb.set(n, g); return g;
 }
 
+// irregular field plots: a jittered Voronoi pattern of cells about S metres across with fbm-warped edges. Returns the
+// plot's hash (0-1); _plotE is the distance to the plot edge in cell units (for hedgerows)
+let _plotE = 0;
+function plotK(x, z, S) {
+  const gx = (x + (fbm(x * .004, z * .004, 2) - .5) * 60) / S, gz = (z + (fbm(x * .004 + 7, z * .004 - 3, 2) - .5) * 60) / S, ix = Math.floor(gx), iz = Math.floor(gz);
+  let d1 = 9, d2 = 9, k = 0;
+  for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+    const px = ix + a + .1 + .8 * hash(ix + a, iz + b), pz = iz + b + .1 + .8 * hash(ix + a + 31.7, iz + b - 12.3), d = (gx - px) ** 2 + (gz - pz) ** 2;
+    if (d < d1) { d2 = d1; d1 = d; k = hash(ix + a - 5.1, iz + b + 8.9); } else if (d < d2) d2 = d;
+  }
+  _plotE = Math.sqrt(d2) - Math.sqrt(d1);
+  return k;
+}
 const london = {
   pal: {
     sun: [.62, .1, .78], sunCol: 0xffae84, sunInt: 1.1, hemiSky: 0x7c8288, hemiGround: 0x6e5646, hemiInt: 3.2,
@@ -1872,15 +1885,10 @@ const london = {
     const u = f.urban(x, z);
     // open country on the hills: fields, hedges and woods (Epping Forest, the North Downs)
     // fields: irregular plots (a jittered Voronoi pattern, ~150 m) with hedgerows along their edges in the sharp ground texture
-    const gx = (x + (fbm(x * .004, z * .004, 2) - .5) * 60) / 150, gz = (z + (fbm(x * .004 + 7, z * .004 - 3, 2) - .5) * 60) / 150, ix = Math.floor(gx), iz = Math.floor(gz);
-    let d1 = 9, d2 = 9, k = 0;
-    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
-      const px = ix + a + .1 + .8 * hash(ix + a, iz + b), pz = iz + b + .1 + .8 * hash(ix + a + 31.7, iz + b - 12.3), d = (gx - px) ** 2 + (gz - pz) ** 2;
-      if (d < d1) { d2 = d1; d1 = d; k = hash(ix + a - 5.1, iz + b + 8.9); } else if (d < d2) d2 = d;
-    }
+    const k = plotK(x, z, 150);
     c.copy(k < .4 ? LD.field : k < .7 ? LD.field2 : LD.park2);
     if (res && res < 50 && u < .3) { // (sharp ground texture only, res = metres per texel) hedgerows, about 10 m wide
-      const d = (Math.sqrt(d2) - Math.sqrt(d1)) * 75; // ~ metres to the plot edge
+      const d = _plotE * 75; // ~ metres to the plot edge
       mix(c, c, LD.hedge, (1 - smooth(3, 15, d)) * .38 * (1 - smooth(.15, .3, u)));
     }
     // woods where tree() plants them (organic patches, not field-shaped squares that a sharp ground texture would show)
@@ -2256,7 +2264,8 @@ const tmp = new THREE.Color();
 // trees at the edge, with the Tiergarten and the Tempelhof field left open.
 // ====================================================================================
 const BL = { street: H(0x807a70), street2: H(0x787268), park: H(0x5a8a40), tier: H(0x46762f), thf: H(0x7aa04a), pine: H(0x3a5a30), field: H(0x8a9a5a), field2: H(0xa8a86a),
-  quay: H(0xb4ac9c), strip: H(0xf0e6cc), mud: H(0x5a6058), yard: H(0x6f8f4a), allot: H(0x7e9a52), allot2: H(0x9a8a5a) };
+  quay: H(0xb4ac9c), strip: H(0xf0e6cc), mud: H(0x5a6058), yard: H(0x6f8f4a), allot: H(0x7e9a52), allot2: H(0x9a8a5a),
+  stub: H(0xb4aa78), fieldG: H(0x74904c), hedge: H(0x4a6034) };
 const BLV = 28.5; // street level of the river corridor; the water floats .7 m above it, held in by the quay walls
 // Extra real places (lat/lon put through the same frame as GEO.berlin.pts, fitted to within 1 m)
 const BLM = { rathaus: [-3104, 3595], gedaechtnis: [1130, 5268], europa: [1018, 5141], zoofenster: [1204, 5365], upperwest: [1244, 5458], sony: [-966, 4248], dbtower: [-1054, 4129],
@@ -2392,7 +2401,13 @@ const berlin = {
     if (h < 1.5) return c.copy(BL.mud);
     const [e, n] = berlinFrame().W2L(x, z), u = f.urban(x, z), [wd] = f.lineD(f.G.wall, x, z);
     const k = hash(Math.floor(x / 160 + z / 500), Math.floor(z / 120));
-    c.copy(fbm(x * .0009 + 2, z * .0009) > .55 ? BL.pine : k < .5 ? BL.field : BL.field2);
+    if (fbm(x * .0009 + 2, z * .0009) > .55) c.copy(BL.pine);
+    else if (!res) c.copy(k < .5 ? BL.field : BL.field2);
+    else { // (sharp ground texture only: the 160 x 120 m checker above would show as paving) irregular plots, ~200 m, 4 tones
+      const p = plotK(x + 3100, z - 1700, 200);
+      c.copy(p < .35 ? BL.field : p < .65 ? BL.field2 : p < .83 ? BL.stub : BL.fieldG);
+      if (res < 50 && u < .3) mix(c, c, BL.hedge, (1 - smooth(3, 12, _plotE * 100)) * .3 * (1 - smooth(.15, .3, u)));
+    }
     if (u > .15) { // the edge fades from fields through parkland into the city; empty cells become gardens, not asphalt
       const park = fbm(x * .0013 + 9, z * .0013) > .68;
       mix(c, c, BL.park, smooth(.15, .35, u) * (park ? 1 : .45));
@@ -2400,7 +2415,7 @@ const berlin = {
         const [ia, ib, xc, zc] = blkCell(x, z), [ec, nc] = berlinFrame().W2L(xc, zc);
         if (park) tmp.copy(BL.park);
         else if (blkKeep(ia, ib) < keepP(f.urban(xc, zc), xc, zc, ec, nc) && !(res && blVoid(ia, ib, xc, zc))) tmp.copy(k < .5 ? BL.street : BL.street2);
-        else { const v = hash(ia * 2.31 + 1.7, ib * 1.73 + 3.3); tmp.copy(v < .45 ? BL.yard : v < .7 ? ((Math.floor(x / 20) + Math.floor(z / 20)) & 1 ? BL.allot : BL.allot2) : v < .9 ? BL.field : BL.street); }
+        else { const v = hash(ia * 2.31 + 1.7, ib * 1.73 + 3.3); tmp.copy(v < .45 ? BL.yard : v < .7 ? ((res > 15 ? hash(Math.floor(x / 48) + .3, Math.floor(z / 48) - .7) < .5 : (Math.floor(x / 20) + Math.floor(z / 20)) & 1) ? BL.allot : BL.allot2) : v < .9 ? BL.field : BL.street); }
         mix(c, c, tmp, smooth(.35, .6, u));
       }
     }
@@ -2419,6 +2434,7 @@ const berlin = {
     return null;
   },
   treeCount: 7000, terrTex: true,
+  release() { _blB = null; }, // (World: after the ground bake, and before any new World is built)
   build(W) {
     const B = berlinFrame(), f = B.f, P = f.P, E = B.E, NS = E + Math.PI / 2, r = rng(931), wall = f.G.wall, W2L = B.W2L, ce = B.c, se = B.s, PI = Math.PI;
     const off = (x0, z0, de, dn) => [x0 + de * ce - dn * se, z0 - de * se - dn * ce]; // de metres east, dn north of (x0, z0)
@@ -2916,7 +2932,7 @@ const highland = {
     // shallow water and wet flats a few metres deeper, so lochans and sea lochs read dark, not as foam
     return h - 6 * (1 - smooth(-3, 9, h));
   },
-  color(x, z, h, s, c) {
+  color(x, z, h, s, c, res) {
     if (h < 1.5) return c.copy(HL.shingle);
     mix(c, HL.grass, HL.grass2, fbm(x * .003, z * .003) * 1.4 - .2);
     // moorland above the in-bye: dun grass, with heather and bracken in a patchwork on the 120-650 m slopes
@@ -2936,14 +2952,14 @@ const highland = {
       mix(c, c, HL.snow, Math.max(smooth(1200, 1300, h) * .9, gully * .75) * (1 - smooth(.8, 1.2, s))); }
     if (hlNearC(x, z, -120)) mix(c, c, HL.rock, .35);
     else if (hlPlant(x, z) > .3 && h > 8 && h < 460 && s < .6) mix(c, c, HL.forest, .8 * smooth(.3, .6, hlPlant(x, z)));
-    else if (hlForest(x, z) > .58 && h > 8 && h < 360 && s < .55 && !hlNearV(x, z, 100) && Math.abs(Math.abs(z) - 11200) + Math.abs(x) * .5 > 2200) mix(c, c, HL.forest, .85 * smooth(.58, .64, hlForest(x, z)));
+    else if (hlForest(x, z) > .58 && h > 8 && h < 360 && s < .55 && !hlNearV(x, z, 100) && Math.abs(Math.abs(z) - 11200) + Math.abs(x) * .5 > 2200) mix(c, c, HL.forest, (res ? .72 : .85) * smooth(.58, .64, hlForest(x, z))); // (lighter under the sharp texture's canopy shading)
     return c;
   },
   // forest canopy for the baked ground texture (world.js TerrainTex): where color() paints the open woods (the
   // plantations are closed masses of cones already; the canopy under them comes from the trees themselves)
   canopy(x, z, h, s) {
     if (hlNearC(x, z, -120) || h < 8 || hlPlant(x, z) > .3) return 0;
-    const fo = hlForest(x, z); if (fo > .58 && h < 360 && s < .55 && !hlNearV(x, z, 100) && Math.abs(Math.abs(z) - 11200) + Math.abs(x) * .5 > 2200) return smooth(.58, .64, fo);
+    const fo = hlForest(x, z); if (fo > .58 && h < 360 && s < .55 && !hlNearV(x, z, 100) && Math.abs(Math.abs(z) - 11200) + Math.abs(x) * .5 > 2200) return smooth(.58, .70, fo); // (feathered wider than the paint: no dark rims)
     return 0;
   },
   tree(x, z, h, s, r) {

@@ -40,7 +40,7 @@ vec3 ttBump = vec3(0.0);
   // baked ground texture (25 m texels from the stage's own color(), alpha = forest canopy from its tree()) in place of
   // the 100 m vertex colours, once the tile round the fragment is baked (before that it holds the vertex colours)
   float tCan = 0.0, fwq = 0.0; // (fwq: metres per pixel, taken here in uniform control flow, and only when the texture is on)
-  if (uTTOn > 0.5) { vec4 tt = texture2D(uTT, q / ${(2 * EXT).toFixed(1)} + 0.5); diffuseColor.rgb = tt.rgb; tCan = tt.a; fwq = fwidth(q.x); }
+  if (uTTOn > 0.5) { vec4 tt = texture2D(uTT, q / ${(2 * EXT).toFixed(1)} + 0.5); diffuseColor.rgb = tt.rgb; tCan = tt.a; fwq = max(fwidth(q.x), fwidth(q.y)); }
   float big = tn(q * .0021) * .55 + tn(q * .0067) * .45;                 // fields of tone, a few hundred metres
   float mid = tn(q * .031) * .6 + tn(q * .083) * .4;                     // patches and scrub
   float fine = tn(q * .37) * .5 + tn(q * 1.3) * .5;                      // grain, only up close
@@ -200,6 +200,7 @@ class TerrainTex {
     const B = paused ? 12 : Q.bakeMs ?? 2;
     while (performance.now() - now < B) { if (!this.cur && !(this.cur = this.next(cam))) break; this.bakeRow(); }
     this.bakeMs += performance.now() - now;
+    if (this.done) this.W.def.release?.(); // (the stage's bake-time caches are no longer needed)
     if (this.ready.length && (paused || this.done || now - this.last > 250)) { this.last = now; this.upload(); }
   }
   upload() {
@@ -216,7 +217,7 @@ class TerrainTex {
     t.generateMipmaps = true; this.ready.length = 0;
   }
   // bake everything now (tools and tests)
-  finish(cam) { while (!this.done) { if (!this.cur) this.cur = this.next(cam); this.bakeRow(); } this.ready.length = 0; this.tex.needsUpdate = true; }
+  finish(cam) { while (!this.done) { if (!this.cur) this.cur = this.next(cam); this.bakeRow(); } this.ready.length = 0; this.tex.needsUpdate = true; this.W.def.release?.(); }
 }
 
 // ---------- shapes ----------
@@ -388,6 +389,7 @@ export class World {
   constructor(scene, stageId = 'giza', opts = {}) {
     this.scene = scene; this.pads = opts.pads || []; this.renderer = opts.renderer || null;
     if (liveTT) { liveTT.tex.dispose(); liveTT.data = null; liveTT = null; } // (the last battle's baked ground texture)
+    for (const k in STAGE_DEFS) STAGE_DEFS[k].release?.(); // stage-module caches that hold the last battle's World
     this.def = STAGE_DEFS[stageId] || STAGE_DEFS.giza;
     this.stage = STAGES.find(s => s.id === stageId) || STAGES[0];
     const P = this.pal = this.def.pal;
