@@ -1,24 +1,42 @@
-import { view, pt, local } from './view.js?v=38';
+import { view, pt, local } from './view.js?v=133';
 // In-flight effects: particles, tracers, flames, explosions.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { softTexture, toonOn } from './materials.js?v=38';
-import { missileGeo, lathe, box, cyl } from './geo.js?v=38';
-import { animateRig, rigBayStart } from './anim.js?v=38';
-import { Q } from './quality.js?v=38';
+import { softTexture, toonOn } from './materials.js?v=133';
+import { missileGeo } from './geo.js?v=133';
+import { storeParts, STORE_COLORS } from './storegeo.js?v=133';
+import { animateRig, rigBayStart } from './anim.js?v=133';
+import { Q } from './quality.js?v=133';
 // missile motor ignition (all styles): flash size/grow (m, m/s) and life (s), smoke puff count and size (m)
 const XAX = new THREE.Vector3(1, 0, 0);
 const IGN = { size: 1.6, grow: 5, life: .1, puffs: 3, puff: .8 }, TRAIL_RAMP = 1.6; // trail: thin at launch, full after (1 - .1) / RAMP s
 
-const pVert = `attribute float aSize; attribute vec4 aCol; varying vec4 vCol; uniform float uScale;
-  void main(){ vCol = aCol; vec4 mv = modelViewMatrix * vec4(position,1.); gl_PointSize = min(aSize * uScale / -mv.z, 900.0); gl_Position = projectionMatrix * mv; if (aCol.a <= 0.001) gl_Position = vec4(2.,2.,2.,1.); }`;
+// GPU particles: a particle is written once, when it is emitted (start point, velocity, birth time, drag, gravity,
+// colours). Its whole flight is then worked out in the vertex shader, so live particles cost the CPU nothing.
+const pSim = `attribute vec3 aVel; attribute vec2 aT; attribute vec4 aM; attribute vec4 aC0; attribute vec4 aC1; uniform float uNow; uniform float uScale; varying vec4 vCol; varying float vSeed;
+  vec3 simPos(float t){ // closed form of dv/dt = -drag v - gravity (drag 0: plain ballistics)
+    float k = aM.z; if (k < 1e-3) return position + aVel * t - vec3(0.0, .5 * aM.w * t * t, 0.0);
+    float e = (1.0 - exp(-k * t)) / k; return position + aVel * e - vec3(0.0, aM.w * (t - e) / k, 0.0); }`;
+const pVert = `${pSim}
+  void main(){ vSeed = fract(position.x * 7.31 + aT.x * 91.7); float t = uNow - aT.x, f = t / max(aT.y, 1e-4); if (t < 0.0 || f >= 1.0) { gl_Position = vec4(2.,2.,2.,1.); gl_PointSize = 0.0; return; }
+    vCol = mix(aC0, aC1, f); vec4 mv = modelViewMatrix * vec4(simPos(t),1.); gl_PointSize = min((aM.x + aM.y * t) * uScale / -mv.z, 900.0); gl_Position = projectionMatrix * mv; if (vCol.a <= 0.001) gl_Position = vec4(2.,2.,2.,1.); }`;
 const pFrag = `uniform sampler2D uMap; varying vec4 vCol; void main(){ vec4 t = texture2D(uMap, gl_PointCoord); gl_FragColor = vec4(vCol.rgb, vCol.a * t.a); }`;
+// Spray: each particle is a torn sheet of fine droplets (noise eats into the soft disc), not a round puff.
+const mFrag = `uniform sampler2D uMap; varying vec4 vCol; varying float vSeed;
+  float mh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float mn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mh(i), mh(i + vec2(1, 0)), f.x), mix(mh(i + vec2(0, 1)), mh(i + vec2(1, 1)), f.x), f.y); }
+  void main(){ vec2 u = gl_PointCoord - .5; float an = vSeed * 6.283, cs = cos(an), sn = sin(an); vec2 q = mat2(cs, sn, -sn, cs) * u * vec2(1.0) + vSeed * 53.0;
+    float n = mn(q * 5.0) * .5 + mn(q * 13.0) * .3 + mn(q * 31.0) * .2, r = 1.0 - smoothstep(.08, .5, length(u));
+    float a = smoothstep(.5, .95, n * .75 + r * .55) * r; if (a < .01) discard; gl_FragColor = vec4(vCol.rgb * (.82 + .3 * n), vCol.a * a); }`;
 
 // Toon "ink" puffs (anime style): opaque, hard-edged, two flat tones, a dark hue-shifted rim at the
 // eroding edge and a white-hot core while hot. Alpha is an erosion threshold, not opacity, so puffs
 // break up instead of fading; colour/erosion step at 12 fps ("on twos") while positions stay smooth.
-const tVert = `attribute float aSize; attribute vec4 aCol; attribute float aHeat; varying vec4 vCol; varying float vHeat; uniform float uScale;
-  void main(){ vCol = aCol; vHeat = aHeat; vec4 mvPosition = modelViewMatrix * vec4(position,1.); vec4 mv = mvPosition; gl_PointSize = min(aSize * uScale / -mv.z, 700.0); gl_Position = projectionMatrix * mv; if (aCol.a <= 0.001) gl_Position = vec4(2.,2.,2.,1.);
+const tVert = `${pSim} attribute float aHot; varying float vHeat;
+  void main(){ float t = uNow - aT.x, life = max(aT.y, 1e-4); if (t < 0.0 || t >= life) { gl_Position = vec4(2.,2.,2.,1.); gl_PointSize = 0.0; return; }
+  float fq = min(1.0, floor(t * 12.0) / 12.0 / life); // colour and erosion step on twos (12 fps) while motion stays smooth
+  vCol = vec4(mix(aC0.rgb, aC1.rgb, min(1.0, floor(fq * 4.0 + .5) / 4.0)), mix(aC0.a, aC1.a, pow(fq, .6))); vHeat = aHot * max(0.0, 1.0 - fq * 4.0);
+  vec4 mvPosition = modelViewMatrix * vec4(simPos(t),1.); vec4 mv = mvPosition; gl_PointSize = min((aM.x + aM.y * t) * uScale / -mv.z, 700.0); gl_Position = projectionMatrix * mv; if (vCol.a <= 0.001) gl_Position = vec4(2.,2.,2.,1.);
   #include <fog_vertex>
   }`;
 const tFrag = `uniform sampler2D uMap; varying vec4 vCol; varying float vHeat;
@@ -53,29 +71,15 @@ function puffTexture() {
 }
 
 class Particles {
-  constructor(scene, n, additive, toon = false) {
-    this.toon = toon; this.heat = toon ? new Float32Array(n) : null; this.hot = toon ? new Uint8Array(n) : null;
-    this.n = n; this.i = 0; this.live = 0; this.acc = 0;
-    this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3);
-    this.size = new Float32Array(n); this.col = new Float32Array(n * 4);
-    this.life = new Float32Array(n); this.max = new Float32Array(n);
-    this.grow = new Float32Array(n); this.drag = new Float32Array(n); this.grav = new Float32Array(n);
-    this.c0 = new Float32Array(n * 4); this.c1 = new Float32Array(n * 4);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    if (toon) {
-      g.setAttribute('aHeat', new THREE.BufferAttribute(this.heat, 1).setUsage(THREE.DynamicDrawUsage));
-      this.mat = new THREE.ShaderMaterial({
-        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: puffTexture() }, uScale: { value: 600 } }]),
-        vertexShader: '#include <fog_pars_vertex>\n' + tVert,
-        fragmentShader: tFrag, fog: true,
-      });
-    } else this.mat = new THREE.ShaderMaterial({
-      uniforms: { uMap: { value: softTexture() }, uScale: { value: 600 } }, vertexShader: pVert, fragmentShader: pFrag,
-      transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    });
+  constructor(scene, n, additive, toon = false, frag = pFrag) {
+    this.n = n; this.i = -1; this.used = 0; this.acc = 0; this.now = 0; this.until = -1; this.fresh = 0;
+    const g = new THREE.BufferGeometry(), at = (k, w) => { const a = new THREE.BufferAttribute(new Float32Array(n * w), w).setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a.array; };
+    this.p = at('position', 3); this.v = at('aVel', 3); this.t = at('aT', 2); this.m = at('aM', 4); this.c0 = at('aC0', 4); this.c1 = at('aC1', 4);
+    this.hot = toon ? at('aHot', 1) : null;
+    const uniforms = { uMap: { value: toon ? puffTexture() : softTexture() }, uScale: { value: 600 }, uNow: { value: 0 } };
+    this.mat = toon ? new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, uniforms]), vertexShader: '#include <fog_pars_vertex>\n' + tVert, fragmentShader: tFrag, fog: true,
+    }) : new THREE.ShaderMaterial({ uniforms, vertexShader: pVert, fragmentShader: frag, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = additive ? 3 : 2;
@@ -84,50 +88,31 @@ class Particles {
   emit(p, v, { life = 1, size = 5, grow = 0, drag = 0, grav = 0, c0 = [1, 1, 1, 1], c1 = [1, 1, 1, 0], hot = 0 }) {
     // quality preset: keep only Q.particles of the emissions (deterministic thinning, no random draws)
     if (Q.particles < 1) { this.acc += Q.particles; if (this.acc < 1) return; this.acc -= 1; }
-    const i = this.i = (this.i + 1) % this.n;
-    if (this.toon) this.hot[i] = hot;
-    this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z;
-    this.vel[i * 3] = v.x; this.vel[i * 3 + 1] = v.y; this.vel[i * 3 + 2] = v.z;
-    this.life[i] = this.max[i] = life; this.size[i] = size; this.grow[i] = grow; this.drag[i] = drag; this.grav[i] = grav;
-    this.c0.set(c0, i * 4); this.c1.set(c1, i * 4);
+    const i = this.i = (this.i + 1) % this.n; this.used = Math.max(this.used, i + 1); this.fresh++;
+    this.p[i * 3] = p.x; this.p[i * 3 + 1] = p.y; this.p[i * 3 + 2] = p.z;
+    this.v[i * 3] = v.x; this.v[i * 3 + 1] = v.y; this.v[i * 3 + 2] = v.z;
+    this.t[i * 2] = this.now; this.t[i * 2 + 1] = life;
+    this.m[i * 4] = size; this.m[i * 4 + 1] = grow; this.m[i * 4 + 2] = drag; this.m[i * 4 + 3] = grav;
+    this.c0.set(c0, i * 4); this.c1.set(c1, i * 4); if (this.hot) this.hot[i] = hot ? 1 : 0;
+    this.until = Math.max(this.until, this.now + life);
   }
-  // Only the span of slots that are alive (or died this frame) is simulated, uploaded and drawn.
+  // Only the particles emitted since the last frame are uploaded.
   update(dt) {
-    const { pos, vel, life, max, col, c0, c1, size, grow, drag, grav } = this;
-    let lo = this.n, hi = -1, live = 0;
-    for (let i = 0; i < this.n; i++) {
-      if (life[i] <= 0) { if (col[i * 4 + 3] !== 0) { col[i * 4 + 3] = 0; if (i < lo) lo = i; hi = i; } continue; }
-      if (i < lo) lo = i; hi = i; live++;
-      life[i] -= dt;
-      const f = 1 - Math.max(life[i], 0) / max[i];
-      const d = Math.max(0, 1 - drag[i] * dt);
-      vel[i * 3] *= d; vel[i * 3 + 1] = vel[i * 3 + 1] * d - grav[i] * dt; vel[i * 3 + 2] *= d;
-      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
-      size[i] += grow[i] * dt;
-      if (this.toon) {
-        // colour and erosion step on twos (12 fps) while motion stays smooth
-        const age = max[i] - Math.max(life[i], 0), fq = Math.min(1, Math.floor(age * 12) / 12 / max[i]);
-        for (let k = 0; k < 3; k++) col[i * 4 + k] = c0[i * 4 + k] + (c1[i * 4 + k] - c0[i * 4 + k]) * Math.min(1, Math.floor(fq * 4 + .5) / 4);
-        col[i * 4 + 3] = c0[i * 4 + 3] + (c1[i * 4 + 3] - c0[i * 4 + 3]) * Math.pow(fq, .6);
-        this.heat[i] = this.hot[i] ? Math.max(0, 1 - fq * 4) : 0;
-        if (life[i] <= 0) col[i * 4 + 3] = 0;
-        continue;
-      }
-      for (let k = 0; k < 4; k++) col[i * 4 + k] = c0[i * 4 + k] + (c1[i * 4 + k] - c0[i * 4 + k]) * f;
-      if (life[i] <= 0) col[i * 4 + 3] = 0;
-    }
-    this.live = live;
-    const g = this.points.geometry, a = g.attributes;
-    this.points.visible = hi >= lo;
-    if (hi < lo) return; // nothing alive: no upload, no draw call
-    g.setDrawRange(lo, hi - lo + 1);
-    for (const [k, w] of [['position', 3], ['aSize', 1], ['aCol', 4], ['aHeat', 1]]) {
-      const at = a[k]; if (!at) continue;
-      at.clearUpdateRanges(); at.addUpdateRange(lo * w, (hi - lo + 1) * w); at.needsUpdate = true;
+    this.now += dt; this.mat.uniforms.uNow.value = this.now;
+    this.points.visible = this.now < this.until;
+    const g = this.points.geometry; g.setDrawRange(0, this.used);
+    if (!this.fresh) return;
+    const k = Math.min(this.fresh, this.n), a = this.i - k + 1; this.fresh = 0;
+    for (const at of Object.values(g.attributes)) {
+      const w = at.itemSize;
+      if (a >= 0) at.addUpdateRange(a * w, k * w); else { at.addUpdateRange((a + this.n) * w, -a * w); at.addUpdateRange(0, (this.i + 1) * w); } // (the ring wrapped)
+      at.needsUpdate = true;
     }
   }
+  get live() { let c = 0; for (let i = 0; i < this.used; i++) if (this.now - this.t[i * 2] < this.t[i * 2 + 1]) c++; return c; }
 }
 
+const clamp01 = x => Math.max(0, Math.min(1, x));
 // Engine exhaust: one mesh + one material per aircraft holding every plume
 // (outer cone, inner core), a camera-facing glow card and the hot turbine-face
 // disc for each nozzle. Shells: 0 outer, 1 core, 2 glow card, 3 turbine face.
@@ -157,7 +142,7 @@ const flameVert = `attribute float aShell; attribute vec3 aCtr; attribute float 
     }
     gl_Position = projectionMatrix * mv;
   }`;
-const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; uniform float uSeed; uniform vec3 uCol; uniform vec3 uCore;
+const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; uniform float uSeed; uniform vec3 uCol; uniform vec3 uCore; uniform float uKnot;
   uniform float uHeat; uniform float uPop; uniform float uToon;
   varying vec2 vU; varying float vShell; varying float vFace;
   float band3(float x){ return x > 0.62 ? 1.0 : x > 0.32 ? 0.6 : x > 0.1 ? 0.28 : 0.0; }
@@ -191,7 +176,7 @@ const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; unif
     float flick = 0.8 + 0.2 * n;
     float fade = 1.0 - smoothstep(0.04 + 0.22 * uAB, 1.0, along);
     // standing shock diamonds (Mach discs) close to the nozzle, only in afterburner
-    float knots = pow(1.0 - abs(fract(along * 9.0 - 0.15) - 0.5) * 2.0, 8.0) * smoothstep(0.03, 0.09, along) * (1.0 - smoothstep(0.3, 0.62, along)) * pow(vFace, 3.0);
+    float knots = pow(1.0 - abs(fract(along * 9.0 - 0.15) - 0.5) * 2.0, 8.0) * smoothstep(0.03, 0.09, along) * (1.0 - smoothstep(0.3, 0.62, along)) * pow(vFace, 3.0) * uKnot;
     if (toon) { // flat banded plume: white core, burner tone, darker rim, hard white shock discs
       float S = body * fade * flick * (vShell > 0.5 ? 1.3 : 1.0) + uPop * 0.35 * (1.0 - along);
       float K = clamp((0.22 + 0.78 * uAB) * (0.4 + 0.6 * uThr) + uPop * 0.6, 0.0, 1.0);
@@ -220,11 +205,14 @@ const flameFrag = `uniform float uT; uniform float uThr; uniform float uAB; unif
     gl_FragColor = vec4(col * a, a * 0.9);
   }`;
 const FLAME_COLS = [[1, .55, .2], [1, .42, .35], [.55, .5, 1.1]], FLAME_CORES = [[.6, .8, 1], [.8, .85, 1], [.85, .95, 1.2]];
-function flameMaterial(tier) {
+// eng: the type's engine signature (traits.js) tints the tier colours and scales the shock diamonds
+function flameMaterial(tier, eng = null) {
+  const col = new THREE.Color(...FLAME_COLS[tier] ?? FLAME_COLS[0]), core = new THREE.Color(...FLAME_CORES[tier] ?? FLAME_CORES[0]);
+  if (eng) { col.lerp(new THREE.Color(...eng.tint), tier === 2 ? .35 : .7); core.lerp(new THREE.Color(...eng.core), tier === 2 ? .3 : .6); }
   return new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 0 }, uThr: { value: .5 }, uAB: { value: 0 }, uLen: { value: .5 }, uSeed: { value: Math.random() * 6.28 },
+    uniforms: { uKnot: { value: eng?.knots ?? 1 }, uT: { value: 0 }, uThr: { value: .5 }, uAB: { value: 0 }, uLen: { value: .5 }, uSeed: { value: Math.random() * 6.28 },
       uOpen: { value: 0 }, uHeat: { value: .3 }, uPop: { value: 0 }, uToon: toonOn,
-      uCol: { value: new THREE.Color(...FLAME_COLS[tier] ?? FLAME_COLS[0]) }, uCore: { value: new THREE.Color(...FLAME_CORES[tier] ?? FLAME_CORES[0]) } },
+      uCol: { value: col }, uCore: { value: core } },
     vertexShader: flameVert, fragmentShader: flameFrag,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -402,8 +390,9 @@ class RibbonPool {
 export class FX {
   constructor(scene, { anime = false } = {}) {
     this.scene = scene; this.anime = anime;
-    this.smoke = new Particles(scene, 9000, false);
-    this.glow = new Particles(scene, 7000, true);
+    this.smoke = new Particles(scene, 24000, false);
+    this.glow = new Particles(scene, 16000, true);
+    this.mist = new Particles(scene, 12000, false, false, mFrag); // spray and dust (realistic look)
     if (anime) {
       this.toon = new Particles(scene, 2500, false, true);
       this.ribbons = new RibbonPool(scene);
@@ -417,6 +406,11 @@ export class FX {
     this.tracerMesh.frustumCulled = false;
     this.tracerMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.maxTr * 3).fill(1), 3);
     scene.add(this.tracerMesh);
+    // the player's tracer rounds: a solid coloured streak (additive light washes out to white against the sky)
+    this.glowMesh = new THREE.InstancedMesh(tg, new THREE.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false }), 200);
+    this.glowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.glowMesh.frustumCulled = false; this.glowMesh.visible = false;
+    this.glowMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(200 * 3).fill(1), 3);
+    scene.add(this.glowMesh);
     this.light = new THREE.PointLight(0xffa040, 0, 1500, 1.4);
     if (Q.ptLight) scene.add(this.light); // (Low: one light fewer in every lit shader)
     this.shockwaves = [];
@@ -424,7 +418,7 @@ export class FX {
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3();
   }
 
-  flameFor(nozzles, tier = 0) {
+  flameFor(nozzles, tier = 0, eng = null) {
     const geos = [];
     for (const nz of nozzles) {
       const len = nz.r * 10;
@@ -435,11 +429,11 @@ export class FX {
       if (nz.face && !nz.flat) geos.push(liner(nz));
     }
     for (const g of geos) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'aShell', 'aCtr', 'aR'].includes(k)) g.deleteAttribute(k);
-    const mat = flameMaterial(tier);
+    const mat = flameMaterial(tier, eng);
     const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
     mesh.frustumCulled = false; mesh.renderOrder = 4;
     const g = new THREE.Group(); g.add(mesh);
-    g.userData = { mats: [mat], nozzles, thr: .5, ab: 0, trail: 0, jet: true, heat: .3, pop: 0, abOn: 0, lit: false };
+    g.userData = { mats: [mat], nozzles, thr: .5, ab: 0, trail: 0, jet: true, heat: .3, pop: 0, abOn: 0, lit: false, eng, smk: 0 };
     return g;
   }
 
@@ -467,17 +461,18 @@ export class FX {
       // Staged afterburner: the nozzle starts opening at once (anim.js), ~80 ms later the burner lights
       // with a pop, the plume grows over ~0.3 s with a slight overshoot and flickers; on release it
       // shrinks over ~0.45 s while the nozzle liner / turbine face stay hot and fade over a few seconds.
-      if (boost) { u.abOn += dt; if (u.abOn >= .08 && !u.lit) { u.lit = true; u.pop = 1; this.abPop(p); } }
+      const noAB = u.eng?.noAB;
+      if (boost) { u.abOn += dt; if (u.abOn >= .08 && !u.lit) { u.lit = true; if (!noAB) { u.pop = 1; this.abPop(p); } } }
       else { u.abOn = 0; u.lit = false; }
       u.ab = u.lit ? Math.min(1, u.ab + dt / .3) : Math.max(0, u.ab - dt / .45);
       u.pop = Math.max(0, u.pop - dt / .18);
       const hT = .25 + u.thr * .4 + u.ab * .85;
       u.heat += (hT - u.heat) * Math.min(1, dt * (hT > u.heat ? 5 : .55));
       const x = u.ab - 1, abL = u.lit ? 1 + 2.70158 * x * x * x + 1.70158 * x * x : u.ab * u.ab * (3 - 2 * u.ab);
-      U.uAB.value = u.ab * u.ab * (3 - 2 * u.ab); U.uPop.value = u.pop; U.uHeat.value = u.heat;
+      U.uAB.value = u.ab * u.ab * (3 - 2 * u.ab) * (noAB ? .3 : 1); U.uPop.value = u.pop; U.uHeat.value = u.heat;
       U.uOpen.value = p.mesh.userData.rig?.st.open ?? U.uAB.value;
       const sd = U.uSeed.value;
-      len = .3 + .3 * u.thr + .8 * abL + .3 * u.pop + .04 * Math.sin(time * 23 + sd) + u.ab * (.05 * Math.sin(time * 31 + sd * 2) + .03 * Math.sin(time * 57 + sd));
+      len = (.3 + .3 * u.thr + (noAB ? .25 : .8) * abL + .3 * u.pop + .04 * Math.sin(time * 23 + sd) + u.ab * (.05 * Math.sin(time * 31 + sd * 2) + .03 * Math.sin(time * 57 + sd))) * (u.eng?.len ?? 1);
     } else {
       u.ab += ((boost ? 1 : 0) - u.ab) * Math.min(1, dt * (boost ? 6 : 3.5));
       U.uAB.value = u.ab;
@@ -500,6 +495,19 @@ export class FX {
           }
         }
       } else u.trail = 0;
+      // the engine's own smoke at dry power (J79, RD-33, early turbojets); the burner burns it off
+      const hv = u.eng?.heavySmoke, smoke = (u.eng?.smoke ?? 0) * clamp01((u.thr - (hv ? .25 : .45)) / .4) * (1 - (u.eng?.noAB ? 0 : u.ab * (hv ? .6 : 1)));
+      if (smoke > .03 && this.near(P, hv ? 6000 : 3500)) {
+        u.smk += dt * (p.isPlayer ? 16 : 7) * (hv ? 1.6 : 1);
+        while (u.smk >= 1) {
+          u.smk -= 1;
+          for (const nz of u.nozzles) {
+            V.copy(nz.pos).applyQuaternion(q).add(P);
+            this.smoke.emit(V, this._s.copy(p.vel).multiplyScalar(.1), hv ? { life: 4 + smoke * 3, size: nz.r * 1.8, grow: 4 + smoke * 3, drag: .7, c0: [.16, .15, .14, .5 * smoke], c1: [.38, .38, .39, 0] }
+              : { life: 2.2 + smoke * 1.6, size: nz.r * 1.7, grow: 3 + smoke * 3, drag: .8, c0: [.22, .21, .2, .3 * smoke], c1: [.42, .42, .43, 0] });
+          }
+        }
+      } else u.smk = 0;
     } else {
       // piston engine: occasional dark puffs, more under boost
       u.trail += dt * (boost ? 14 : 4);
@@ -513,7 +521,7 @@ export class FX {
   }
 
   near(pos, d) { return !this._cam || this._cam.distanceToSquared(pos) < d * d; }
-  liveCount() { return this.smoke.live + this.glow.live + (this.toon?.live ?? 0); }
+  liveCount() { return this.smoke.live + this.glow.live + this.mist.live + (this.toon?.live ?? 0); }
   // explosions far from the camera (a few px across): the flash and a quarter of the debris / smoke
   farK(p) { return this.near(p, 4500) ? 1 : .25; }
 
@@ -658,34 +666,30 @@ export class FX {
   //   Guided bombs: the same drop, then the canards bite: tracks its path with small steering corrections.
   missileFx(missiles, dt) {
     if (!this.wpnMesh) {
-      const strip = parts => mergeGeometries(parts.map(x => { x = x.index ? x.toNonIndexed() : x; for (const k of Object.keys(x.attributes)) if (k !== 'position' && k !== 'normal') x.deleteAttribute(k); if (!x.attributes.normal) x.computeVertexNormals(); return x; }));
-      const fins = (r, len, z, h = 2.6, l = .16, rot = Math.PI / 4) => [0, 1, 2, 3].map(k => box(.015, r * h, len * l).translate(0, r * h * .42, z).rotateZ(k * Math.PI / 2 + rot));
-      const bombBody = (len, r) => lathe([[.001, len * .5], [r * .55, len * .4], [r, len * .2], [r, -len * .2], [r * .45, -len * .42], [r * .4, -len * .5]], 12);
-      const G = {
-        ir: [missileGeo(2.9, .08), 0xe4e7ea],
-        radar: [missileGeo(3.6, .11), 0xf0f1f2],
-        lr: [[...missileGeo(3.9, .17), ...fins(.17, 3.9, -.2, 1.8, .3, 0)], 0xd4d8dc],
-        rkt: [missileGeo(1.7, .04), 0xa4a9ae],
-        bomb: [[bombBody(2.3, .17), ...fins(.17, 2.3, -2.3 * .4), cyl(.172, .172, .1, 12).translate(0, 0, 2.3 * .25)], 0x76825a],
-        gbu: [[bombBody(2.9, .17), ...fins(.17, 2.9, -2.9 * .4), new THREE.SphereGeometry(.085, 10, 8).translate(0, 0, 1.45), ...fins(.17, 2.9, 2.9 * .33, 1.8, .08, 0)], 0x85896a],
-        agm: [[...missileGeo(2.5, .15), ...fins(.15, 2.5, -.12, 2.6, .32)], 0xb9bdc1],
-      };
-      this.wpnMesh = {};
-      for (const [k, [parts, col]] of Object.entries(G)) {
-        const m = new THREE.InstancedMesh(strip(parts), new THREE.MeshStandardMaterial({ color: col, metalness: .3, roughness: .5 }), k === 'rkt' ? 96 : 48);
-        m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0;
-        this.scene.add(m); this.wpnMesh[k] = m;
-      }
-      this._mr = new WeakMap(); this._mq = new THREE.Quaternion(); this._mq2 = new THREE.Quaternion(); this._mq3 = new THREE.Quaternion(); this._me = new THREE.Euler();
+      this.wpnMesh = {}; this._mr = new WeakMap(); this._mq = new THREE.Quaternion(); this._mq2 = new THREE.Quaternion(); this._mq3 = new THREE.Quaternion(); this._me = new THREE.Euler();
+      this.wpnMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .3, roughness: .5 });
     }
+    // one instanced mesh per real store (storegeo.js), built the first time one flies; vertex-coloured parts
+    const meshFor = (key, wid, type) => {
+      let mesh = this.wpnMesh[key]; if (mesh) return mesh;
+      const C = new THREE.Color(), parts = storeParts(wid, type).map(([mat, g]) => {
+        g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); if (!g.attributes.normal) g.computeVertexNormals();
+        C.set(STORE_COLORS[mat] ?? 0xcccccc); const n = g.attributes.position.count, col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { col[i * 3] = C.r; col[i * 3 + 1] = C.g; col[i * 3 + 2] = C.b; }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
+      });
+      mesh = new THREE.InstancedMesh(mergeGeometries(parts), this.wpnMat, type === 'rkt' ? 64 : 32);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.frustumCulled = false; mesh.count = 0; mesh.userData.cap = type === 'rkt' ? 64 : 32;
+      this.scene.add(mesh); return this.wpnMesh[key] = mesh;
+    };
     const V = this._v, S = this._s, Q = this._mq, Q2 = this._mq2, Q3 = this._mq3, E = this._me, M = this._m, R = Math.random, FWD = this._fwd ??= new THREE.Vector3(0, 0, 1);
     const cnt = {}; for (const k in this.wpnMesh) cnt[k] = 0;
     for (const m of missiles) {
       const K = m.kind;
       let r = this._mr.get(m);
       if (!r) {
-        const type = m.rocket ? 'rkt' : K?.ag ? K.ag : K?.cls === 'SR' ? 'ir' : K?.cls === 'LR' || K?.name === 'SAM' ? 'lr' : 'radar';
-        r = { q: (m.owner?.q && !m.owner.isUnit ? m.owner.q : null)?.clone() ?? null, lit: false, type, ph: R() * 6.28 };
+        const type = m.rocket ? 'rkt' : K?.ag ? K.ag : K?.cls === 'SR' ? 'ir' : K?.cls === 'LR' || K?.name === 'SAM' ? 'lr' : 'radar', wid = m.wid ?? K?.wid;
+        r = { key: wid ?? type, wid, q: (m.owner?.q && !m.owner.isUnit ? m.owner.q : null)?.clone() ?? null, lit: false, type, ph: R() * 6.28 };
         this._mr.set(m, r);
       }
       const motor = m.motor ?? (m.rocket ? m.t < .45 : K && m.t >= K.drop && m.t < K.drop + K.burn);
@@ -697,8 +701,9 @@ export class FX {
           for (let i = 0; i < IGN.puffs; i++) { S.randomDirection().multiplyScalar(2.5).addScaledVector(m.vel, .7); this.ink(B.copy(m.pos).addScaledVector(S, -dt), S, { life: .45 + R() * .3, size: IGN.puff, grow: 1.6, drag: 1.5, c0: [.95, .95, .97, .5], c1: [.88, .9, .93, 0] }); }
         }
       }
-      const mesh = this.wpnMesh[r.type];
-      if (cnt[r.type] >= mesh.instanceMatrix.count || !this.near(m.pos, r.type === 'rkt' ? 900 : 1800)) continue;
+      if (!this.near(m.pos, r.type === 'rkt' ? 900 : 1800)) continue;
+      const mesh = meshFor(r.key, r.wid, r.type); cnt[r.key] ??= 0;
+      if (cnt[r.key] >= mesh.userData.cap) continue;
       const sp = m.vel.length(), t = m.t;
       if (sp > 1) Q2.setFromUnitVectors(FWD, V.copy(m.vel).divideScalar(sp)); else Q2.copy(r.q ?? Q.identity());
       const q0 = r.q ?? Q2;
@@ -723,13 +728,13 @@ export class FX {
         }
       }
       M.compose(m.pos, Q, S.set(1, 1, 1));
-      mesh.setMatrixAt(cnt[r.type]++, M);
+      mesh.setMatrixAt(cnt[r.key]++, M);
     }
-    for (const k in this.wpnMesh) { const mesh = this.wpnMesh[k]; mesh.count = cnt[k]; mesh.visible = cnt[k] > 0; if (cnt[k]) mesh.instanceMatrix.needsUpdate = true; }
+    for (const k in this.wpnMesh) { const mesh = this.wpnMesh[k], c = cnt[k] || 0; mesh.count = c; mesh.visible = c > 0; if (c) mesh.instanceMatrix.needsUpdate = true; }
   }
 
   tracers(bullets, camPos) {
-    let n = 0;
+    let n = 0, g = 0;
     const m = this._m, q = this._q, s = this._s;
     const fwd = new THREE.Vector3(0, 0, 1);
     for (const b of bullets) {
@@ -738,19 +743,26 @@ export class FX {
       q.setFromUnitVectors(fwd, this._v);
       const d = b.pos.distanceTo(camPos);
       const w = Math.max(1, d / 300);
-      s.set(w * b.w, w * b.w, b.len);
+      if (b.glow && g < 200) {
+        const gw = b.w * Math.max(1, d / 130); s.set(gw, gw, b.len); m.compose(b.pos, q, s);
+        this.glowMesh.setMatrixAt(g, m); this.glowMesh.instanceColor.setXYZ(g++, b.col[0], b.col[1], b.col[2]);
+      }
+      const cw = b.glow ? b.w * .35 : b.w; // (a tracer keeps a thin hot core)
+      s.set(w * cw, w * cw, b.glow ? b.len * .6 : b.len);
       m.compose(b.pos, q, s);
       this.tracerMesh.setMatrixAt(n, m);
       this.tracerMesh.instanceColor.setXYZ(n, b.col[0], b.col[1], b.col[2]);
       n++;
     }
+    this.glowMesh.count = g; this.glowMesh.visible = g > 0;
+    if (g) { this.glowMesh.instanceMatrix.needsUpdate = true; this.glowMesh.instanceColor.needsUpdate = true; }
     this.tracerMesh.count = n; this.tracerMesh.visible = n > 0; // (an empty instanced draw is still a draw call)
     this.tracerMesh.instanceMatrix.needsUpdate = true;
     this.tracerMesh.instanceColor.needsUpdate = true;
   }
 
-  muzzle(p, v) {
-    this.glow.emit(p, v, { life: .05, size: 6, c0: [3, 2.2, 1, 1], c1: [2, 1, .3, 0] });
+  muzzle(p, v, k = 1) {
+    this.glow.emit(p, v, { life: .05, size: 6 * k, c0: [3, 2.2, 1, 1], c1: [2, 1, .3, 0] });
   }
 
   // Smoke that becomes hard-edged ink puffs in the anime style.
@@ -888,7 +900,7 @@ export class FX {
     this._cam = cam.position;
     this.updateChaff(dt); this.updateDebris(dt); this.updateSites(dt);
     this.smoke.mat.uniforms.uScale.value = this.glow.mat.uniforms.uScale.value = view.h / (2 * Math.tan(cam.fov * Math.PI / 360));
-    this.smoke.update(dt); this.glow.update(dt);
+    this.smoke.update(dt); this.glow.update(dt); this.mist.mat.uniforms.uScale.value = this.glow.mat.uniforms.uScale.value; this.mist.update(dt);
     if (this.anime) { this.toon.mat.uniforms.uScale.value = this.glow.mat.uniforms.uScale.value; this.toon.update(dt); this.ribbons.update(dt, cam); }
     this.light.intensity *= Math.pow(0.001, dt);
     for (const s of this.shockwaves) {
