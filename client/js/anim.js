@@ -83,7 +83,8 @@ export class RigBuilder {
       for (const k of Object.keys(g.attributes)) if (!KEEP.has(k)) g.deleteAttribute(k);
       const n = g.attributes.position.count, tc = (this.mats[mat] ?? this.mats.skin).color;
       const col = new Float32Array(n * 3), ra = new Float32Array(n * 4), xa = new Float32Array(n * 3), rb = new Float32Array(n * 4), xb = new Float32Array(n * 3);
-      const cr = [tc.r / Math.max(sk.r, .02), tc.g / Math.max(sk.g, .02), tc.b / Math.max(sk.b, .02)];
+      // skin pieces stay exactly white (a ratio clamped at .02 tinted the stabs of dark-painted jets)
+      const cr = mat === 'skin' ? [1, 1, 1] : [tc.r / Math.max(sk.r, 1e-4), tc.g / Math.max(sk.g, 1e-4), tc.b / Math.max(sk.b, 1e-4)];
       const fill = (r, x, H) => {
         for (let i = 0; i < n; i++) {
           if (!H) { r[i * 4 + 3] = -1; continue; }
