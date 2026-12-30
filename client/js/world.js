@@ -2,10 +2,10 @@
 // animated scenery. Each stage (see stages.js) supplies its palette, terrain and a builder.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAGE_DEFS, STAGES } from './stages.js?v=133';
-import { toonOn } from './materials.js?v=133';
-import { Q } from './quality.js?v=133';
-import { isReal, weatherOf, Rain } from './real.js?v=133';
+import { STAGE_DEFS, STAGES } from './stages.js?v=134';
+import { toonOn } from './materials.js?v=134';
+import { Q } from './quality.js?v=134';
+import { isReal, weatherOf, Rain } from './real.js?v=134';
 
 export { STAGES };
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
@@ -441,7 +441,7 @@ function makeMats(night, pal = {}, wet = 0) {
   };
 }
 
-import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=133';
+import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=134';
 export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 
 export class World {

@@ -8,8 +8,8 @@
 //   MotionBlurPass: camera motion blur from the depth buffer; nearby aircraft are blurred by their own motion
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { toonOn } from './materials.js?v=133';
-import { Q } from './quality.js?v=133';
+import { toonOn } from './materials.js?v=134';
+import { Q } from './quality.js?v=134';
 
 // Safety net for every lit surface: the scene is drawn to half-float targets (largest value 65504). A sun glint on a very
 // smooth surface can pass that and become infinity, and bloom then smears it into a black box. Cap it, and drop NaN.

@@ -1,8 +1,8 @@
 // Aircraft and part catalogue. Figures are loosely based on public specs of real
 // aircraft classes, scaled for arcade play. Names, liveries and art are original.
-import { traitsOf } from './traits.js?v=133';
-import { airframeOf } from './airframes.js?v=133';
-import { COMBAT } from './combat.js?v=133';
+import { traitsOf } from './traits.js?v=134';
+import { airframeOf } from './airframes.js?v=134';
+import { COMBAT } from './combat.js?v=134';
 
 // Every upgradeable subsystem, per era. Each has three variants (Mk I-III) with
 // a real-world-style name, a visible model change and a gameplay effect.
@@ -617,7 +617,7 @@ export function tierState(fleet) {
     if (!acs.length) continue;
     const owned = acs.filter(a => fleet[a.id]).length;
     const req = prev ? Math.min(UNLOCK_N, prev.acs.length) : 0; // a tier with fewer aircraft than UNLOCK_N asks for all of them
-    const open = !prev || owned > 0 || (prevOpen && prev.owned >= req);
+    const open = true; // temporary: every tier open to buy from. Was: !prev || owned > 0 || (prevOpen && prev.owned >= req)
     const st = { ...g, acs, owned, open, req, need: prev ? Math.max(0, req - prev.owned) : 0, from: prev?.name ?? null };
     out.push(st); prev = st; prevOpen = open;
   }
