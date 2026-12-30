@@ -4,8 +4,9 @@
 // Each team has an airbase at its own end of the map (runway along the spawn heading): fly low and slow
 // along your own runway to repair and rearm. Ground units (flak, SAM sites, search radars, tanks, trucks)
 // are deployed only when the mode asks for them (Ground strike, campaign missions).
+import { wetSurface, lampStreaks } from './real.js?v=133';
 import * as THREE from 'three';
-import { unitModel } from './unitgeo.js?v=130';
+import { unitModel } from './unitgeo.js?v=133';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = THREE.MathUtils.clamp;
@@ -207,6 +208,8 @@ export class GroundView {
     const pal = force.world.def?.pal ?? {};
     if (pal.runway) this.mat.run = M(pal.runway, { roughness: 1, metalness: 0 });
     this.mat.apron = pal.apron ? M(pal.apron, { roughness: 1, metalness: 0 }) : this.mat.run;
+    this.wet = force.world.wx?.wet ?? 0;
+    if (this.wet) for (const m of new Set([this.mat.run, this.mat.runOld, this.mat.apron, this.mat.mark])) wetSurface(m, this.wet);
     this.bases();
   }
   bases() {
@@ -326,6 +329,7 @@ export class GroundView {
       poles.forEach((p, i) => m.setMatrixAt(i, M4.makeTranslation(p[0], p[1], p[2]).multiply(S.makeScale(1, p[3], 1))));
       g.add(m);
     }
+    if (this.wet) g.add(lampStreaks(Object.entries(pts).flatMap(([k, l]) => l.filter(p => p[1] < 1).map(p => [p[0], .36, p[2], cols[k].color])), this.wet));
     // PAPI: 4 boxes left of the runway (the lamp nearest the runway turns white last) 300 m in from the threshold, aimed at 2.5 / 2.83 / 3.17 / 3.5 deg
     const papi = [];
     for (let i = 0; i < 4; i++) {
@@ -344,6 +348,7 @@ export class GroundView {
     this.root.add(g); return g;
   }
   update(dt, cam) {
+    if (this.wet) for (const m of [this.mat.run, this.mat.runOld, this.mat.apron, this.mat.mark]) m.userData.uT.value = (m.userData.uT.value + dt) % 600; // rain rings
     for (const b of this.spin ?? []) { b.userData.t = (b.userData.t ?? 0) + dt; b.rotation.y = Math.sin(b.userData.t * .05) * .5; b.position.y = 600 + Math.sin(b.userData.t * .3) * 3; }
     for (const P of this.papis ?? []) { // red below each lamp's angle, white above: 2 white + 2 red = on the path
       const d = (cam.position.z - P.z) * P.app, el = Math.atan2(cam.position.y - P.y, Math.max(d, 1));
