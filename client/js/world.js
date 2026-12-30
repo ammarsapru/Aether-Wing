@@ -16,23 +16,31 @@ const GN = 321, GS = (2 * EXT) / (GN - 1);
 // patches, grain), rock strata and streaks on steep faces, darker gullies, and a sparkle of snow and sand
 // at grazing light. Pure shader work, so it costs no geometry and reads at low level and from altitude.
 function terrainDetail(mat, strata = 1, dt = {}) {
+  const TT = mat.userData.tt = { uTT: { value: null }, uTTOn: { value: 0 } };
   mat.onBeforeCompile = sh => {
     sh.uniforms.uStrata = { value: strata }; // per-stage strength of the rock strata and fall-line streaks (pal.strata, default 1)
     // per-stage extras (pal.detail), all 0 by default so other stages render exactly as before:
     // canopy: tree-clump dapple on green slopes; rockCell: soft ledge banding on steep rock
     sh.uniforms.uCanopy = { value: dt.canopy ?? 0 }; sh.uniforms.uRockCell = { value: dt.rockCell ?? 0 };
+    // baked ground texture (TerrainTex): shared uniform objects so World.update can switch it per quality preset
+    sh.uniforms.uTT = TT.uTT; sh.uniforms.uTTOn = TT.uTTOn;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec3 vWp; varying vec3 vWn; uniform float uStrata, uCanopy, uRockCell;
+varying vec3 vWp; varying vec3 vWn; uniform float uStrata, uCanopy, uRockCell, uTTOn; uniform sampler2D uTT;
 float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+vec3 ttBump = vec3(0.0);
 {
   vec2 q = vWp.xz; float d = length(vWp - cameraPosition);
+  // baked ground texture (25 m texels from the stage's own color(), alpha = forest canopy from its tree()) in place of
+  // the 100 m vertex colours, once the tile round the fragment is baked (before that it holds the vertex colours)
+  float tCan = 0.0, fwq = 0.0; // (fwq: metres per pixel, taken here in uniform control flow, and only when the texture is on)
+  if (uTTOn > 0.5) { vec4 tt = texture2D(uTT, q / ${(2 * EXT).toFixed(1)} + 0.5); diffuseColor.rgb = tt.rgb; tCan = tt.a; fwq = max(fwidth(q.x), fwidth(q.y)); }
   float big = tn(q * .0021) * .55 + tn(q * .0067) * .45;                 // fields of tone, a few hundred metres
   float mid = tn(q * .031) * .6 + tn(q * .083) * .4;                     // patches and scrub
   float fine = tn(q * .37) * .5 + tn(q * 1.3) * .5;                      // grain, only up close
@@ -45,6 +53,29 @@ float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // grass: blade grain, clumps and dry patches on green, gentle ground, strongest up close
   // (canopy stages only) dark green ground is forest floor: it gets crowns, not grass blades or dry patches
   float fdark = uCanopy * smoothstep(.0, .02, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * (1.0 - smoothstep(.05, .075, dot(diffuseColor.rgb, vec3(.333))));
+  // forest canopy (baked texture only): ragged at the edges, a broken roof of crowns up close, clumps and gaps further out
+  float can = 0.0;
+  if (tCan > 0.004) {
+    float near = 1.0 - smoothstep(1.5, 4.5, fwq); // crowns fade to their mean tone beyond ~1.5-4.5 m a pixel
+    can = smoothstep(.3, .62, tCan + (tn(q * .045 + 2.0) - .5) * .5 + (tn(q * .16) - .5) * .22);
+    float kc = mix(.94, 1.09, tn(q * .021 + 7.0)) * mix(.95, 1.05, tn(q * .0065 - 3.0)); // clumps and glades, ~50 m and ~150 m
+    // crown groups ~15 m, so woods keep a stippled texture at range instead of a flat dark stain (gone under ~1 px / 24 m)
+    float grp = tn(q * .07 + 1.0) * .6 + tn(q * .17 - 2.0) * .4;
+    kc *= mix(1.0, mix(.86, 1.1, smoothstep(.2, .8, grp)), (1.0 - smoothstep(6.0, 24.0, fwq)) * (1.0 - near * .5));
+    vec3 hue = vec3(1.0);
+    if (near > 0.0 && can > 0.0) { // crowns, 5-10 m lumps of smooth value noise (no cells, so no outlines or paving),
+      // lit through the normal by their own slope (two offset taps), each lump a little yellower or bluer
+      float n0 = tn(q * .13) * .65 + tn(q * .31 + 5.0) * .35;
+      float nx = tn((q + vec2(1.5, 0.0)) * .13) * .65 + tn((q + vec2(1.5, 0.0)) * .31 + 5.0) * .35;
+      float nz = tn((q + vec2(0.0, 1.5)) * .13) * .65 + tn((q + vec2(0.0, 1.5)) * .31 + 5.0) * .35;
+      float lump = smoothstep(.22, .72, n0);
+      kc *= mix(1.0, mix(.9, 1.08, lump) * mix(.96, 1.05, tn(q * .7)), near);
+      hue = mix(vec3(1.0), mix(vec3(.97, 1.0, 1.04), vec3(1.05, 1.03, .92), tn(q * .11 + 3.0)), lump * near);
+      ttBump = vec3(n0 - nx, 0.0, n0 - nz) * 2.6 * near * can;
+    }
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * kc * hue, can);
+  }
+  fdark = max(fdark, can);
   float grassy = smoothstep(.01, .06, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * (1.0 - steep) * (1.0 - fdark);
   float nearG = 1.0 - smoothstep(80.0, 900.0, d);
   float blades = tn(q * vec2(7.0, 1.6)) * .5 + tn(q.yx * vec2(6.1, 1.8) + 7.0) * .5;
@@ -59,7 +90,7 @@ float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     k *= mix(1.0, mix(.84, 1.1, cl) * mix(1.0, .86, smoothstep(.6, .75, tn(q * .07 + 3.0))), green * uCanopy);
     // forest floor: a mottle of crowns and shadow at 4-11 m (smooth value noise, no outlines), calmed with distance
     float crown = mix(.7, 1.12, tn(q * .09 + 11.0) * .6 + tn(q * .23 - 4.0) * .4);
-    k *= mix(1.0, mix(crown, .9, smoothstep(700.0, 2600.0, d)), fdark);
+    k *= mix(1.0, mix(crown, .9, smoothstep(700.0, 2600.0, d)), fdark * (1.0 - can));
   }
   if (uRockCell > 0.0) { // steep rock: soft ledges (smooth value noise stretched 6:1 along the face, stepping with height), +-5% tone, no joints or outlines
     float along = (q.x + q.y * .6) / 90.0 + tn(q * .0035) * 2.0;
@@ -69,10 +100,124 @@ float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   diffuseColor.rgb *= k * mix(1.0, .82, wet);
   // snow on high, gentle ground stays bright
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .97, 1.0), smoothstep(.82, .9, dot(diffuseColor.rgb, vec3(.333))) * (1.0 - steep) * .35);
-}`);
+}`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (uTTOn > 0.5) normal = normalize(normal + (viewMatrix * vec4(ttBump, 0.0)).xyz);');
     sh.fragmentShader = sh.fragmentShader.replace('varying vec3 vWp; varying vec3 vWn;', 'varying vec3 vWp; varying vec3 vWn;\nfloat water(float y){ return 1.0 - smoothstep(-2.0, 6.0, y); }');
   };
   mat.customProgramCacheKey = () => 'terrainDetail';
+}
+
+// Baked ground texture: the stage's own color() sampled every 25 m (16x the vertex grid) into one RGBA map over the
+// whole 32 km, so thin features (banks, field edges, strips, lanes) stay sharp instead of smearing across 100 m
+// triangles. Alpha carries the forest canopy: where the stage's tree() would plant dense forest (asked with a fixed
+// draw), the shader paints a roof of crowns with ragged edges and clumps, so woods read as canopy, not lone cones.
+// Built from the vertex colours at load (no extra build time), then refined tile by tile, nearest the camera first,
+// within a small per-frame budget (World.update). Switch: Q.terrTex (quality.js, off on 'low': vertex colours as
+// before), the stage def flag terrTex: true (realmaps.js) and the URL override ?terrtex=0 / 1.
+const SRGB8 = (() => { const t = new Uint8Array(4097); for (let i = 0; i <= 4096; i++) { const v = i / 4096; t[i] = Math.round(255 * (v <= .0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - .055)); } return t; })();
+const toS = v => SRGB8[v <= 0 ? 0 : v >= 1 ? 4096 : (v * 4096) | 0];
+const LIN8 = (() => { const t = new Float32Array(256); for (let i = 0; i < 256; i++) { const v = i / 255; t[i] = v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); } return t; })();
+// URL override for testing and rollback: ?terrtex=0 forces it off on every stage, ?terrtex=1 on (still only on stages that opt in)
+const TT_URL = (() => { try { const v = new URLSearchParams(location.search).get('terrtex'); return v === null ? null : v !== '0'; } catch { return null; } })();
+let liveTT = null; // the one in use: Battle.dispose frees geometry only, so the next World frees its GPU texture
+class TerrainTex {
+  constructor(W, N = 1280, T = 64) {
+    if (liveTT && liveTT.W !== W) { liveTT.tex.dispose(); liveTT.data = null; }
+    liveTT = this;
+    this.W = W; this.N = N; this.T = T; this.nt = N / T; this.ts = 2 * EXT / N;
+    const d = this.data = new Uint8Array(N * N * 4), C = W.gcol;
+    // start from the vertex colours (bilinear, as the triangles drew them)
+    for (let j = 0; j < N; j++) {
+      const fz = ((j + .5) * this.ts) / GS, j0 = Math.min(GN - 2, fz | 0), v = fz - j0;
+      for (let i = 0; i < N; i++) {
+        const fx = ((i + .5) * this.ts) / GS, i0 = Math.min(GN - 2, fx | 0), u = fx - i0, a = (j0 * GN + i0) * 3, b = a + 3, c = a + GN * 3, e = c + 3, o = (j * N + i) * 4;
+        for (let k = 0; k < 3; k++) d[o + k] = toS((C[a + k] * (1 - u) + C[b + k] * u) * (1 - v) + (C[c + k] * (1 - u) + C[e + k] * u) * v);
+        d[o + 3] = 0;
+      }
+    }
+    // canopy where the trees actually stand (every pine / broadleaf instance, including the stages' own clumps and
+    // plantations): crown area per texel, counted only where crowns crowd together (lone trees keep their lawn)
+    { const cov = new Float32Array(N * N), P = W.treePts, A = 1 / (this.ts * this.ts), sp = this.splat = new Uint8Array(N * N);
+      for (let k = 0; k < P.length; k += 3) {
+        const fx = (P[k] + EXT) / this.ts - .5, fz = (P[k + 1] + EXT) / this.ts - .5, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+        if (i < 0 || j < 0 || i >= N - 1 || j >= N - 1) continue;
+        const a = Math.PI * (P[k + 2] * .6) ** 2 * A, o = j * N + i;
+        cov[o] += a * (1 - u) * (1 - v); cov[o + 1] += a * u * (1 - v); cov[o + N] += a * (1 - u) * v; cov[o + N + 1] += a * u * v;
+      }
+      for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { // 3 x 3 mean (75 m) 6-20 % cover -> canopy
+        const o = j * N + i, c = (cov[o - N - 1] + cov[o - N] + cov[o - N + 1] + cov[o - 1] + cov[o] + cov[o + 1] + cov[o + N - 1] + cov[o + N] + cov[o + N + 1]) / 9;
+        sp[o] = Math.round(255 * smooth(.06, .2, c) * smooth(0, .06, cov[o])); d[o * 4 + 3] = sp[o]; // (and only on texels with crowns)
+      } }
+    const t = this.tex = new THREE.DataTexture(d, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);
+    t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true; t.anisotropy = Q.name === 'high' ? 4 : 1; t.needsUpdate = true; // (anisotropic taps cost fill on Medium)
+    this.tiles = []; for (let j = 0; j < this.nt; j++) for (let i = 0; i < this.nt; i++) this.tiles.push({ i, j, x: -EXT + (i + .5) * T * this.ts, z: -EXT + (j + .5) * T * this.ts, done: false });
+    this.left = this.tiles.length; this.cur = null; this.row = 0; this.ready = []; this.last = 0; this.bakeMs = 0;
+    this.c = new THREE.Color(); this.tc = new THREE.Color(); this.r5 = () => .5;
+  }
+  get done() { return this.left === 0 && !this.cur; }
+  // the baked colour at (x, z) (linear), or null where its tile isn't baked yet
+  colorAt(x, z, out) {
+    const N = this.N, i = Math.floor((x + EXT) / this.ts), j = Math.floor((z + EXT) / this.ts);
+    if (i < 0 || j < 0 || i >= N || j >= N || !this.tiles[((j / this.T) | 0) * this.nt + ((i / this.T) | 0)].done) return null;
+    const o = (j * N + i) * 4, d = this.data; return out.setRGB(LIN8[d[o]], LIN8[d[o + 1]], LIN8[d[o + 2]]);
+  }
+  // one row of the current tile: the stage colour at each texel (bilinear height, smooth vertex-normal slope, as the
+  // mesh shows them), and where tree() plants forest, the canopy flag plus a pull toward the trees' own green
+  bakeRow() {
+    const { W, N, T, ts, c, tc, r5 } = this, D = W.def, t = this.cur, j = this.row, H = W.gny;
+    const z = -EXT + (t.j * T + j + .5) * ts, fz = (z + EXT) / GS, j0 = Math.min(GN - 2, Math.floor(fz)), v = fz - j0;
+    for (let i = 0; i < T; i++) {
+      const x = -EXT + (t.i * T + i + .5) * ts, fx = (x + EXT) / GS, i0 = Math.min(GN - 2, Math.floor(fx)), u = fx - i0, k = j0 * GN + i0;
+      const h = W.height(x, z), ny = (H[k] * (1 - u) + H[k + 1] * u) * (1 - v) + (H[k + GN] * (1 - u) + H[k + GN + 1] * u) * v;
+      D.color(x, z, h, 1 - ny, c, ts); // (ts: metres per texel, for stages that draw thin features only when sharp)
+      let a = this.splat[(t.j * T + j) * N + t.i * T + i];
+      // canopy only on green ground: not over snow, pale ground, bracken, rock or town
+      const bright = (1 - smooth(.3, .5, .2126 * c.r + .7152 * c.g + .0722 * c.b)) * smooth(-.004, .012, c.g - Math.max(c.r, c.b));
+      if (D.canopy) { const k = D.canopy(x, z, h, 1 - ny); if (k > 0) a = Math.max(a, Math.round(k * 255)); } // stage's own canopy mask
+      else if (D.tree && h > 2 && bright > 0) { const o = D.tree(x, z, h, W.slopeAt(x, z), r5); if (o) { a = 255; c.lerp(tc.set(o.c), .3 * bright); } }
+      a = Math.round(a * bright);
+      const d = this.data, p = ((t.j * T + j) * N + t.i * T + i) * 4;
+      d[p] = toS(c.r); d[p + 1] = toS(c.g); d[p + 2] = toS(c.b); d[p + 3] = a;
+    }
+    if (++this.row === T) { t.done = true; this.ready.push(t); this.cur = null; }
+  }
+  next(cam) {
+    if (!this.left) return null;
+    let best = null, bd = Infinity; const cp = cam.position, f = this._f ??= new THREE.Vector3(); cam.getWorldDirection(f);
+    for (const t of this.tiles) if (!t.done && t !== this.cur) {
+      const dx = t.x - cp.x, dz = t.z - cp.z, dd = Math.hypot(dx, dz), ahead = (dx * f.x + dz * f.z) / (dd || 1);
+      const s = Math.max(0, dd - 1200) * (ahead > .3 ? 1 : ahead > -.3 ? 1.6 : 3); // in view first, then to the sides, then behind
+      if (s < bd) { bd = s; best = t; }
+    }
+    this.left--; this.row = 0; return best;
+  }
+  // bake within the frame budget (Q.bakeMs, 2 ms on Medium; 12 ms while paused), then upload the finished tiles,
+  // batched (at most ~4 uploads a second, each one sub-image per tile plus one mipmap rebuild)
+  step(cam, paused) {
+    const now = performance.now();
+    if (this.done && !this.ready.length) return;
+    const B = paused ? 12 : Q.bakeMs ?? 2;
+    while (performance.now() - now < B) { if (!this.cur && !(this.cur = this.next(cam))) break; this.bakeRow(); }
+    this.bakeMs += performance.now() - now;
+    if (this.done) this.W.def.release?.(); // (the stage's bake-time caches are no longer needed)
+    if (this.ready.length && (paused || this.done || now - this.last > 250)) { this.last = now; this.upload(); }
+  }
+  upload() {
+    const R = this.W.renderer, T = this.T, t = this.tex;
+    if (!R || t.version === 0 || !R.properties.get(t).__webglTexture) { t.needsUpdate = true; this.ready.length = 0; return; } // not on the GPU yet: a full upload
+    const src = this._src ??= { isDataTexture: true, image: { width: T, height: T, data: null } }, pos = this._p ??= new THREE.Vector2();
+    t.generateMipmaps = false;
+    for (let k = 0; k < this.ready.length; k++) {
+      const tl = this.ready[k], N = this.N, sub = this._sub ??= new Uint8Array(T * T * 4);
+      for (let j = 0; j < T; j++) sub.set(this.data.subarray(((tl.j * T + j) * N + tl.i * T) * 4, ((tl.j * T + j) * N + tl.i * T + T) * 4), j * T * 4);
+      src.image.data = sub; if (k === this.ready.length - 1) t.generateMipmaps = true;
+      R.copyTextureToTexture(pos.set(tl.i * T, tl.j * T), src, t);
+    }
+    t.generateMipmaps = true; this.ready.length = 0;
+  }
+  // bake everything now (tools and tests)
+  finish(cam) { while (!this.done) { if (!this.cur) this.cur = this.next(cam); this.bakeRow(); } this.ready.length = 0; this.tex.needsUpdate = true; this.W.def.release?.(); }
 }
 
 // ---------- shapes ----------
@@ -242,13 +387,15 @@ export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 export class World {
   // opts.pads: flat areas (airbases): {x, z, hx, hz, blend}. Terrain is levelled there and scenery kept off.
   constructor(scene, stageId = 'giza', opts = {}) {
-    this.scene = scene; this.pads = opts.pads || [];
+    this.scene = scene; this.pads = opts.pads || []; this.renderer = opts.renderer || null;
+    if (liveTT) { liveTT.tex.dispose(); liveTT.data = null; liveTT = null; } // (the last battle's baked ground texture)
+    for (const k in STAGE_DEFS) STAGE_DEFS[k].release?.(); // stage-module caches that hold the last battle's World
     this.def = STAGE_DEFS[stageId] || STAGE_DEFS.giza;
     this.stage = STAGES.find(s => s.id === stageId) || STAGES[0];
     const P = this.pal = this.def.pal;
     SUN_DIR.set(...P.sun).normalize();
     this.mats = makeMats(P.night || 0, P);
-    this.batches = new Map(); this.culled = [];
+    this.batches = new Map(); this.culled = []; this.treePts = [];
     this.colliders = []; this.grid = new Map(); this.dyn = [];
     this.anims = [];
     this.t = 0;
@@ -370,10 +517,13 @@ export class World {
       { const i = Math.round((x + EXT) / GS), j = Math.round((z + EXT) / GS), q = (j * GN + i) * 3; (this.gcol ??= new Float32Array(GN * GN * 3)); this.gcol[q] = c.r; this.gcol[q + 1] = c.g; this.gcol[q + 2] = c.b; }
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    { const ny = this.gny = new Float32Array(GN * GN); for (let k = 0; k < p.count; k++) ny[Math.round((p.getZ(k) + EXT) / GS) * GN + Math.round((p.getX(k) + EXT) / GS)] = n.getY(k); }
     this.mapPix = this.mapPixels(p, n, col);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });
     terrainDetail(mat, this.pal.strata ?? 1, this.pal.detail);
     this.terrainMat = mat;
+    // stage def terrTex: true opts in to the baked ground texture (off on the 'low' preset; see TerrainTex)
+    // (made on the first frame that wants it, so 'low' never allocates it and the build time is unchanged)
     this.terrainChunks(g, mat);
     // trees
     if (D.tree) {
@@ -460,6 +610,7 @@ export class World {
   }
   // the ground's paint at (x, z): the nearest heightfield vertex colour (for the grass)
   groundColor(x, z, out) {
+    if (this.ttex && this.ttOn) { const c = this.ttex.colorAt(x, z, out); if (c) return c; }
     if (!this.gcol) return null;
     const i = Math.round((x + EXT) / GS), j = Math.round((z + EXT) / GS);
     if (i < 0 || j < 0 || i >= GN || j >= GN) return null;
@@ -476,6 +627,7 @@ export class World {
   inApproach(x, z, m = 0) { return this.pads.some(P => { if (!P.app) return false; const d = (z - P.z) * P.app - P.hz; return d > -m && d < 7000 && Math.abs(x - P.x) < 320 + m; }); }
   add(shape, mat, x, y, z, sx, sy, sz, rotY = 0, color = 0xffffff, collide = true) {
     if (this.pads.length && this.onPad(x, z, Math.max(sx, sz) / 2 + 30)) return; // keep scenery off the airbases
+    if (mat === 'tree' && (shape === 'pineL' || shape === 'pine' || shape === 'broad')) this.treePts.push(x, z, sx); // (canopy layer, TerrainTex)
     const key = shape + '|' + mat;
     let b = this.batches.get(key);
     if (!b) this.batches.set(key, b = { shape, mat, items: [] });
@@ -916,6 +1068,12 @@ export class World {
 
   update(dt, cam) {
     this.t += dt;
+    if (this.def.terrTex) {
+      const on = this.ttOn = TT_URL ?? !!Q.terrTex, U = this.terrainMat.userData.tt;
+      if (on && !this.ttex) this.ttex = new TerrainTex(this);
+      U.uTTOn.value = on ? 1 : 0; U.uTT.value = on ? this.ttex.tex : null;
+      if (on) this.ttex.step(cam, dt === 0); // (paused, e.g. the briefing before the fight: bake faster)
+    }
     this.oceanMat.uniforms.uT.value += dt;
     this.oceanMat.uniforms.uCam.value.copy(cam.position);
     this.skyMesh.position.copy(cam.position);

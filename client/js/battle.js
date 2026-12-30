@@ -136,7 +136,7 @@ export class Battle {
     this.net = setup.net ?? null; this.me = this.net ? this.net.id : 'me';
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(65, view.w / view.h, 1, 80000);
-    this.world = new World(this.scene, setup.stage || 'giza', { pads: PADS });
+    this.world = new World(this.scene, setup.stage || 'giza', { pads: PADS, renderer });
     this.ground = new GroundForce(this.world, byId(setup.aircraft).era); this.SAMK = SAM_K; // airbases always
     this.ground.deployBase(0); this.ground.deployBase(1); // every airbase is defended (SAM batteries, flak, radar); modes add the rest
     this.anime = !!setup.style;
