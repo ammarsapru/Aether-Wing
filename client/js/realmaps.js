@@ -3,8 +3,8 @@
 // defences are placed at their real positions in the stage frame. Buildings keep their real size; the land is
 // compressed (each stage lists its scale) so a whole theatre fits the 32 km battle area.
 import * as THREE from 'three';
-import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=129';
-import { GEO } from './geodata.js?v=129';
+import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=130';
+import { GEO } from './geodata.js?v=130';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const H = h => new THREE.Color(h);
@@ -2759,150 +2759,704 @@ const berlin = {
 };
 
 // ====================================================================================
-// HIGHLAND CASTLE · Loch Shiel at Glenfinnan: an original wizard-school castle on the crag, the real viaduct
-// with its steam train, the monument at the head of the loch, and Ben Nevis over the sea lochs
+// HIGHLAND CASTLE · Loch Shiel at Glenfinnan: an original Scottish baronial castle on a crag above the loch,
+// the curved Glenfinnan Viaduct on the West Highland line with its steam train, the monument at the head of
+// the loch, Fort William and Corpach on the sea lochs, and Ben Nevis. A cool Highland evening with mist in the glens.
 // ====================================================================================
-const HL = { grass: H(0x6a8a44), grass2: H(0x7f9450), heather: H(0x7a5a66), bracken: H(0x8a6a3a), rock: H(0x6e6e6a), rock2: H(0x8a8a84), bog: H(0x5a6a44),
-  snow: H(0xeef2f6), shingle: H(0x6a645a), forest: H(0x24402c) };
-const hlForest = (x, z) => fbm(x * .0011 + 5, z * .0011 - 3);
+const HL = { grass: H(0x435532), grass2: H(0x6e7c4e), moor: H(0x6c6a4a), heather: H(0x5e4c52), bracken: H(0x7a6644), rock: H(0x6a6a68), rock2: H(0x7c7c7a),
+  scree: H(0x82807a), scree2: H(0x464644), scree3: H(0x55514a), bog: H(0x4e5a3c), snow: H(0xe6eaee), shingle: H(0x5e5a52), forest: H(0x1e3424), inbye: H(0x566c3a) };
+// Loch centrelines [x, z, half-width] traced along the real valley floors of the elevation data (least-cost path
+// through the lowest ground): Loch Shiel from Glenfinnan to Acharacle, Loch Eil from Kinlocheil to Corpach, and
+// the upper Loch Linnhe from Fort William down to the open loch.
+const HLL = {
+  shiel: [[-3612, -3002, 170], [-3591, -2600, 235], [-3027, -1618, 250], [-2973, -1173, 250], [-2773, -532, 240], [-2427, 224, 235], [-2373, 518, 235], [-1659, 1791, 245], [-1573, 2327, 255],
+    [-1209, 3341, 255], [-1173, 4077, 245], [-409, 5543, 265], [-398, 6450, 255], [-227, 6782, 240], [-209, 7059, 255], [-450, 7574, 310], [-1000, 8309, 360], [-1198, 8798, 360], [-1173, 9475, 320], [-1050, 9689, 260], [-900, 9800, 180]],
+  eil: [[-2600, -3950, 110], [-2539, -4332, 160], [-2027, -5075, 210], [-1991, -5457, 210], [-1898, -5659, 210], [-1750, -5789, 195], [-1441, -5859, 195], [-1077, -6118, 215], [-827, -6482, 230],
+    [-773, -6802, 240], [-536, -7250, 240], [-59, -7868, 250], [373, -8782, 250], [411, -9407, 250], [589, -9743, 245], [627, -10068, 245], [973, -10582, 245], [1035, -10900, 245], [1373, -11282, 255], [1429, -11850, 250], [1645, -11992, 280], [2000, -12000, 320]],
+  linnhe: [[2000, -12000, 320], [2175, -11971, 320], [2364, -11818, 330], [2627, -11200, 340], [3366, -9952, 360], [3427, -9750, 360], [3773, -9318, 370], [4173, -8325, 370], [4227, -7973, 370],
+    [4391, -7559, 370], [4402, -7098, 380], [4466, -6920, 380], [4643, -6809, 400], [5257, -6791, 400], [5625, -6600, 420], [6516, -5948, 450], [7500, -4750, 500]],
+};
+const HLLB = Object.fromEntries(Object.entries(HLL).map(([k, p]) => [k, [Math.min(...p.map(q => q[0])) - 1500, Math.max(...p.map(q => q[0])) + 1500, Math.min(...p.map(q => q[1])) - 1500, Math.max(...p.map(q => q[1])) + 1500]]));
+// distance outside the nearest loch's water edge (negative inside), the loch's name and the along-loch direction
+function hlLoch(x, z) {
+  let best = 1e9, nm = null, dir = 0;
+  for (const k in HLL) {
+    const B = HLLB[k]; if (x < B[0] || x > B[1] || z < B[2] || z > B[3]) continue;
+    const p = HLL[k];
+    for (let i = 0; i + 1 < p.length; i++) {
+      const [ax, az, wa] = p[i], [bx, bz, wb] = p[i + 1], dx = bx - ax, dz = bz - az, t = clamp01(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1));
+      const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - (wa + (wb - wa) * t);
+      if (d < best) { best = d; nm = k; dir = Math.atan2(dx, dz); }
+    }
+  }
+  if (nm) best -= (fbm(x * .0016 + 3, z * .0016 - 7, 2) - .5) * 110; // the shore wanders: bays and points
+  return [best, nm, dir];
+}
+const FINNAN = () => field('highland').G.rivers[1].pts;
+// The castle: a crag on the west shore of upper Loch Shiel, about 1.2 km down the loch from the monument
+const HLC = { x: -3761, z: -2052, hc: 158, hk: 128, face: Math.atan2(.87, -.5), R0: 100, R1: 420, RC: 330, S: 2.4 }; // face: toward the loch; hk: the knoll under the crag
+const hlCL = (u, v) => [HLC.x + Math.sin(HLC.face) * v + Math.cos(HLC.face) * u, HLC.z + Math.cos(HLC.face) * v - Math.sin(HLC.face) * u]; // u across, v toward the loch
+const hlForest = (x, z) => fbm(x * .0011 + 5, z * .0011 - 3) + (fbm(x * .006 - 2, z * .006 + 4, 2) - .5) * .16;
+// planted and native woods where the cameras look: the Finnan glen sides, the slopes behind the castle, the Shiel shore
+// near the crag and round the viaduct [x, z, r]
+const HLP = [[-4700, -3900, 900], [-5300, -3000, 700], [-3500, -3900, 600], [-4350, -1500, 650], [-4000, -1700, 300], [-3950, -1400, 380], [-3050, -1250, 520], [-3950, -3700, 420], [-4600, -2700, 420], [-2900, -2400, 500]];
+const hlPlant = (x, z) => { let w = 0; for (const [px, pz, pr] of HLP) w = Math.max(w, 1 - smooth(pr * .55, pr, Math.hypot(x - px, z - pz))); return w * smooth(.38, .48, fbm(x * .004 + 11, z * .004 - 5, 2)); };
+const hlSmin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
+// villages [x, z, radius, cottages, kind]
+const HLV = [[3150, -11700, 1100, 420, 'town'], [1450, -10750, 520, 70, 'village'], [1500, -12420, 320, 18, 'village'], [-4150, -2700, 360, 16, 'hamlet'],
+  [-1900, 10200, 450, 36, 'croft'], [-6750, 3150, 520, 28, 'croft']];
+const hlNearV = (x, z, m = 0) => HLV.some(([vx, vz, r]) => (x - vx) ** 2 + (z - vz) ** 2 < (r + m) ** 2);
+const hlNearC = (x, z, m = 0) => (x - HLC.x) ** 2 + (z - HLC.z) ** 2 < (HLC.RC + m) ** 2;
+
+// exact height of the drawn terrain triangle under (x, z) (the 100 m grid split along its b-c diagonal)
+function hlGround(W, x, z) {
+  const GSh = 32000 / 320, fx = (x + 16000) / GSh, fz = (z + 16000) / GSh;
+  if (fx < 0 || fz < 0 || fx >= 320 || fz >= 320) return W.height(x, z);
+  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, Hh = W.hgrid, n = 321;
+  const a = Hh[j * n + i], b = Hh[j * n + i + 1], c = Hh[(j + 1) * n + i], d = Hh[(j + 1) * n + i + 1];
+  return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
+// a ribbon along pts [[x, y, z], ...] (width w), optionally with sloping skirts down to the ground (embankments)
+function hlRibbon(W, pts, w, color, mat = 'stone', skirt = 0, off = 0) {
+  const pos = [], idx = [];
+  for (let k = 0; k < pts.length; k++) {
+    const p = pts[k], a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)], dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz) || 1, nx = dz / l, nz = -dx / l;
+    const L = [p[0] + nx * (off - w / 2), p[2] + nz * (off - w / 2)], R = [p[0] + nx * (off + w / 2), p[2] + nz * (off + w / 2)];
+    if (skirt) {
+      const sk = typeof skirt === 'function' ? skirt(k) : skirt, Lf = [L[0] + nx * -sk, L[1] + nz * -sk], Rf = [R[0] + nx * sk, R[1] + nz * sk];
+      pos.push(Lf[0], Math.min(p[1] - .4, hlGround(W, ...Lf) - 1), Lf[1], L[0], p[1], L[1], R[0], p[1], R[1], Rf[0], Math.min(p[1] - .4, hlGround(W, ...Rf) - 1), Rf[1]);
+      if (k) { const o = (k - 1) * 4; for (let s = 0; s < 3; s++) idx.push(o + s, o + s + 1, o + s + 4, o + s + 1, o + s + 5, o + s + 4); }
+    } else {
+      pos.push(L[0], p[1], L[1], R[0], p[1], R[1]);
+      if (k) { const o = (k - 1) * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+    }
+  }
+  if (pts.length < 2) return;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  const g2 = g.toNonIndexed(); g2.computeVertexNormals();
+  // both sides up: flip normals that point down (winding differs with the path direction)
+  const N = g2.attributes.normal; for (let i = 0; i < N.count; i++) if (N.getY(i) < 0) N.setXYZ(i, -N.getX(i), -N.getY(i), -N.getZ(i));
+  W.geo(g2, mat, color);
+}
+const hlRuns = (pts, ok) => { const out = [[]]; for (const p of pts) { if (ok(p)) out[out.length - 1].push(p); else if (out[out.length - 1].length) out.push([]); } return out.filter(q => q.length > 1); }; // the unbroken runs where ok holds
+// resample a polyline [[x, z], ...] at even steps with a Catmull-Rom curve through the points
+function hlSpline(P, step) {
+  const out = [];
+  for (let i = 0; i + 1 < P.length; i++) {
+    const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)], n = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step));
+    for (let k = 0; k < n; k++) { const t = k / n, t2 = t * t, t3 = t2 * t, f = (a, b, c, d) => .5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3); out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]); }
+  }
+  out.push(P[P.length - 1]);
+  return out;
+}
+
 const highland = {
   pal: {
-    sun: [.7, .2, .55], sunCol: 0xffc488, sunInt: 2.1, hemiSky: 0x8ea4c8, hemiGround: 0x4a4a3a, hemiInt: .95,
-    zen: 0x263a6a, mid: 0x5a74a8, hor: 0xe8c8a8, horSun: 0xffb070, fog: 0x9aa4b4, fogD: .000024,
-    water: { deep: 0x18303e, shallow: 0x36586a, sky: 0x9aaac0 }, cloud: { n: 40, alt: 2100, lit: 0xffe0c4, shade: 0x5a6478 }, night: .4, exposure: 1,
+    // a cool Highland evening under a broken blue-grey deck: a cool white sun, less sky fill, so the hills keep their form
+    // a low sun from the west-south-west (the hero framings look across it, so the flanks away from it fall into shade)
+    sun: [.9, .3, .42], sunCol: 0xf0e6dc, sunInt: 3.9, hemiSky: 0x9aaccc, hemiGround: 0x545250, hemiInt: 1.35, sunHalo: 0,
+    zen: 0x3a4558, mid: 0x5e6a80, hor: 0xa2a8b0, horSun: 0xe2c8a4, fog: 0x8e98a6, fogD: .000036, skyBand: 0,
+    // a storm-grey overcast painted on the dome, with blue-grey breaks
+    skyDeck: { cover: .33, scale: .55, lit: 0x9c9fa6, shade: 0x474b53, dark: 1 },
+    water: { deep: 0x122029, shallow: 0x22384a, sky: 0x66778a, foam: .18 },
+    // a darker, broken deck with soft bases and a gap or two over the castle and the airfields
+    cloud: { n: 26, alt: 2050, spread: 250, flat: .7, toon: 0, lit: 0x969ca6, shade: 0x5a6270, edgeFade: 1, clear: [[0, -11200, 2400], [0, 11200, 2400], [HLC.x, HLC.z, 1300], [5473, -14488, 1800]],
+      at: [[-6200, -5200], [-1200, -1200], [-6000, -700], [1800, 2600], [-2400, -6400], [-5600, 1800]], atK: .8 },
+    night: .22, exposure: 1.2, winDay: .5, winStyle: 1, winLit: .35, strata: .7, detail: { canopy: 1, rockCell: 1 },
   },
   base: { style: 'ww2', names: ['Banavie strip', 'Acharacle strip'] },
+  pineShape: 'pineL',
   height(x, z) {
     const f = field('highland');
     let h = f.h(x, z);
     const rough = smooth(20, 300, h);
     h += (ridged(x * .002, z * .002, 4) - .45) * 50 * rough + (fbm(x * .007, z * .007, 3) - .5) * 10 * rough;
-    return carve(f, x, z, h, { bank: 120 });
+    // lochs: the bed under the water, then a shore that starts gentle and steepens into the hillside (soft minimum, no wall)
+    // the castle knoll: a rounded spur rising out of the shore (a smooth maximum with the hillside, so no cut shelf)
+    { const r = Math.hypot(x - HLC.x, z - HLC.z);
+      if (r < HLC.R1 + 60) { const dome = HLC.hk * (1 - smooth(HLC.R0 * .4, HLC.R1, r)); h = -hlSmin(-h, -dome, 40); } }
+    // a bealach on the east-shore ridge opposite the castle: the castle shows through it from the glen to the north-east
+    { const r = Math.hypot(x + 2894, z + 2825); if (r < 230) h -= 80 * (1 - smooth(60, 220, r)); }
+    // the Finnan's glen under the viaduct: a trench about 22 m deep across the arc, so the arches span a glen, not a lawn
+    { const dx = x + 3940, dz = z + 3265, al = dx * .64 + dz * .77, ac = -dx * .77 + dz * .64;
+      if (Math.abs(al) < 760 && Math.abs(ac) < 240) h -= 24 * (1 - smooth(30, 185, Math.abs(ac))) * (1 - smooth(260, 750, Math.abs(al))); }
+    const [d] = hlLoch(x, z);
+    if (d < 900) { const bed = d < 0 ? -4 - 8 * smooth(0, 160, -d) : -4 + .15 * d + .0014 * d * d; h = hlSmin(h, bed, 36); }
+    const lm = f.lake(x, z); if (lm > .25) h = lerp(h, Math.min(h, -5), smooth(.25, .55, lm));
+    // a neck of high ground joining the castle knoll to the hillside behind it, which the causeway follows
+    { const [ax, az] = hlCL(0, 0), [bx, bz] = hlCL(190, -180), dx = bx - ax, dz = bz - az, t = clamp01(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)), d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      if (d < 260) h = -hlSmin(-h, -(HLC.hk - 6 + 20 * t) * (1 - smooth(40, 250, d)), 30); }
+    // shallow water and wet flats a few metres deeper, so lochans and sea lochs read dark, not as foam
+    return h - 6 * (1 - smooth(-3, 9, h));
   },
   color(x, z, h, s, c) {
     if (h < 1.5) return c.copy(HL.shingle);
     mix(c, HL.grass, HL.grass2, fbm(x * .003, z * .003) * 1.4 - .2);
-    if (h > 120) mix(c, c, fbm(x * .002 + 9, z * .002) > .5 ? HL.heather : HL.bracken, smooth(120, 320, h) * .7);
+    // moorland above the in-bye: dun grass, with heather and bracken in a patchwork on the 120-650 m slopes
+    if (h > 30) mix(c, c, HL.moor, smooth(30, 200, h) * (.35 + .55 * fbm(x * .0035 - 7, z * .0035 + 1, 2)));
+    if (h > 60) { const n1 = fbm(x * .0062 + 9, z * .0062, 3), n2 = fbm(x * .0017 - 4, z * .0017 + 2, 2), band = smooth(60, 200, h) * (1 - smooth(560, 760, h));
+      mix(c, c, HL.heather, smooth(.5, .62, n1 + (n2 - .5) * .25) * band * .75);
+      mix(c, c, HL.bracken, smooth(.56, .44, n1) * smooth(.46, .6, n2) * band * .7); }
     if (h < 60 && s < .08) mix(c, c, HL.bog, .4);
-    if (s > .35) mix(c, c, HL.rock, smooth(.35, .7, s));
-    if (h > 650) mix(c, c, HL.rock2, smooth(650, 900, h) * .8);
-    if (h > 1080) mix(c, c, HL.snow, smooth(1080, 1200, h) * (1 - smooth(.8, 1.2, s)));
-    if (hlForest(x, z) > .56 && h > 5 && h < 420) mix(c, c, HL.forest, .7);
+    if (hlNearV(x, z, 300) && h < 120 && s < .3) mix(c, c, HL.inbye, .4);
+    // scree aprons under the crags, grey rock on the steep faces, bare stone on the high tops
+    if (s > .26 && h > 200) mix(c, c, HL.scree, smooth(.26, .42, s) * smooth(.4, .6, fbm(x * .004 - 6, z * .004 + 3, 2)) * .8);
+    if (s > .16 && h > 40) mix(c, c, HL.rock, smooth(.16, .5, s) * smooth(.45, .62, fbm(x * .007 + 2, z * .007 - 8, 2) + s * .4) * .85); // grey crag patches breaking the slopes
+    if (h > 650) mix(c, c, HL.rock2, smooth(650, 900, h) * .6);
+    // the high tops: mid-grey scree and boulder fields, with old snow only in the gullies and on the top 150 m or so
+    if (h > 820) { const nb = fbm(x * .012 + 3, z * .012 - 1, 2); mix(c, c, nb > .5 ? HL.scree2 : HL.scree3, smooth(820, 1000, h) * (.6 + .35 * Math.abs(nb - .5) * 2));
+      const gully = smooth(.6, .72, fbm(x * .0045 - 9, z * .02 + 4, 3)) * smooth(1000, 1120, h);
+      mix(c, c, HL.snow, Math.max(smooth(1200, 1300, h) * .9, gully * .75) * (1 - smooth(.8, 1.2, s))); }
+    if (hlNearC(x, z, -120)) mix(c, c, HL.rock, .35);
+    else if (hlPlant(x, z) > .3 && h > 8 && h < 460 && s < .6) mix(c, c, HL.forest, .8 * smooth(.3, .6, hlPlant(x, z)));
+    else if (hlForest(x, z) > .58 && h > 8 && h < 360 && s < .55 && !hlNearV(x, z, 100) && Math.abs(Math.abs(z) - 11200) + Math.abs(x) * .5 > 2200) mix(c, c, HL.forest, .85 * smooth(.58, .64, hlForest(x, z)));
     return c;
   },
   tree(x, z, h, s, r) {
-    if (h > 4 && h < 420 && s < .65 && hlForest(x, z) > .56 && r() < .95) return { type: 'cone', s: 10 + r() * 7, c: r() < .5 ? 0x1e3624 : 0x28422c };
-    if (h > 4 && h < 200 && s < .4 && r() < .06) return { type: 'blob', s: 8 + r() * 5, c: 0x6a8a3a };
+    if (h < 3 || hlNearC(x, z, 40)) return null;
+    if (h < 360 && s < .55 && hlForest(x, z) > .58 && !hlNearV(x, z, 100)) return r() < .9 ? { type: 'cone', s: 7 + r() * 5, c: r() < .5 ? 0x1c3222 : 0x24402a } : null;
+    // Caledonian pine and birch along the loch shores and up the glens
+    if (h < 260 && s < .5) { const [d] = hlLoch(x, z);
+      if (d > 10 && d < 320 && r() < .32) return r() < .45 ? { type: 'cone', s: 9 + r() * 5, c: r() < .5 ? 0x2a3e2a : 0x34482e } : { type: 'blob', s: 7 + r() * 5, c: r() < .5 ? 0x5e7034 : 0x6a7638 }; }
+    if (h < 220 && s < .4 && r() < .045) return r() < .6 ? { type: 'blob', s: 6 + r() * 5, c: 0x60702f } : { type: 'cone', s: 8 + r() * 4, c: 0x2c4430 };
     return null;
   },
-  treeCount: 12000,
+  treeCount: 15000,
   build(W) {
     const f = field('highland'), P = f.P, E = f.east, r = rng(941);
-    // cottages: whitewashed walls under dark slate
-    let n = 0;
-    for (let a = -15000; a <= 15000; a += 80) for (let b = -15000; b <= 15000; b += 80) {
-      const x = a + (r() - .5) * 30, z = b + (r() - .5) * 30, u = f.urban(x, z);
-      if (r() > Math.max(u * .6, .0015)) continue;
-      const g = W.height(x, z); if (g < 3 || g > 250 || W.slopeAt(x, z) > .2) continue;
-      const rot = E + (r() - .5) * .8, len = 14 + r() * 10;
-      W.add('box', 'building', x, g + 2.5, z, len, 9, 7, rot, 0xe8e4da, false); gable(W, x, g + 7, z, len + .6, 7.6, 3.4, rot, 0x3a3e46);
-      if (++n > 1500) break;
-    }
-    // the castle: find the crag above the loch near the chosen spot
-    let best = null;
-    for (let k = 0; k < 400; k++) {
-      const a = k * 2.399, d = Math.sqrt(k) * 45, x = P.castle[0] + Math.cos(a) * d, z = P.castle[1] + Math.sin(a) * d, g = W.height(x, z), [t] = f.riverT(x, z);
-      if (t < 120 || t > 700 || g < 40) continue;
-      const sc = g - t * .15 - W.slopeAt(x, z) * 300;
-      if (!best || sc > best[2]) best = [x, z, sc];
-    }
-    const [cx, cz] = best ?? P.castle, cg = W.height(cx, cz); W.castleAt = [cx, cz];
-    // face the castle toward the loch
-    const [, , seg] = f.riverT(cx, cz), face = seg ? Math.atan2((seg[0] + seg[2]) / 2 - cx, (seg[1] + seg[3]) / 2 - cz) : E;
-    const L = (u, v) => [cx + Math.sin(face) * v + Math.cos(face) * u, cz + Math.cos(face) * v - Math.sin(face) * u]; // u across, v toward the loch
-    const STONE = 0x9a948a, STONE2 = 0x8a8478, SLATE = 0x3a4252, WIN = 0xffd27a;
-    // a stone platform levels the crag
-    W.add('box', 'stone', cx, cg - 20, cz, 330, 44, 300, face, 0x7a766e);
-    const top = cg + 2;
-    const towerR = (u, v, rad, h, roof = 1.3) => {
-      const [x, z] = L(u, v);
-      W.add('cyl', 'stone', x, top + h / 2, z, rad * 2, h, rad * 2, 0, STONE);
-      W.add('cyl', 'stone', x, top + h + 1.5, z, rad * 2.3, 3, rad * 2.3, 0, STONE2, false);
-      W.add('cone', 'stone', x, top + h + 3 + rad * roof * 1.2, z, rad * 2.4, rad * roof * 2.4, rad * 2.4, 0, SLATE);
-      for (let k = 0; k < Math.floor(h / 14); k++) { const a = face + k * 1.7; W.add('box', 'emis', x + Math.sin(a) * (rad + .2), top + 10 + k * 12, z + Math.cos(a) * (rad + .2), 1.6, 3.4, 1.6, a, WIN, false); }
-      return [x, z];
+    const HG = (x, z) => hlGround(W, x, z);
+    W.castleAt = [HLC.x, HLC.z];
+    const roofs = []; // instanced slate gables: [x, y, z, len, rise, wid, rot, colour]
+    const SLATE = 0x3c3f45, SLATE2 = 0x4a4c50;
+    // ---------- cottages, terraces and bothies ----------
+    // a whitewashed or harled cottage under dark slate, a chimney at each gable; on its own plinth down to the lowest corner
+    const cottage = (x, z, rot, len, wid, st, col, roof = SLATE, mat = 'building') => {
+      const c = Math.cos(rot), s = Math.sin(rot), g = Math.min(HG(x + c * len / 2, z - s * len / 2), HG(x - c * len / 2, z + s * len / 2), HG(x, z)), top = g + st * 3.1 + .6;
+      W.add('box', mat, x, (g - 2 + top) / 2, z, len, top - g + 2, wid, rot, col, false);
+      roofs.push([x, top, z, len + .5, wid * .55, wid + .7, rot, roof]);
+      for (const e of [-1, 1]) W.add('box', 'stone', x + c * e * (len / 2 - .6), top + wid * .5, z - s * e * (len / 2 - .6), 1.2, 2.4, 2.4, rot, 0x6e6860, false);
+      return top;
     };
-    const towerS = (u, v, w, h) => {
-      const [x, z] = L(u, v);
-      W.add('box', 'stone', x, top + h / 2, z, w, h, w, face, STONE);
-      W.add('pyr', 'stone', x, top + h + w * .6, z, w * 1.05, w * 1.2, w * 1.05, face, SLATE);
-      for (let k = 0; k < Math.floor(h / 12); k++) W.add('box', 'emis', x + Math.sin(face) * (w / 2 + .2), top + 8 + k * 11, z + Math.cos(face) * (w / 2 + .2), 2, 4, .4, face, WIN, false);
-    };
-    const wall = (u0, v0, u1, v1, h = 16) => {
-      const [x0, z0] = L(u0, v0), [x1, z1] = L(u1, v1), len = Math.hypot(x1 - x0, z1 - z0), rot = Math.atan2(x1 - x0, z1 - z0) - Math.PI / 2;
-      W.add('box', 'stone', (x0 + x1) / 2, top + h / 2, (z0 + z1) / 2, len, h, 4, rot, STONE2);
-      for (let d = 2; d < len; d += 4) { const t = d / len; W.add('box', 'stone', x0 + (x1 - x0) * t, top + h + 1, z0 + (z1 - z0) * t, 2, 2, 4.4, rot, STONE2, false); }
-    };
-    const hall = (u, v, len, wid, h, rot = 0) => {
-      const [x, z] = L(u, v), a = face + rot;
-      W.add('box', 'building', x, top + h / 2, z, len, h, wid, a, STONE);
-      gable(W, x, top + h, z, len, wid + 1, wid * .7, a, SLATE);
-      for (let k = -len / 2 + 6; k < len / 2 - 3; k += 7) for (const s of [-1, 1]) W.add('box', 'emis', x + Math.cos(a) * k + Math.sin(a) * s * (wid / 2 + .2), top + h * .55, z - Math.sin(a) * k + Math.cos(a) * s * (wid / 2 + .2), 2.2, h * .5, .4, a, WIN, false);
-    };
-    // great hall facing the loch, the main keep, the tall astronomy tower, wings round two courtyards
-    hall(0, 40, 90, 30, 26);
-    hall(-70, -10, 70, 22, 22, Math.PI / 2); hall(70, -10, 70, 22, 22, Math.PI / 2);
-    hall(0, -60, 110, 22, 20);
-    towerS(0, 0, 26, 64);
-    towerR(-95, 75, 9, 72, 1.6); towerR(95, 75, 9, 60, 1.5); towerR(-110, -80, 11, 54); towerR(110, -80, 11, 50);
-    towerR(30, 95, 6, 46, 1.8); towerR(-30, 95, 6, 50, 1.8); towerR(-50, -110, 7, 44); towerR(60, -112, 8, 40);
-    towerR(140, 20, 10, 118, 1.7); // the tall tower on the flank
-    towerS(-135, 10, 16, 58); towerS(0, 120, 12, 38);
-    wall(-95, 75, -30, 95); wall(30, 95, 95, 75); wall(-110, -80, -50, -110); wall(60, -112, 110, -80); wall(95, 75, 110, -80, 14); wall(-95, 75, -110, -80, 14);
-    // a long covered bridge from the tall tower across the ravine, and the boathouse steps down to the loch
-    { const [x0, z0] = L(150, 20), [x1, z1] = L(330, -40), len = Math.hypot(x1 - x0, z1 - z0), rot = Math.atan2(x1 - x0, z1 - z0) - Math.PI / 2, mid = [(x0 + x1) / 2, (z0 + z1) / 2];
-      W.add('box', 'stone', mid[0], top + 20, mid[1], len, 3, 7, rot, 0x6a5038); gable(W, mid[0], top + 26, mid[1], len, 8, 4, rot, 0x4a3a2a);
-      for (let d = 15; d < len; d += 30) { const t = d / len, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, g = W.height(x, z); W.add('box', 'stone', x, (g + top + 20) / 2, z, 5, top + 20 - g, 5, rot, 0x6a5038); }
-      const [sx, sz] = L(330, -40); for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2, x = sx + Math.cos(a) * 16, z = sz + Math.sin(a) * 16, g = W.height(x, z); W.add('box', 'stone', x, g + 3, z, 2.4, 7, 1.6, a, 0x8a8478); } // stone circle
-    }
-    { const [bx, bz] = L(0, 160), [, , sg] = f.riverT(bx, bz);
-      let ex = bx, ez = bz; for (let k = 0; k < 40; k++) { if (W.height(ex, ez) < 2) break; ex += Math.sin(face) * 12; ez += Math.cos(face) * 12; }
-      W.add('box', 'building', ex, 5, ez, 20, 10, 26, face, 0x6a5848); gable(W, ex, 10, ez, 20, 27, 6, face, SLATE);
-      for (let k = 0; k < 20; k++) { const t = k / 20, x = cx + (ex - cx) * t, z = cz + (ez - cz) * t; W.add('box', 'stone', x, W.height(x, z) + .6, z, 6, 1.2, 4, face, 0x7a766e, false); }
-    }
-    // lanterns drifting up over the towers
-    { const im = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffc860 }), 120), st = [], m4 = new THREE.Matrix4();
-      for (let i = 0; i < 120; i++) st.push({ x: cx + (r() - .5) * 600, z: cz + (r() - .5) * 600, y: top + r() * 300, v: 3 + r() * 4, s: 1.2 + r() });
-      W.scene.add(im);
-      W.animate((dt, t) => { st.forEach((l, i) => { l.y += l.v * dt; if (l.y > top + 420) l.y = top + 20; m4.makeScale(l.s, l.s * 1.3, l.s).setPosition(l.x + Math.sin(t * .3 + i) * 12, l.y, l.z + Math.cos(t * .27 + i) * 12); im.setMatrixAt(i, m4); }); im.instanceMatrix.needsUpdate = true; });
-    }
-    // the Glenfinnan Monument at the head of the loch
-    { const [x, z] = P.monument, g = Math.max(1, W.height(x, z)); W.add('cyl', 'stone', x, g + 9, z, 6, 18, 6, 0, 0x8a8478); W.add('cyl', 'stone', x, g + 19, z, 7.4, 2, 7.4, 0, 0x7a746a, false); W.add('cylLo', 'stone', x, g + 22, z, 1.6, 4, 1.6, 0, 0x5a5a5a, false); }
-    // the Glenfinnan Viaduct: a curve of concrete arches over the Finnan, and a steam train running across it
-    { const [vx, vz] = P.viaduct, R = 230, span = 1.15, a0 = E + Math.PI / 2, ctr = [vx - Math.sin(a0) * R, vz - Math.cos(a0) * R];
-      const deckY = Math.max(W.height(vx, vz), 4) + 32, N = 21, path = [];
-      for (let k = 0; k <= N; k++) {
-        const a = a0 - span / 2 + span * k / N, x = ctr[0] + Math.sin(a) * R, z = ctr[1] + Math.cos(a) * R, g = W.height(x, z);
-        if (deckY - g > 2) W.add('box', 'stone', x, (g + deckY) / 2 - 1, z, 4, deckY - g, 7, a, 0xc8c2b4);
-        if (k < N) { const a2 = a + span / N / 2, mx = ctr[0] + Math.sin(a2) * R, mz = ctr[1] + Math.cos(a2) * R; W.add('box', 'stone', mx, deckY - 1, mz, 7.5, 3, R * span / N + 1, a2 + Math.PI / 2, 0xc8c2b4); W.add('box', 'stone', mx, deckY - 5.5, mz, 7.2, 6, R * span / N * .35, a2 + Math.PI / 2, 0xc0baac, false); }
+    const WHITE = [0xe2ded2, 0xd8d2c2, 0xcfc8b6, 0xe6e2da], STONEC = [0x8a857a, 0x7e7a70, 0x9a948a, 0xb8b2a4];
+    const contour = (x, z) => { const e = 30, gx = W.height(x + e, z) - W.height(x - e, z), gz = W.height(x, z + e) - W.height(x, z - e); return Math.atan2(gz, -gx) + Math.PI / 2; };
+    let nCot = 0;
+    const okLand = (x, z, sl = .22) => { const g = W.height(x, z); return g > 3.5 && g < 300 && W.slopeAt(x, z) < sl && !W.onPad(x, z, 60) && !hlNearC(x, z, 30); };
+    const occ = new Set(), oc = 12, ok2 = (x, z, rot, len, wid, mark) => { // a 12 m occupancy grid so rows never overlap
+      const c = Math.cos(rot), s = Math.sin(rot), keys = [];
+      for (let a = -len / 2; a <= len / 2 + .1; a += 6) for (const b of [-wid / 2, 0, wid / 2]) keys.push(Math.floor((x + c * a + s * b) / oc) * 100003 + Math.floor((z - s * a + c * b) / oc));
+      if (!mark) return !keys.some(k => occ.has(k)); keys.forEach(k => occ.add(k)); return true; };
+    // Fort William: a shore road along Loch Linnhe and a high street above it, both lined with terraces facing the street,
+    // lanes climbing between them, a kirk tower on the high street and a pier; villas scattered on the slope above
+    const streetRow = (pts, side, off, dep, st, gapP = .12, hMax = 110, wallW = .62) => {
+      if (pts.length < 2) return 0;
+      const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+      const Lt = cum[cum.length - 1]; let n = 0, k = 1;
+      const at = u => { while (k < cum.length - 1 && cum[k] < u) k++; const A = pts[k - 1], B = pts[k], sl = cum[k] - cum[k - 1] || 1, t = (u - cum[k - 1]) / sl; return [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, (B[0] - A[0]) / sl, (B[1] - A[1]) / sl]; };
+      for (let u = 2; u < Lt - 12;) {
+        const len = 13 + r() * 12, [x, z, dx, dz] = at(u + len / 2), rot = Math.atan2(-dz, dx), s = Math.sin(rot), c = Math.cos(rot), mx = x + s * side * (off + dep / 2), mz = z + c * side * (off + dep / 2);
+        u += len + (r() < gapP ? 6 + r() * 10 : .4);
+        if (!okLand(mx, mz, .46) || W.height(mx, mz) > hMax || !ok2(mx, mz, rot, len, dep)) continue; ok2(mx, mz, rot, len, dep, true);
+        const wl = r() < wallW ? STONEC[Math.floor(r() * 4)] : WHITE[Math.floor(r() * 4)];
+        cottage(mx, mz, rot, len, dep, st + (r() < .3 ? 1 : 0), wl, ROOFS[Math.floor(r() * ROOFS.length)]); n++;
       }
-      // track: on along the hillside a little past each end, then back
-      for (let k = -12; k <= 32; k++) { const a = a0 - span / 2 + span * k / 21, x = ctr[0] + Math.sin(a) * R, z = ctr[1] + Math.cos(a) * R; path.push([x, Math.max(deckY, W.height(x, z) + 2), z, a]); }
-      W.collider({ type: 'box', x: vx, y: deckY - 6, z: vz, hx: 6, hy: 8, hz: 6, rot: 0 });
-      const train = [], mk = (col, len, h) => { const m = new THREE.Mesh(new THREE.BoxGeometry(3, h, len), new THREE.MeshStandardMaterial({ color: col, roughness: .6 })); W.scene.add(m); return m; };
-      train.push(mk(0x1a1a1a, 14, 4.2)); for (let k = 0; k < 6; k++) train.push(mk(0x6a1e1e, 18, 3.8));
-      const stack = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, 2, 8), new THREE.MeshStandardMaterial({ color: 0x111111 })); train[0].add(stack); stack.position.set(0, 3, 4.5);
-      const puffs = []; for (let k = 0; k < 10; k++) { const p = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: 0xf0f0f0, transparent: true, opacity: .6, depthWrite: false })); W.scene.add(p); puffs.push(p); }
-      const at = u => { const q = Math.max(0, Math.min(path.length - 1.001, u)), i = Math.floor(q), t = q - i, A = path[i], B = path[i + 1]; return [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t, Math.atan2(B[0] - A[0], B[2] - A[2])]; };
-      W.animate((dt, t) => {
-        const ph = (t * .012) % 2, u = (ph < 1 ? ph : 2 - ph) * (path.length - 1), dir = ph < 1 ? 1 : -1;
-        train.forEach((m, k) => { const [x, y, z, a] = at(u - dir * k * .75); m.position.set(x, y + 2.2, z); m.rotation.y = a + (dir < 0 ? Math.PI : 0); });
-        puffs.forEach((p, k) => { const age = ((t * .8 + k / 10) % 1), [x, y, z] = at(u - dir * age * 1.5); p.position.set(x, y + 6 + age * 18, z); p.scale.setScalar(1.5 + age * 6); p.material.opacity = .55 * (1 - age); });
+      return n;
+    };
+    const ROOFS = [SLATE, SLATE, SLATE, SLATE2, 0x55585c, 0x6a5c52];
+    W.hlTown = {};
+    { const [tx, tz] = HLV[0], cl = hlSpline(HLL.linnhe.slice(0, 7).map(p => [p[0], p[1]]), 40).filter(([x, z]) => Math.hypot(x - tx, z - tz) < 1250);
+      const shore = [], high = [];
+      cl.forEach(([x, z], i) => {
+        const a = cl[Math.max(0, i - 1)], b = cl[Math.min(cl.length - 1, i + 1)], dl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let nx = (b[1] - a[1]) / dl, nz = -(b[0] - a[0]) / dl;
+        if (nx * (tx - x) + nz * (tz - z) < 0) { nx = -nx; nz = -nz; }
+        let t = 150; while (t < 700 && W.height(x + nx * t, z + nz * t) < 4) t += 8;
+        if (t >= 700 || Math.hypot(x + nx * t - tx, z + nz * t - tz) > 1150) return;
+        shore.push([x + nx * (t + 24), z + nz * (t + 24)]); high.push([x + nx * (t + 100), z + nz * (t + 100)]);
       });
+      const sm = P => P.map((p, i) => { let sx = 0, sz = 0, w = 0; for (let k = -2; k <= 2; k++) { const q = P[Math.min(P.length - 1, Math.max(0, i + k))]; sx += q[0]; sz += q[1]; w++; } return [sx / w, sz / w]; });
+      const SR = hlSpline(sm(shore), 12), HS = hlSpline(sm(high), 12);
+      for (const run of hlRuns(SR, ([x, z]) => W.height(x, z) > 1.5 && !W.onPad(x, z, 10))) hlRibbon(W, run.map(([x, z]) => [x, HG(x, z) + .45, z]), 8, 0x5a5856);
+      for (const run of hlRuns(HS, ([x, z]) => W.height(x, z) > 1.5 && W.height(x, z) < 150)) hlRibbon(W, run.map(([x, z]) => [x, HG(x, z) + .45, z]), 9, 0x5a5856);
+      const n1 = streetRow(SR, 1, 6, 11, 2, .1, 140), n2 = streetRow(HS, 1, 7, 12, 2, .06, 140), n3 = streetRow(HS, -1, 7, 12, 2, .06, 140); let nT = n1 + n2 + n3;
+      // lanes climbing from the shore road through the high street and up the slope
+      for (let k = 6; k < Math.min(SR.length, HS.length) - 4; k += 16) {
+        const [sx, sz] = SR[Math.min(SR.length - 1, Math.round(k * SR.length / HS.length))], [hx, hz] = HS[k], ux = hx - sx, uz = hz - sz, ul = Math.hypot(ux, uz) || 1;
+        const lane = [[sx, sz], [hx, hz], [hx + ux / ul * 260, hz + uz / ul * 260]].map(p => p), LS = hlSpline(lane, 10).filter(([x, z]) => W.height(x, z) > 2 && W.height(x, z) < 130);
+        if (LS.length < 4) continue; hlRibbon(W, LS.map(([x, z]) => [x, HG(x, z) + .4, z]), 6, 0x5e5c58);
+        nT += streetRow(LS.slice(Math.floor(LS.length * .55)), 1, 5, 10, 2, .25) + streetRow(LS.slice(Math.floor(LS.length * .55)), -1, 5, 10, 2, .25);
+      }
+      // the kirk with its tower on the high street, and the pier into the loch
+      const km = HS[Math.floor(HS.length * .45)], kn = HS[Math.floor(HS.length * .45) + 2], kr = Math.atan2(-(kn[1] - km[1]), kn[0] - km[0]);
+      W.hlTown.kirk = [km[0] + Math.sin(kr) * -26, km[1] + Math.cos(kr) * -26, kr];
+      const pm = SR[Math.floor(SR.length * .35)], pn = SR[Math.floor(SR.length * .35) + 2], pdx = pn[0] - pm[0], pdz = pn[1] - pm[1], pl = Math.hypot(pdx, pdz) || 1;
+      let ox = -pdz / pl, oz = pdx / pl; if (W.height(pm[0] + ox * 60, pm[1] + oz * 60) > W.height(pm[0] - ox * 60, pm[1] - oz * 60)) { ox = -ox; oz = -oz; }
+      const pr = Math.atan2(ox, oz);
+      W.add('box', 'stone', pm[0] + ox * 90, 1.2, pm[1] + oz * 90, 9, 5, 150, pr, 0x6e6a62);
+      for (let k = 0; k < 8; k++) W.add('box', 'stone', pm[0] + ox * (30 + k * 18), -2, pm[1] + oz * (30 + k * 18), 10.5, 6, 1.4, pr, 0x4a4640, false);
+      W.add('box', 'building', pm[0] + ox * 150, 4.5, pm[1] + oz * 150, 12, 6, 9, pr, 0xd0c8b8); roofs.push([pm[0] + ox * 150, 7.5, pm[1] + oz * 150, 9.6, 2.6, 12.6, pr + Math.PI / 2, SLATE]);
+      W.hlTown.pier = [Math.round(pm[0] + ox * 90), Math.round(pm[1] + oz * 90)]; W.hlTown.terraces = nT; nCot += nT;
+      // villas and cottages on the slope above the high street
+      for (let t = 0, placed = 0; t < 2400 && placed < 110; t++) {
+        const a = r() * 6.283, d = 1100 * Math.sqrt(r()), x = tx + Math.cos(a) * d, z = tz + Math.sin(a) * d;
+        if (!okLand(x, z) || W.height(x, z) > 140 || W.height(x, z) < 25) continue;
+        const rot = contour(x, z) + (r() - .5) * .15; if (!ok2(x, z, rot, 16, 9)) continue; ok2(x, z, rot, 16, 9, true);
+        cottage(x, z, rot, 11 + r() * 6, 8, 2, r() < .5 ? WHITE[Math.floor(r() * 4)] : STONEC[Math.floor(r() * 4)], ROOFS[Math.floor(r() * ROOFS.length)]); placed++; nCot++;
+      }
     }
-    riverBoats(W, f.G.rivers[0], 6, 38, 'skiff');
+    // the villages: houses strung along the A830 and the canal, not a grid; crofts and the hamlet scattered
+    const A830 = [[3400, -11300], [2500, -11500], [1500, -11600], [1000, -11200], [500, -10600], [100, -9700], [-150, -8800], [-450, -8000], [-900, -7400], [-1600, -6700], [-2200, -5700], [-2700, -4700], [-3200, -3900], [-3700, -3550], [-4100, -3000]];
+    const A830S = hlSpline(A830, 12);
+    for (const [vx, vz, R, n, kind] of HLV.slice(1)) {
+      let placed = 0;
+      if (kind === 'village') {
+        let seg = A830S.filter(([x, z]) => Math.hypot(x - vx, z - vz) < R);
+        if (seg.length < 6) { const a = contour(vx, vz); seg = hlSpline([[vx - Math.cos(a) * R, vz + Math.sin(a) * R], [vx + 40 * Math.sin(a), vz + 40 * Math.cos(a)], [vx + Math.cos(a) * R, vz - Math.sin(a) * R]], 12); // a lane along the shore
+          for (const run of hlRuns(seg, ([x, z]) => W.height(x, z) > 2)) hlRibbon(W, run.map(([x, z]) => [x, HG(x, z) + .4, z]), 5, 0x5e5c58); }
+        for (const side of [1, -1]) placed += streetRow(seg, side, 10 + r() * 4, 9, 1.6, vx < 1460 ? .45 : .7, 90, .5);
+        if (vx < 1460) placed += streetRow(seg.map(([x, z]) => [x, z]), 1, 48, 8, 1.6, .55, 90, .5); // Banavie: a short row along the canal bank
+      }
+      for (let t = 0; t < n * 14 && placed < n; t++) {
+        const a = r() * 6.283, d = R * Math.sqrt(r()) * .9, x = vx + Math.cos(a) * d, z = vz + Math.sin(a) * d;
+        if (!okLand(x, z) || W.height(x, z) > 90) continue;
+        const rot = contour(x, z) + (r() - .5) * .1;
+        if (!ok2(x, z, rot, 18, 7)) continue; ok2(x, z, rot, 18, 7, true); cottage(x, z, rot, 12 + r() * 8, 6.5, kind === 'hamlet' || r() < .25 ? 2 : 1.4, WHITE[Math.floor(r() * 4)]); placed++;
+      }
+      nCot += placed;
+    }
+    // crofts scattered along the glens and the loch shores, and bothies or ruined shielings up the empty glens
+    for (let t = 0; t < 9000 && nCot < 900; t++) {
+      const x = (r() - .5) * 28000, z = (r() - .5) * 28000; if (!okLand(x, z, .18) || W.height(x, z) > 140 || hlNearV(x, z, 200)) continue;
+      const [d] = hlLoch(x, z); if (d > 1200 && r() < .75) continue;
+      const rot = contour(x, z) + (r() - .5) * .3; if (!ok2(x, z, rot, 16, 7)) continue; ok2(x, z, rot, 16, 7, true); cottage(x, z, rot, 11 + r() * 6, 6.2, 1.4, WHITE[Math.floor(r() * 4)]); nCot++;
+    }
+    const bothies = [];
+    for (let t = 0; t < 6000 && bothies.length < 16; t++) {
+      const x = (r() - .5) * 26000, z = (r() - .5) * 26000, g = W.height(x, z);
+      if (g < 60 || g > 420 || W.slopeAt(x, z) > .16 || W.onPad(x, z, 200) || hlNearV(x, z, 900) || hlNearC(x, z, 400) || bothies.some(([bx, bz]) => Math.hypot(bx - x, bz - z) < 1800)) continue;
+      bothies.push([x, z]);
+      const rot = contour(x, z), ruin = bothies.length % 3 === 0;
+      if (ruin) { // roofless gable walls
+        const c = Math.cos(rot), s = Math.sin(rot);
+        for (const e of [-1, 1]) { W.add('box', 'stone', x + c * e * 6, g + 2, z - s * e * 6, 1, 5, 6, rot, 0x77736a, false); W.add('box', 'stone', x + s * e * 3, g + 1.3, z + c * e * 3, 12, 2.6, .9, rot, 0x77736a, false); }
+      } else cottage(x, z, rot, 10, 6, 1.3, r() < .5 ? 0x9a948a : 0xd8d2c4, SLATE, 'stone');
+      // a sheepfold: a ring of drystone wall beside it
+      const fx = x + 40 * Math.cos(rot + 1.2), fz = z - 40 * Math.sin(rot + 1.2);
+      for (let k = 0; k < 10; k++) { const a = k / 10 * 6.283, px = fx + Math.cos(a) * 14, pz = fz + Math.sin(a) * 14; W.add('box', 'stone', px, W.height(px, pz) + .3, pz, 9.5, 1.4, .9, -a + Math.PI / 2, 0x6c6860, false); }
+    }
+    W.hlStats = { cottages: nCot, bothies: bothies.length };
+    // churches: Fort William (a spired kirk on the shore street), Corpach, and Glenfinnan's on its knoll
+    const kirk = (x, z, rot, spire = true, tall = false) => {
+      const g = Math.min(W.height(x, z), W.height(x + Math.cos(rot) * 16, z - Math.sin(rot) * 16), W.height(x - Math.cos(rot) * 13, z + Math.sin(rot) * 13)) - 1, c = Math.cos(rot), s = Math.sin(rot);
+      if (tall) { const tx = x + c * 15, tz = z - s * 15; W.add('box', 'stone', tx, g + 22, tz, 7, 44, 7, rot, 0x7a766c); W.add('pyr', 'stone', tx, g + 44 + 9, tz, 7.4, 18, 7.4, rot, SLATE); }
+      W.add('box', 'stone', x, g + 5, z, 26, 14, 12, rot, 0x8a857a); roofs.push([x, g + 12, z, 26, 7, 12.6, rot, SLATE]);
+      for (let k = -2; k <= 2; k++) W.add('box', 'stone', x + c * k * 5, g + 7, z - s * k * 5, 1.2, 5, 12.3, rot, 0x2e3036, false); // lancets
+      const tx = x + c * 15, tz = z - s * 15;
+      W.add('box', 'stone', tx, g + 12, tz, 6, 28, 6, rot, 0x7e7a70);
+      if (spire) W.add('pyr', 'stone', tx, g + 26 + 7, tz, 6.2, 14, 6.2, rot, SLATE);
+      else for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) W.add('box', 'stone', tx + c * a * 2.6 + s * b * 2.6, g + 27, tz - s * a * 2.6 + c * b * 2.6, 1, 2, 1, rot, 0x7e7a70, false);
+    };
+    { const findL = (x0, z0, R) => { for (let k = 0; k < 200; k++) { const a = k * 2.4, d = Math.sqrt(k) * R / 14, x = x0 + Math.cos(a) * d, z = z0 + Math.sin(a) * d; if (okLand(x, z, .12)) return [x, z]; } return [x0, z0]; };
+      if (W.hlTown.kirk) kirk(...W.hlTown.kirk, true, true); else { const k1 = findL(3000, -11850, 500); kirk(k1[0], k1[1], contour(...k1)); }
+      const k2 = findL(1300, -11700, 300); kirk(k2[0], k2[1], contour(...k2), false);
+      const k3 = findL(-4250, -2750, 260); kirk(k3[0], k3[1], contour(...k3)); }
+
+    // ---------- the castle: an original baronial tower-house castle grown out of the crag ----------
+    // Plan (u along the shore toward Glenfinnan, v toward the loch): a rock crag rises about 26 m from a knoll; on it the
+    // upper ward's harled curtain with drum towers, the L-plan tower house at the back, a chapel and a lodging range; the
+    // gatehouse faces up the loch with a causeway down to the glen road; the lower ward's walls step down the loch face
+    // to a water tower above the shore.
+    { const top = HLC.hc, face = HLC.face, S = HLC.S, L = (u, v) => hlCL(u * S, v * S), Y = y => top + y * S;
+      // grey harl and stone with darker dressings, so it reads as stone under the cool sky
+      const HARL = 0x72716c, HARL2 = 0x64635e, DRESS = 0x4e4c48, DARK = 0x24262c, LIT = 0xffc27a, MAROON = 0x6a1a26, GOLD = 0xc8a040;
+      const gmin = (x, z, rr) => Math.min(HG(x, z), HG(x + rr, z), HG(x - rr, z), HG(x, z + rr), HG(x, z - rr));
+      const corbels = [];
+      const corbel = (x, y, z, rad, h) => { const g = new THREE.ConeGeometry(rad, h, 10, 1, true); g.rotateX(Math.PI); g.translate(x, y - h / 2, z); corbels.push(g); };
+      // the crag: a rock mass grown out of the knoll under the upper ward, smooth-shaded in the hill's own rock colours,
+      // with ledges, moss and grass on its upper faces and its foot fading into the turf
+      const ward = [[-56, -50], [0, -60], [48, -50], [66, 0], [52, 42], [8, 56], [-56, 32]];
+      { const rr = rng(91), dense = [];
+        ward.forEach(([u0, v0], i) => { const [u1, v1] = ward[(i + 1) % ward.length], n = Math.ceil(Math.hypot(u1 - u0, v1 - v0) * S / 9); for (let k = 0; k < n; k++) dense.push([u0 + (u1 - u0) * k / n, v0 + (v1 - v0) * k / n]); });
+        const cu = ward.reduce((s, p) => s + p[0], 0) / ward.length, cv = ward.reduce((s, p) => s + p[1], 0) / ward.length;
+        const T = [0, .05, .14, .27, .42, .58, .76, .9, 1], NR = T.length, n = dense.length, jit = dense.map(() => [rr() * 2 - 1, rr() * 2 - 1, rr()]);
+        const pos = [], col = [], idx = [], [ccx, ccz] = L(cu, cv), prevY = new Float32Array(n).fill(top - .4);
+        // where the ground under a column stands near the crag top (the landward neck), the column has no drop to show: its
+        // ledges and jitter fade out and it tucks under the turf, never rising above the ring inside it (no folded facets)
+        const drop = dense.map(([u, v]) => { const du = u - cu, dv = v - cv, l = Math.hypot(du, dv) || 1; let m = 1e9; for (const o of [6, 18, 34]) { const [x, z] = L(u + du / l * o, v + dv / l * o); m = Math.min(m, top - HG(x, z)); } return m; });
+        for (let j = 0; j < NR; j++) dense.forEach(([u, v], i) => {
+          const du = u - cu, dv = v - cv, l = Math.hypot(du, dv) || 1, t = T[j], sm = (jit[(i + 1) % n][2] + jit[i][2] + jit[(i + n - 1) % n][2]) / 3;
+          const dk = smooth(8, 45, [-4, -3, -2, -1, 0, 1, 2, 3, 4].reduce((s, o) => s + drop[(i + o + n) % n] * (5 - Math.abs(o)), 0) / 25), flat = 1 - dk;
+          const out = 3 + t * (16 + 16 * sm) * (1 - .75 * flat) + (j ? (jit[(i + j) % n][0] * 3.2 + Math.sin(i * .9 + j * 1.7) * 2) * dk : 0), [x, z] = L(u + du / l * out, v + dv / l * out), g = HG(x, z) - 3;
+          let y = lerp(top - .4, g, Math.pow(t, .7));
+          if (j && j < NR - 1) y += (jit[(i + 2 * j) % n][1] * 4 + (j % 2 ? 4 : -3)) * dk; // ledges: alternate rings stand proud and sink back
+          if (j) { y = Math.min(y, prevY[i] - .3 - 2 * flat, top - .4 - 1.5 * j); y = lerp(y, Math.min(y, g - 1 - j), smooth(.15, .6, flat)); }
+          prevY[i] = y; pos.push(x, y, z);
+        });
+        pos.push(ccx, top - .4, ccz);
+        for (let j = 0; j + 1 < NR; j++) for (let i = 0; i < n; i++) { const a = j * n + i, b = j * n + (i + 1) % n, c = (j + 1) * n + i, d = (j + 1) * n + (i + 1) % n; idx.push(a, c, b, b, c, d); }
+        for (let i = 0; i < n; i++) idx.push(NR * n, i, (i + 1) % n);
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+        { const N = g.attributes.normal; let sd = 0; for (let i = 2 * n; i < 3 * n; i++) sd += N.getX(i) * (pos[i * 3] - ccx) + N.getZ(i) * (pos[i * 3 + 2] - ccz);
+          if (sd < 0) { for (let k = 0; k < idx.length; k += 3) { const t = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = t; } g.setIndex(idx); g.computeVertexNormals(); } }
+        const N = g.attributes.normal, cR = new THREE.Color(0x5a5955), cR2 = new THREE.Color(0x3e3d3b), cM = new THREE.Color(0x46562f), cG = HL.grass, cc = new THREE.Color();
+        for (let k = 0; k < N.count; k++) { const j = Math.floor(k / n), x = pos[k * 3], z = pos[k * 3 + 2];
+          cc.copy(cR).lerp(cR2, smooth(.3, .7, fbm(x * .06, z * .06 + pos[k * 3 + 1] * .1, 2)) * .9 + (j % 2) * .1);
+          cc.lerp(cM, smooth(.55, .85, N.getY(k)) * .85); // moss and turf on the ledges
+          if (j >= NR - 2) cc.lerp(cG, j === NR - 1 ? .85 : .4); // the foot fades into the knoll's turf
+          col.push(cc.r, cc.g, cc.b); }
+        g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        W.mats.hlCrag ??= Object.assign(W.mats.stone.clone(), { side: THREE.DoubleSide });
+        W.geo(g, 'hlCrag', 0xffffff);
+        W.collider({ type: 'cyl', x: ccx, y: top - 20, z: ccz, hx: 62 * S, hy: 20, hz: 62 * S, rot: 0 });
+      }
+      // a block of harled wall from inside the rock to the eaves
+      const block = (u, v, lu, lv, h, col = HARL, rot = 0, collide = true) => {
+        const [x, z] = L(u, v);
+        W.add('box', 'stone', x, top + h * S / 2 - 3, z, lu * S, h * S + 6, lv * S, face + rot, col, false);
+        if (collide) W.collider({ type: 'box', x, y: top + h * S / 2, z, hx: lu * S / 2, hy: h * S / 2 + 2, hz: lv * S / 2, rot: face + rot });
+        return [x, z];
+      };
+      // slate gable roof along the block with crow-stepped gable ends standing proud of it, a chimney on each
+      const crowRoof = (u, v, lu, lv, h, rot = 0) => {
+        const [x, z] = L(u, v), a = face + rot, c = Math.cos(a), s = Math.sin(a), LU = lu * S, LV = lv * S, rise = LV * .75, n = 5;
+        roofs.push([x, Y(h), z, LU - 1.6 * S, rise, LV + .8 * S, a, SLATE]);
+        for (const e of [-1, 1]) {
+          const ex = x + c * e * (LU / 2 - .6 * S), ez = z - s * e * (LU / 2 - .6 * S);
+          for (let k = 0; k < n; k++) W.add('box', 'stone', ex, Y(h) + (k + .5) * rise / n, ez, 1.2 * S, rise / n + .05, LV + .4 * S - k * (LV / n), a, HARL2, false);
+          W.add('box', 'stone', ex, Y(h) + rise + 1.8 * S, ez, 1.6 * S, 3.6 * S, 2.8 * S, a, DRESS, false);
+        }
+      };
+      // corbelled bartizan (pepper-pot turret) hung on a corner at the eaves (y absolute, rad already scaled)
+      const bartizan = (x, y, z, rad) => {
+        corbel(x, y, z, rad, 3.4 * S);
+        W.add('cylLo', 'stone', x, y + 3 * S, z, rad * 2, 6 * S, rad * 2, 0, HARL2, false);
+        W.add('cone', 'stone', x, y + 6 * S + rad * 1.6, z, rad * 2.5, rad * 3.2, rad * 2.5, 0, SLATE, false);
+        W.add('box', 'stone', x, y + 3.2 * S, z, rad * 2.05, 1 * S, .5, face, DARK, false);
+      };
+      const win = (u, v, y, rot, lit, big = 1) => { const [x, z] = L(u, v); W.add('box', lit ? 'emis' : 'stone', x, Y(y), z, 1.5 * big * S, 2.4 * big * S, 1.5 * big * S, face + rot, lit ? LIT : DARK, false); };
+      // round drum tower: harled, a battered plinth where it meets the ground, a corbelled parapet with merlons or a slate cone
+      const drum = (u, v, rad, h, cone, onRock = true) => {
+        const [x, z] = L(u, v), R = rad * S, Hh = h * S, g = onRock ? top - 6 : gmin(x, z, R) - 3, T = onRock ? top : Math.min(top, g + 11 * S); // T: the tower's own floor
+        W.add('cyl', 'stone', x, (g + T + Hh) / 2, z, R * 2, T + Hh - g, R * 2, 0, HARL, false);
+        W.collider({ type: 'cyl', x, y: (g + T + Hh) / 2, z, hx: R, hy: (T + Hh - g) / 2 + 2, hz: R, rot: 0 });
+        if (!onRock) W.add('cylLo', 'stone', x, g + 5 * S, z, R * 2.35, 10 * S, R * 2.35, 0, DRESS, false);
+        corbel(x, T + Hh + 1.8 * S, z, R + .9 * S, 2.2 * S);
+        W.add('cylLo', 'stone', x, T + Hh + 2.4 * S, z, R * 2 + 1.8 * S, 1.4 * S, R * 2 + 1.8 * S, 0, DRESS, false);
+        if (cone) W.add('cone', 'stone', x, T + Hh + 3 * S + R * 1.2, z, R * 2.3, R * 2.4, R * 2.3, 0, SLATE, false);
+        else for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283; W.add('box', 'stone', x + Math.cos(a) * (R + .5 * S), T + Hh + 4 * S, z + Math.sin(a) * (R + .5 * S), 1.8 * S, 2 * S, 1 * S, -a, HARL2, false); }
+        for (let k = 0; k < 3; k++) { const a = face + k * 2.1 + 1; W.add('box', k ? 'stone' : 'emis', x + Math.sin(a) * (R + .1), T + Hh * (.35 + k * .2), z + Math.cos(a) * (R + .1), 1.1 * S, 2 * S, 1.1 * S, a, k ? DARK : LIT, false); }
+        return [x, z];
+      };
+      // curtain wall from (u0, v0) to (u1, v1): stepped sections that follow the rock, a battered plinth, a crenellated wall walk
+      const curtain = (u0, v0, u1, v1, h = 7, onRock = true) => {
+        const [x0, z0] = L(u0, v0), [x1, z1] = L(u1, v1), len = Math.hypot(x1 - x0, z1 - z0), rot = Math.atan2(x1 - x0, z1 - z0) - Math.PI / 2, n = Math.max(1, Math.round(len / 12));
+        let lo = 1e9, hi = -1e9;
+        for (let k = 0; k < n; k++) {
+          const t = (k + .5) / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, g = onRock ? top - 6 : gmin(x, z, 4 * S) - 2, wt = (onRock ? top : Math.min(top, g + 8 * S)) + h * S, sl = len / n + .4;
+          const ci = Math.abs(Math.round(x * 7.3 + z * 3.1)) % 4; // a slight harl tint per section
+          W.add('box', 'stone', x, (g + wt) / 2, z, sl, wt - g, 3 * S, rot, [HARL2, 0x6a6964, 0x5e5d58, 0x686660][ci], false);
+          if (!onRock) W.add('box', 'stone', x, g + 4 * S, z, sl, 8 * S, 4.8 * S, rot, DRESS, false);
+          // a string course, the corbelled parapet with its shadow line, and a slit window in every other section
+          W.add('box', 'stone', x, wt - h * S * .55, z, sl, .5 * S, 3 * S + .9, rot, DRESS, false);
+          W.add('box', 'stone', x, wt - .45 * S, z, sl, .9 * S, 3 * S + 1.6, rot, DRESS, false);
+          W.add('box', 'stone', x, wt - 1.25 * S, z, sl, .5 * S, 3 * S + 1.0, rot, 0x34353a, false);
+          if (k % 2 === 0) W.add('box', 'stone', x, wt - h * S * .3, z, .55 * S, 2.6 * S, 3 * S + .3, rot, DARK, false);
+          for (let m = 0; m < 3; m++) { const tm = t + (m - 1) / 3 / n; W.add('box', 'stone', x0 + (x1 - x0) * tm, wt + S, z0 + (z1 - z0) * tm, 1.6 * S, 2 * S, 3.2 * S, rot, HARL2, false); }
+          lo = Math.min(lo, g); hi = Math.max(hi, wt);
+        }
+        W.collider({ type: 'box', x: (x0 + x1) / 2, y: (lo + hi) / 2, z: (z0 + z1) / 2, hx: len / 2, hy: (hi - lo) / 2, hz: 2 * S, rot });
+      };
+      // the tower house: an L-plan keep (main block and a taller stair wing with a cap-house), on the landward side
+      block(-14, -22, 30, 16, 33); crowRoof(-14, -22, 30, 16, 33);
+      block(4, -11, 14, 14, 40);
+      { const [x, z] = L(4, -11); W.add('box', 'stone', x, Y(40.5), z, 15 * S, S, 15 * S, face, DRESS, false);
+        for (let k = 0; k < 16; k++) { const t = k / 16 * 4, sd = Math.floor(t), f = t - sd, du = [[-1, -1 + 2 * f], [-1 + 2 * f, 1], [1, 1 - 2 * f], [1 - 2 * f, -1]][sd], [px, pz] = L(4 + du[0] * 7, -11 + du[1] * 7); W.add('box', 'stone', px, Y(42), pz, 1.4 * S, 2.2 * S, 1.4 * S, face, HARL2, false); } }
+      block(1, -13, 7, 6, 46, HARL2, 0, false); crowRoof(1, -13, 7, 6, 46); // the cap-house on the stair wing's roof
+      for (const [du, dv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { if (du > 0 && dv > 0) continue; const [x, z] = L(-14 + du * 15.6, -22 + dv * 8.6); bartizan(x, Y(33), z, 2.4 * S); }
+      for (const [du, dv] of [[1, 1], [1, -1], [-1, 1]]) { const [x, z] = L(4 + du * 7.6, -11 + dv * 7.6); bartizan(x, Y(40), z, 2 * S); }
+      for (let k = 0; k < 4; k++) for (const lv of [11, 18, 24]) win(-26 + k * 7 + (lv % 3), -22 + 8.1, lv, 0, lv === 11 && k % 2 === 0);
+      for (let k = 0; k < 3; k++) win(4 + 7.1, -15 + k * 4, 13 + k * 7, Math.PI / 2, k === 1);
+      for (let k = 0; k < 3; k++) win(-24 + k * 7, -22 - 8.1, 15 + k * 4, 0, false);
+      // the lodging range along the loch-side wall, and the chapel
+      block(-16, 38, 44, 11, 12, HARL, 0, true); crowRoof(-16, 38, 44, 11, 12);
+      for (let k = 0; k < 6; k++) win(-34 + k * 7, 38 + 5.6, 6 + (k % 2) * 4, 0, k % 3 === 1);
+      { block(30, -30, 24, 10, 11, HARL2); crowRoof(30, -30, 24, 10, 11);
+        for (let k = -1; k <= 1; k++) { const [x, z] = L(30 + k * 6, -30 + 5.1); W.add('box', k ? 'stone' : 'emis', x, Y(5.5), z, 1.1 * S, 5 * S, 1.1 * S, face, k ? DARK : LIT, false); }
+        const [bx, bz] = L(30 - 12.6, -30); W.add('box', 'stone', bx, Y(23), bz, 1.4 * S, 6 * S, 4 * S, face, DRESS, false); roofs.push([bx, Y(26), bz, 1.8 * S, 2 * S, 4.6 * S, face, SLATE]); // bellcote
+        const [lx, lz] = L(30 + 12.2, -30); W.add('box', 'stone', lx, Y(6.5), lz, .8 * S, 8 * S, 1.6 * S, face, DARK, false); } // the lancet in the east gable
+      // the upper ward's curtain on the crag edge, drum towers at the angles (corbelled parapets and slate cones, mixed)
+      ward.forEach(([u0, v0], i) => { const [u1, v1] = ward[(i + 1) % ward.length]; curtain(u0, v0, u1, v1); });
+      ward.forEach(([u, v], i) => { if (i !== 3) drum(u, v, i % 3 === 0 ? 7 : 5.5, [14, 11, 16, 0, 13, 10, 18][i], i === 0 || i === 4); });
+      // the lower ward: its curtain steps down the crag toward the loch to a water tower above the shore
+      curtain(52, 42, 60, 104, 8, false); curtain(8, 56, -10, 112, 8, false); curtain(60, 104, 22, 130, 8, false); curtain(22, 130, -10, 112, 8, false);
+      drum(60, 104, 6, 12, false, false); drum(-10, 112, 5, 10, false, false); drum(22, 130, 7.5, 16, true, false);
+      // the gatehouse facing up the loch: twin drums, the dark gate arch, a wall walk and two bartizans
+      { block(66, 0, 10, 15, 16, HARL, 0, true);
+        drum(70, -10, 5, 19, false); drum(70, 10, 5, 19, false);
+        const [ax, az] = L(71.2, 0); W.add('box', 'stone', ax, Y(4), az, .8 * S, 8 * S, 5 * S, face, DARK, false);
+        for (let k = 0; k < 5; k++) { const [mx, mz] = L(71, -6 + k * 3); W.add('box', 'stone', mx, Y(17), mz, 1.2 * S, 2 * S, 1.6 * S, face, HARL2, false); }
+        // banners: maroon with an original gold device (a bar and a lozenge)
+        const banner = (x, y, z) => { W.add('box', 'metal', x, y + 5 * S, z, .4 * S, 10 * S, .4 * S, 0, 0x2a2a2a, false);
+          const a = face, ox = Math.cos(a) * 2.6 * S, oz = -Math.sin(a) * 2.6 * S;
+          W.add('box', 'cloth', x + ox, y + 7.6 * S, z + oz, 5 * S, 3.6 * S, .25, a, MAROON, false);
+          W.add('box', 'cloth', x + ox, y + 7.6 * S, z + oz, 5.1 * S, .5 * S, .3, a, GOLD, false);
+          W.add('box', 'cloth', x + ox, y + 7.6 * S, z + oz, 1.4 * S, 1.4 * S, .32, a + .785, GOLD, false); };
+        const [b1x, b1z] = L(70, -10), [b2x, b2z] = L(70, 10), [b3x, b3z] = L(1, -13), [b4x, b4z] = L(22, 130);
+        banner(b1x, Y(19 + 3 + 7), b1z); banner(b2x, Y(19 + 3 + 7), b2z); banner(b3x, Y(46 + 5.5), b3z); banner(b4x, Math.min(top, gmin(b4x, b4z, 7.5 * S) - 3 + 11 * S) + (16 + 3 + 4.5) * S, b4z);
+        // the causeway: a stone ramp from the gate down to the glen, then the road along the shore to Glenfinnan
+        // a stone causeway on arched piers falling from the gate to the glen
+        const ramp = hlSpline([L(76, 0), L(96, -30), L(98, -70), L(104, -100)], 9), RL = ramp.length - 1; let rd0 = 0;
+        const ry = ramp.map(([x, z], k) => { if (k) rd0 += Math.hypot(x - ramp[k - 1][0], z - ramp[k - 1][1]); return Math.max(HG(x, z) + .5, top + .3 - rd0 * .3); }); // falls at about 1 in 3 until it meets the ground
+        // spans of about 15 m: an arched span where the deck stands high, solid masonry where it is low
+        const cparts = []; let k0 = 0;
+        const ext = (sh, depth, off, rt, mx, mz) => { const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 8 }); g.translate(0, 0, off - depth / 2); g.rotateY(rt); g.translate(mx, 0, mz); cparts.push(g); };
+        for (let k = 1; k <= RL; k++) {
+          const [ax, az] = ramp[k0], [bx, bz] = ramp[k], ch0 = Math.hypot(bx - ax, bz - az); if (ch0 < 11 && k < RL) continue;
+          const ch = ch0 + 1.2, mx = (ax + bx) / 2, mz = (az + bz) / 2, rt = Math.atan2(bx - ax, bz - az) - Math.PI / 2, ya = ry[k0], yb = ry[k], gm = Math.min(HG(ax, az), HG(bx, bz), HG(mx, mz)) - 3, ro = (ch0 - 5.5) / 2, spring = Math.min(ya, yb) - 2.4 - ro;
+          const arch = spring - gm > 3, sh = new THREE.Shape(); // the deck slopes from ya to yb across the span
+          if (arch) { sh.moveTo(-ch / 2, gm); sh.lineTo(-ro, gm); sh.lineTo(-ro, spring); sh.absarc(0, spring, ro, Math.PI, 0, true); sh.lineTo(ro, gm); sh.lineTo(ch / 2, gm); sh.lineTo(ch / 2, yb); sh.lineTo(-ch / 2, ya); sh.closePath(); }
+          else { sh.moveTo(-ch / 2, gm); sh.lineTo(ch / 2, gm); sh.lineTo(ch / 2, yb); sh.lineTo(-ch / 2, ya); sh.closePath(); }
+          ext(sh, 5 * S, 0, rt, mx, mz);
+          const pp = new THREE.Shape(); pp.moveTo(-ch / 2, ya - .2); pp.lineTo(ch / 2, yb - .2); pp.lineTo(ch / 2, yb + 1.3); pp.lineTo(-ch / 2, ya + 1.3); pp.closePath(); // parapets
+          for (const sd of [-1, 1]) ext(pp, .8, sd * (2.5 * S - .4), rt, mx, mz);
+          k0 = k;
+        }
+        W.geo(mergeGeometries(cparts.map(g => { const h = g.index ? g.toNonIndexed() : g; for (const a of Object.keys(h.attributes)) if (a !== 'position') h.deleteAttribute(a); return h; })), 'stone', HARL2);
+        const road = hlSpline([L(104, -100), hlCL(300, -260), hlCL(440, -200), [-4100, -2640], [-4000, -2860]], 14).map(([x, z]) => [x, HG(x, z) + .5, z]);
+        hlRibbon(W, road, 6, 0x7a7264);
+      }
+      for (const g of corbels) W.geo(g, 'stone', DRESS);
+      // outworks: a ruined tower house and two watch towers on the knolls round the castle, as in the concept art's layered castles
+      { const spots = [];
+        const cand = [];
+        for (let k = 0; k < 900; k++) {
+          const a = k * 2.39996, d = 480 + (k % 37) / 37 * 700, x = HLC.x + Math.sin(a) * d, z = HLC.z + Math.cos(a) * d, g = W.height(x, z);
+          if (g < 50 || g > 420 || W.slopeAt(x, z) > .32 || hlLoch(x, z)[0] < 60 || hlNearV(x, z, 60)) continue;
+          let rel = 0; for (const [dx, dz] of [[90, 0], [-90, 0], [0, 90], [0, -90]]) rel += g - W.height(x + dx, z + dz); // knolls: higher than the ground round them
+          cand.push([x, z, g, rel]);
+        }
+        cand.sort((a, b) => b[3] - a[3]);
+        for (const q of cand) if (spots.length < 3 && !spots.some(([sx, sz]) => Math.hypot(sx - q[0], sz - q[1]) < 450)) spots.push(q);
+        spots.forEach(([x, z, g0], i) => {
+          const rot = face + i * .7, c = Math.cos(rot), s = Math.sin(rot), g = gmin(x, z, 7) - 2, ruin = i === 0, w = ruin ? 13 : 9, h = ruin ? 22 : 17;
+          if (ruin) { // roofless tower house: four walls of uneven height and a broken curtain stub
+            for (const [ox, oz, lx, lz, hh] of [[-w / 2, 0, 1.6, w, h], [w / 2, 0, 1.6, w, h * .7], [0, -w / 2, w, 1.6, h * .85], [0, w / 2, w, 1.6, h * .55]])
+              W.add('box', 'stone', x + c * ox + s * oz, g + hh / 2, z - s * ox + c * oz, lx, hh, lz, rot, i % 2 ? HARL2 : 0x6e6b64, false);
+            for (let k = 0; k < 3; k++) W.add('box', 'stone', x + c * (w / 2 + 8 + k * 9), g + 2.5 - k * .6, z - s * (w / 2 + 8 + k * 9), 9, 5 - k, 1.6, rot, 0x6e6b64, false);
+            for (let k = 0; k < 2; k++) W.add('box', 'stone', x + s * (w / 2 + .1), g + 7 + k * 6, z + c * (w / 2 + .1), 1, 2.4, .6, rot, DARK, false);
+          } else { // a square watch tower with a corbelled, crenellated parapet and a cap-house
+            W.add('box', 'stone', x, g + h / 2, z, w, h, w, rot, HARL, false);
+            W.add('box', 'stone', x, g + h + .5, z, w + 1.6, 1, w + 1.6, rot, DRESS, false);
+            for (let k = 0; k < 12; k++) { const t = k / 12 * 4, sd = Math.floor(t), f = t - sd, du = [[-1, -1 + 2 * f], [-1 + 2 * f, 1], [1, 1 - 2 * f], [1 - 2 * f, -1]][sd], hw = w / 2 + .5; W.add('box', 'stone', x + c * du[0] * hw + s * du[1] * hw, g + h + 1.8, z - s * du[0] * hw + c * du[1] * hw, 1.3, 1.8, 1.3, rot, HARL2, false); }
+            W.add('box', 'stone', x - c * 1.5, g + h + 3, z + s * 1.5, 4, 5, 4, rot, HARL2, false); roofs.push([x - c * 1.5, g + h + 5.5, z + s * 1.5, 4.4, 2.6, 4.6, rot, SLATE]);
+            for (let k = 0; k < 3; k++) W.add('box', k === 1 ? 'emis' : 'stone', x + s * (w / 2 + .05), g + 4 + k * 4.5, z + c * (w / 2 + .05), 1, 2, .5, rot, k === 1 ? LIT : DARK, false);
+            W.add('box', 'stone', x + c * (w / 2 + 3), g + 1.8, z - s * (w / 2 + 3), 6, 3.6, 1.4, rot, 0x6e6b64, false);
+          }
+          W.collider({ type: 'box', x, y: g + h / 2, z, hx: w / 2, hy: h / 2, hz: w / 2, rot });
+        });
+        W.hlOutworks = spots.map(([x, z]) => [Math.round(x), Math.round(z)]);
+      }
+    }
+
+    // ---------- the Glenfinnan Monument at the head of the loch: a round tower, a parapet and the figure on top ----------
+    { const [x, z] = P.monument, g = Math.max(2, W.height(x, z));
+      W.add('cyl', 'stone', x, g + 4, z, 9.5, 8, 9.5, 0, 0x8a857a); // the base
+      W.add('cyl', 'stone', x, g + 13, z, 7, 18, 7, 0, 0x9a948a);
+      W.add('cylLo', 'stone', x, g + 22.5, z, 8.6, 1.6, 8.6, 0, 0x7a746a, false);
+      for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283; W.add('box', 'stone', x + Math.cos(a) * 4, g + 24, z + Math.sin(a) * 4, 1.2, 1.6, .6, -a, 0x7a746a, false); }
+      W.add('cylLo', 'stone', x, g + 24.5, z, 1.6, 2.4, 1.6, 0, 0x5a5a5a, false); W.add('cylLo', 'stone', x, g + 27, z, 1.2, 2.8, 1.2, 0, 0x4a4a4a, false); W.add('sphere', 'stone', x, g + 28.9, z, 1, 1, 1, 0, 0x4a4a4a, false);
+      // the visitor centre: a long low building with a turf-green roof on the flat behind the monument
+      let vs = null; for (let k = 1; k < 200 && !vs; k++) { const a = k * 2.4, d = 120 + Math.sqrt(k) * 30, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (okLand(px, pz, .08)) vs = [px, pz]; }
+      if (vs) { const [vx, vz] = vs, vr = contour(vx, vz), c = Math.cos(vr), s = Math.sin(vr), vg = Math.min(HG(vx, vz), HG(vx + c * 20, vz - s * 20), HG(vx - c * 20, vz + s * 20)) - 1;
+        W.add('box', 'stone', vx, vg + 3, vz, 40, 6, 14, vr, 0x9a9282); roofs.push([vx, vg + 6, vz, 41, 2.4, 15, vr, 0x4e5a3a]); }
+    }
+
+    // ---------- the West Highland line: Corpach - Loch Eil - the Glenfinnan Viaduct - the station - Lochailort ----------
+    { const TR = { east: [[1352, -11500], [916, -11416], [775, -11348], [7, -10372], [-281, -9560], [-303, -9096], [-434, -8711], [-482, -8181], [-852, -7768], [-999, -7449], [-1312, -7010], [-1385, -6841], [-1797, -6500],
+        [-2362, -5902], [-2511, -5827], [-2808, -5774], [-2819, -5593], [-2627, -5276], [-2627, -5127], [-2705, -4961], [-2829, -4815], [-3278, -4494], [-3305, -4367], [-3137, -3970], [-3137, -3831], [-3312, -3561], [-3598, -3350]],
+        west: [[-4130, -2970], [-4390, -2468], [-4686, -1888], [-4810, -972], [-4885, -726], [-5232, -421], [-5643, 312], [-5893, 917], [-6160, 1414], [-6713, 2248], [-6850, 2881], [-6687, 3143], [-6700, 3518]] };
+      // the viaduct: 21 semicircular arches on a curve of about 240 m radius across the Finnan, concave toward the loch
+      const V = [-3925, -3295], fl = [.64, .77], R = 240, N = 21, span = 18.2, half = N * span / 2 / R;
+      const C = [V[0] + fl[0] * R, V[1] + fl[1] * R], a0 = Math.atan2(-fl[0], -fl[1]);
+      const arcAt = a => [C[0] + Math.sin(a) * R, C[1] + Math.cos(a) * R];
+      const A0 = arcAt(a0 - half), A1 = arcAt(a0 + half), dEast = p => Math.hypot(p[0] + 2600, p[1] + 3950), sg = dEast(A0) < dEast(A1) ? 1 : -1; // walk east -> west
+      const angs = []; for (let k = 0; k <= N; k++) angs.push(a0 - sg * half + sg * 2 * half * k / N);
+      let gmin = 1e9; for (const a of angs) gmin = Math.min(gmin, HG(...arcAt(a)));
+      const deck = Math.max(gmin + 31, Math.max(HG(...A0), HG(...A1)) + 13), CON = 0x64625e, CON2 = 0x585652; // grey mass concrete
+      const parts = [];
+      for (let k = 0; k < N; k++) {
+        const p0 = arcAt(angs[k]), p1 = arcAt(angs[k + 1]), mx = (p0[0] + p1[0]) / 2, mz = (p0[1] + p1[1]) / 2, ch = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), rot = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]) - Math.PI / 2;
+        const gm = Math.min(HG(...p0), HG(...p1), HG(mx, mz)) - 3, ro = (ch - 3.2) / 2, spring = deck - 2.6 - ro;
+        const sh = new THREE.Shape();
+        if (spring - gm > 4) { sh.moveTo(-ch / 2, spring); sh.lineTo(-ro, spring); sh.absarc(0, spring, ro, Math.PI, 0, true); sh.lineTo(ch / 2, spring); sh.lineTo(ch / 2, deck); sh.lineTo(-ch / 2, deck); sh.closePath(); }
+        else { sh.moveTo(-ch / 2, gm); sh.lineTo(ch / 2, gm); sh.lineTo(ch / 2, deck); sh.lineTo(-ch / 2, deck); sh.closePath(); }
+        const g = new THREE.ExtrudeGeometry(sh, { depth: 6.4, bevelEnabled: false, curveSegments: 10 }); g.translate(0, 0, -3.2); g.rotateY(rot); g.translate(mx, 0, mz); parts.push(g);
+        // parapets
+        const nx = Math.sin(rot), nz = Math.cos(rot); // the box's local z after the turn
+        for (const sd of [-1, 1]) W.add('box', 'stone', mx + nx * sd * 3.1, deck + .6, mz + nz * sd * 3.1, ch + .2, 1.3, .45, rot, CON2, false);
+      }
+      // tapered piers from the ground to the springing
+      for (let k = 0; k <= N; k++) {
+        const [x, z] = arcAt(angs[k]), g = HG(x, z) - 3, h = deck - 2.6 - (span - 3.2) / 2 - g; if (h < 3) continue;
+        const pg = new THREE.CylinderGeometry(Math.SQRT1_2, Math.SQRT1_2 * 1.0, 1, 4, 1); pg.rotateY(Math.PI / 4);
+        const tp = 1 - Math.min(.35, h / 140); // a slight batter: wider at the foot
+        pg.scale(1, h, 1); const pos = pg.attributes.position; for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) / h + .5, s = 1 + (1 - y) * (1 / tp - 1); pos.setX(i, pos.getX(i) * 3.4 * s); pos.setZ(i, pos.getZ(i) * 6.6 * s); }
+        const rot = Math.atan2(...(() => { const a = arcAt(angs[Math.min(N, k + 1)]), b = arcAt(angs[Math.max(0, k - 1)]); return [a[0] - b[0], a[1] - b[1]]; })()) - Math.PI / 2;
+        pg.rotateY(rot); pg.translate(x, g + h / 2, z); parts.push(pg);
+      }
+      W.geo(mergeGeometries(parts.map(g => g.index ? g.toNonIndexed() : g).map(g => { for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k); return g; })), 'stone', CON);
+      W.collider({ type: 'box', x: V[0], y: (gmin + deck) / 2, z: V[1], hx: 150, hy: (deck - gmin) / 2, hz: 8, rot: Math.atan2(fl[0], fl[1]) + Math.PI / 2 });
+      // the whole line as one path: Corpach -> east approach -> viaduct -> west approach -> station -> Lochailort
+      const arcPts = angs.map(a => arcAt(a));
+      const eastS = hlSpline(TR.east, 20), westS = hlSpline(TR.west, 20);
+      const line = [...eastS.map(p => [...p, 0]), ...hlSpline(arcPts, 9).map(p => [...p, 1]), ...westS.map(p => [...p, 0])];
+      // heights: on the deck across the viaduct, easing to the ground over 300 m at each end (an embankment), else just above the ground
+      const iv = line.map(p => p[2]), on = [];
+      let d0 = 0; const dist = line.map((p, i) => i ? (d0 += Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1])) : 0);
+      const vi0 = iv.indexOf(1), vi1 = iv.lastIndexOf(1);
+      const track = line.map(([x, z, onV], i) => {
+        const g = HG(x, z) + .5; if (onV) return [x, deck + .3, z];
+        const dd = i < vi0 ? dist[vi0] - dist[i] : dist[i] - dist[vi1], t = smooth(0, 320, dd);
+        return [x, Math.max(g, lerp(deck + .3, g, t)), z];
+      });
+      // drop crude kinks where the spline meets the viaduct: keep the path monotone
+      for (const run of hlRuns(track, ([x, y, z]) => y > deck - 1 || W.height(x, z) > 1.5)) { // not across open water
+        hlRibbon(W, run.map(([x, y, z]) => [x, y - .15, z]), 3.6, 0x56663c, 'stone', k => 3 + Math.max(0, run[k][1] - HG(run[k][0], run[k][2])) * 1.6); // the embankment, grassed over, its banks at about 1 in 1.6
+        hlRibbon(W, run, 3.2, 0x8a8070, 'stone'); // a narrow ballast bed in grey-brown
+        for (const o of [-.72, .72]) hlRibbon(W, run.map(([x, y, z]) => [x, y + .16, z]), .28, 0x3a3430, 'metal', 0, o);
+        hlRibbon(W, run.map(([x, y, z]) => [x, y + .08, z]), 2, 0x6a5c4e, 'stone'); } // the sleepers' dark band between the rails
+      // Glenfinnan station: a platform, the station building and a signal box, about 900 m west of the viaduct
+      { let k = vi1; while (k < track.length - 1 && dist[k] - dist[vi1] < 900) k++;
+        const [x, y, z] = track[k], [x2, , z2] = track[Math.min(track.length - 1, k + 3)], rot = Math.atan2(x2 - x, z2 - z) - Math.PI / 2, nx = Math.sin(rot), nz = Math.cos(rot);
+        for (const [o, ln] of [[5, 110], [-5, 80]]) { const px = x + nx * o, pz = z + nz * o, g = Math.min(HG(px, pz), HG(px + Math.cos(rot) * ln / 2, pz - Math.sin(rot) * ln / 2), HG(px - Math.cos(rot) * ln / 2, pz + Math.sin(rot) * ln / 2)) - 2; W.add('box', 'stone', px, (g + y + .6) / 2, pz, ln, y + .6 - g, 5, rot, 0x8a8478, false); }
+        W.add('box', 'building', x + nx * 12, y + 2.5, z + nz * 12, 18, 6, 8, rot, 0xd8d0c0); roofs.push([x + nx * 12, y + 5.5, z + nz * 12, 19, 3, 9, rot, SLATE]);
+        const sx = x + Math.cos(rot) * 50 + nx * -10, sz = z - Math.sin(rot) * 50 + nz * -10; W.add('box', 'building', sx, y + 3, sz, 6, 6, 4, rot, 0x8a3a2a); roofs.push([sx, y + 6, sz, 6.6, 2, 4.6, rot, SLATE]);
+        W.hlStation = [Math.round(x), Math.round(z)]; }
+      W.hlViaduct = [V[0], V[1], Math.round(deck)];
+      // the train: a black engine and tender, six maroon coaches, a white plume; it runs west over the viaduct and comes round again
+      { const i0 = Math.max(0, vi0 - 140), i1 = Math.min(track.length - 1, vi1 + 110), path = track.slice(i0, i1 + 1), cum = [0];
+        for (let k = 1; k < path.length; k++) cum.push(cum[k - 1] + Math.hypot(path[k][0] - path[k - 1][0], path[k][2] - path[k - 1][2]));
+        const TL = cum[cum.length - 1];
+        const at = s => { s = Math.max(0, Math.min(TL - .01, s)); let k = 1; while (k < cum.length - 1 && cum[k] < s) k++; const t = (s - cum[k - 1]) / (cum[k] - cum[k - 1] || 1), A = path[k - 1], B = path[k]; return [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t, Math.atan2(B[0] - A[0], B[2] - A[2])]; };
+        const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: .6, metalness: .2 });
+        const loco = new THREE.Group(), boiler = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 9, 12), mat(0x161616)); boiler.rotation.x = Math.PI / 2; boiler.position.set(0, 2.6, 1); loco.add(boiler);
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(3, 3.6, 3), mat(0x161616)); cab.position.set(0, 2.8, -4.5); loco.add(cab);
+        const fr = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1, 13), mat(0x7a1a1a)); fr.position.set(0, 1.1, -.5); loco.add(fr);
+        const chim = new THREE.Mesh(new THREE.CylinderGeometry(.5, .6, 1.6, 8), mat(0x111111)); chim.position.set(0, 4.3, 4.4); loco.add(chim);
+        const tender = new THREE.Mesh(new THREE.BoxGeometry(2.9, 3, 7), mat(0x161616));
+        const cars = [[loco, 14], [tender, 8]];
+        for (let k = 0; k < 6; k++) { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.BoxGeometry(2.9, 3.4, 19), mat(0x5e1620)); b.position.y = 2.4; g.add(b); const rf = new THREE.Mesh(new THREE.BoxGeometry(2.7, .5, 19), mat(0x3a3a3a)); rf.position.y = 4.3; g.add(rf); cars.push([g, 20]); }
+        tender.position.y = 0; const tg = new THREE.Group(); tender.position.y = 2.1; tg.add(tender); cars[1][0] = tg;
+        for (const [m] of cars) W.scene.add(m);
+        // the steam: soft round sprites that swell, rise and thin out behind the chimney
+        const stex = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), gr = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
+          gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.45, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+        const puffs = []; for (let k = 0; k < 12; k++) { const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: stex, color: 0xe8eaec, transparent: true, opacity: .4, depthWrite: false, fog: true })); W.scene.add(p); puffs.push(p); }
+        const spd = 17, gap = 30, ph0 = cum[vi0 - i0] + 330; // the first crossing comes soon after the start
+        W.animate((dt, t) => {
+          const cyc = TL + 900, s0 = (t * spd + ph0) % cyc - 200; // the head; the train enters at the east end, leaves at the west end, then comes round again
+          let off = 0;
+          for (const [m, len] of cars) { const s = s0 - off - len / 2, vis = s > 1 && s < TL - 1; m.visible = vis; if (vis) { const [x, y, z, a] = at(s); m.position.set(x, y, z); m.rotation.y = a; } off += len + 1; }
+          puffs.forEach((p, k) => { const age = (t * .5 + k / puffs.length) % 1, s = s0 - 4 - age * gap * 1.4; p.visible = s > 1 && s < TL - 1; if (!p.visible) return; const [x, y, z] = at(s); p.position.set(x, y + 6 + age * 22, z); p.scale.setScalar(5 + age * 22); p.material.opacity = .42 * (1 - age) * Math.min(1, age * 8); });
+        });
+      }
+    }
+
+    // ---------- the Finnan: a narrow river ribbon down the glen under the viaduct to the loch head ----------
+    { const fp = hlSpline(FINNAN().map(([x, z]) => [x, z]), 15);
+      let lastY = 1e9; const pts = fp.map(([x, z]) => { const y = Math.min(lastY, HG(x, z) + .7); lastY = y; return [x, Math.max(.5, y), z]; });
+      const wm = new THREE.MeshStandardMaterial({ color: 0x2a3e48, roughness: .25, metalness: .1, normalMap: rippleNormals(), normalScale: new THREE.Vector2(.3, .3) });
+      W.mats.hlRiver = wm; hlRibbon(W, pts, 16, 0x2a3e48, 'hlRiver'); }
+
+    // ---------- Neptune's Staircase: the flight of eight locks on the canal at Banavie ----------
+    { let best = null; for (let k = 0; k < 400; k++) { const a = k * 2.4, d = Math.sqrt(k) * 40, x = 1300 + Math.cos(a) * d, z = -10900 + Math.sin(a) * d; if (!okLand(x, z, .2) || W.onPad(x, z, 200) || hlNearV(x, z, -250)) continue; const sc = -Math.abs(W.height(x, z) - 25); if (!best || sc > best[2]) best = [x, z, sc]; }
+      if (best) { const [x0, z0] = best, e = 40, gx = W.height(x0 + e, z0) - W.height(x0 - e, z0), gz = W.height(x0, z0 + e) - W.height(x0, z0 - e), up = Math.atan2(gx, gz), ux = Math.sin(up), uz = Math.cos(up), g0 = W.height(x0 - ux * 160, z0 - uz * 160);
+        for (let k = 0; k < 8; k++) { const x = x0 + ux * (k - 4) * 38, z = z0 + uz * (k - 4) * 38, y = g0 + k * 2.6;
+          W.add('box', 'stone', x, (Math.min(W.height(x, z), y) - 3 + y + .8) / 2, z, 16, y + .8 - Math.min(W.height(x, z), y) + 3, 40, up, 0x8a857a, false);
+          W.add('box', 'stone', x, y + .82, z, 9, .2, 34, up, 0x2c4450, false);
+          W.add('box', 'metal', x, y + 1.4, z + 0, 10, 1.2, .6, up, 0x2a2a2a, false); }
+        W.hlLocks = [Math.round(x0), Math.round(z0)]; } }
+
+    // ---------- the airfields: Nissen huts, a fuel shed, a fence line, stone dykes and the road to the village ----------
+    for (const [bz, vil] of [[-11200, [1450, -10750]], [11200, [-1900, 10200]]]) {
+      const sgn = Math.sign(bz);
+      for (let k = 0; k < 8; k++) { // Nissen huts: big corrugated silver-grey half-barrels in two rows, with dark end walls
+        const x = (k < 4 ? -1 : 1) * (585 + (k % 2) * 34), z = bz - sgn * 260 + (Math.floor(k / 2) % 2) * 70, g = W.height(x, z);
+        const hg = new THREE.CylinderGeometry(9, 9, 42, 16, 1, false, 0, Math.PI); hg.rotateZ(Math.PI / 2); hg.rotateY(Math.PI / 2); hg.translate(x, g - .5, z); W.geo(hg, 'stone', 0xa4a8ac);
+        for (const e of [-1, 1]) W.add('box', 'stone', x, g + 3.4, z + e * 21, 17.6, 7.2, .6, 0, 0x4e5052, false);
+      }
+      for (const sx of [-1, 1]) { // a big arched hangar each side and a two-storey watch office with a glazed top
+        const x = sx * 700, z = bz - sgn * 60, g = W.height(x, z), hg = new THREE.CylinderGeometry(20, 20, 60, 20, 1, false, 0, Math.PI); hg.rotateX(Math.PI / 2); hg.rotateZ(Math.PI / 2); hg.translate(x, g - 1, z); W.geo(hg, 'stone', 0x9a9ea2);
+        W.add('box', 'stone', x - sx * 30.5, g + 9, z, .8, 18, 36, 0, 0x3e4042, false);
+        if (sx > 0) { const ox = 640, oz = bz + sgn * 120, og = W.height(ox, oz); W.add('box', 'building', ox, og + 4, oz, 18, 8, 14, 0, 0xd8d4c8); W.add('box', 'glass', ox, og + 9.5, oz, 8, 3, 8, 0, 0x6a7a86); W.add('box', 'stone', ox, og + 11.2, oz, 9, .5, 9, 0, 0x3a3c3e, false); }
+      }
+      for (let k = 0; k < 2; k++) { const x = k ? 640 : -640, z = bz + sgn * 250, g = W.height(x, z); W.add('box', 'stone', x, g + 4, z, 40, 8, 22, 0, 0x8e8c86); roofs.push([x, g + 8, z, 41, 3.4, 23, 0, 0x9a9ea2]); }
+      for (let z = bz - 1100; z <= bz + 1100; z += 14) for (const x of [-540, 540]) { const g = W.height(x, z); W.add('box', 'metal', x, g + .9, z, .25, 1.8, .25, 0, 0x4a4640, false); if ((z - bz) % 28 === 0) W.add('box', 'metal', x, g + 1.3, z + 7, .1, .1, 14, 0, 0x5a5650, false); }
+      for (const run of hlRuns(hlSpline([[sgn < 0 ? 520 : -520, bz], [(sgn < 0 ? 520 : -520) * 1.3 + (vil[0] - 0) * .3, bz + (vil[1] - bz) * .5], vil], 15), ([x, z]) => !W.onPad(x, z, 10) && W.height(x, z) > 2))
+        hlRibbon(W, run.map(([x, z]) => [x, HG(x, z) + .45, z]), 7, 0x6e6a62);
+    }
+    // the A830 along the shore from Fort William to Corpach, Glenfinnan and the castle road
+    { const rd = hlSpline(A830, 20)
+      for (const run of hlRuns(rd, ([x, z]) => W.height(x, z) > 1.5 && !W.onPad(x, z, 10) && !hlNearC(x, z, 20))) hlRibbon(W, run.map(([x, z]) => [x, HG(x, z) + .45, z]), 7, 0x5e5c58); }
+    instGeo(W, prism, 'stone', roofs);
+
+    // ---------- forest: conifer plantations as closed masses of crowns, clumped ----------
+    { const tr = rng(907), cols = [0x2e4834, 0x345038, 0x3a5840]; let nT = 0;
+      for (let t = 0; t < 60000 && nT < 22000; t++) {
+        const x0 = (tr() - .5) * 28000, z0 = (tr() - .5) * 28000, h0 = W.height(x0, z0);
+        if (h0 < 8 || h0 > 360 || hlForest(x0, z0) < .6 || W.slopeAt(x0, z0) > .55 || W.onPad(x0, z0, 100) || hlNearV(x0, z0, 120) || hlNearC(x0, z0, 80)) continue;
+        const nC = 7 + Math.floor(tr() * 7), a0 = tr() * 6.28, sp = 8 + tr() * 3;
+        for (let j = 0; j < nC; j++) { const rr = sp * Math.sqrt(j + .3) * .9, a = a0 + j * 2.4, x = x0 + Math.cos(a) * rr + (tr() - .5) * 3, z = z0 + Math.sin(a) * rr + (tr() - .5) * 3, h = W.height(x, z), s = 9 + tr() * 5, tall = s * 2.3;
+          if (h < 5) continue; W.add('pineL', 'tree', x, h + tall / 2 - 2, z, s, tall, s, tr() * 6.28, cols[Math.floor(tr() * 3)], false); nT++; }
+      }
+      // the woods where the cameras look: closed plantation blocks and pine on the glen sides round the viaduct and the castle
+      let nP = 0;
+      for (let t = 0; t < 90000 && nP < 17000; t++) {
+        const [px, pz, pr] = HLP[Math.floor(tr() * HLP.length)], a = tr() * 6.283, d = pr * Math.sqrt(tr()), x0 = px + Math.cos(a) * d, z0 = pz + Math.sin(a) * d, h0 = W.height(x0, z0);
+        if (h0 < 8 || h0 > 460 || hlPlant(x0, z0) < .32 || W.slopeAt(x0, z0) > .6 || W.onPad(x0, z0, 100) || hlNearV(x0, z0, 60) || hlNearC(x0, z0, 10) || hlLoch(x0, z0)[0] < 25) continue;
+        const nC = 6 + Math.floor(tr() * 6), a0 = tr() * 6.28, sp = 7.5 + tr() * 2.5;
+        for (let j = 0; j < nC; j++) { const rr = sp * Math.sqrt(j + .3) * .9, aa = a0 + j * 2.4, x = x0 + Math.cos(aa) * rr + (tr() - .5) * 3, z = z0 + Math.sin(aa) * rr + (tr() - .5) * 3, h = W.height(x, z), sc = 9 + tr() * 6, tall = sc * 2.3;
+          if (h < 5) continue; W.add('pineL', 'tree', x, h + tall / 2 - 2, z, sc, tall, sc, tr() * 6.28, cols[Math.floor(tr() * 3)], false); nP++; }
+      }
+      W.hlStats.crowns = nT + nP; }
+
+    // ---------- rock: grey outcrops and crag bands on the steep slopes, so the hills stop reading as smooth domes ----------
+    { const rk = rng(4471), RC = [0x6a6864, 0x625f5a, 0x726f6a, 0x5a5854].map(c => new THREE.Color(c)); let nR = 0;
+      const base = new THREE.IcosahedronGeometry(1, 0), bp = base.attributes.position, parts = [], up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3(), qt = new THREE.Quaternion(), m4 = new THREE.Matrix4(), cc = new THREE.Color();
+      for (let t = 0; t < 160000 && nR < 4200; t++) {
+        const x0 = (rk() - .5) * 29000, z0 = (rk() - .5) * 29000, s0 = W.slopeAt(x0, z0), h0 = W.height(x0, z0);
+        if (s0 < .3 || h0 < 40 || W.onPad(x0, z0, 150) || hlNearV(x0, z0, 50) || hlNearC(x0, z0, 1170)) continue; // none within 1.5 km of the castle (its close framings)
+        // a band of 3-6 angular slabs along the contour, tilted to lie in the slope
+        const rot = contour(x0, z0), c = Math.cos(rot), sn = Math.sin(rot), nb = 3 + Math.floor(rk() * 4), big = .7 + rk() * .9;
+        for (let j = 0; j < nb; j++) { const o = (j - nb / 2) * 22 * big + (rk() - .5) * 8, x = x0 + c * o, z = z0 - sn * o, h = HG(x, z), e = 6;
+          nrm.set(HG(x - e, z) - HG(x + e, z), 2 * e, HG(x, z - e) - HG(x, z + e)).normalize(); qt.setFromUnitVectors(up, nrm);
+          const sx = (9 + rk() * 9) * big, sy = (3 + rk() * 4) * big, sz = (5 + rk() * 5) * big, g = base.clone(), p = g.attributes.position;
+          for (let i = 0; i < p.count; i++) { const k = Math.round(bp.getX(i) * 7 + bp.getY(i) * 13 + bp.getZ(i) * 29), jj = .75 + (Math.sin(k * 12.9898 + nR) * 43758.5453 % 1 + 1) % 1 * .5; p.setXYZ(i, bp.getX(i) * sx * jj, Math.max(-.3, bp.getY(i)) * sy * jj, bp.getZ(i) * sz * jj); }
+          g.rotateY(rot + (rk() - .5) * .6); g.applyQuaternion(qt); g.translate(x, h - sy * .15, z);
+          // seat it in the ground: the underside goes 4 m into the drawn terrain and the top keeps clear of it, so a slab that
+          // spans a fold of the 100 m terrain grid never stands proud as a thin shard or sinks into a bead
+          for (let i = 0; i < p.count; i++) { const gx = p.getX(i), gz = p.getZ(i), gy = HG(gx, gz); p.setY(i, bp.getY(i) <= 0 ? gy - 4 : Math.max(p.getY(i), gy + sy * .35)); }
+          cc.copy(RC[Math.floor(rk() * 4)]); const col = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) col.set([cc.r, cc.g, cc.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+          g.deleteAttribute('normal'); g.deleteAttribute('uv'); parts.push(g); nR++; }
+      }
+      const mg = mergeGeometries(parts); mg.computeVertexNormals(); W.geo(mg, 'rock', 0xffffff);
+      W.hlStats.rocks = nR; }
+
+    // ---------- hill fog: cloud wrapped round the summit of Ben Nevis (no fog sheets on the lochs: from the air they read as ice) ----------
+    { const mr = rng(5150);
+      // hill fog: a cap hugging the summit of Ben Nevis, and thin wisps on the next highest tops
+      const tops = [];
+      for (let x = -14500; x <= 14500; x += 500) for (let z = -14500; z <= 14500; z += 500) { const h = W.height(x, z); if (h < 700) continue; let pk = true; for (const [dx, dz] of [[500, 0], [-500, 0], [0, 500], [0, -500], [400, 400], [-400, -400], [400, -400], [-400, 400]]) if (W.height(x + dx, z + dz) > h) { pk = false; break; } if (pk) tops.push([x, z, h]); }
+      tops.sort((a, b) => b[2] - a[2]);
+      const caps = [], [bnx, bnz] = P.bennevis; let bh = 0, bx = bnx, bzz = bnz;
+      for (let k = 0; k < 60; k++) { const x = bnx + (mr() - .5) * 900, z = bnz + (mr() - .5) * 900, h = W.height(x, z); if (h > bh) { bh = h; bx = x; bzz = z; } }
+      for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283 + mr() * .4, rr = 140 + mr() * 300, w = 260 + mr() * 180; caps.push([bx + Math.cos(a) * rr, bh - 90 + mr() * 100, bzz + Math.sin(a) * rr, w, w * (.6 + mr() * .2), .26]); }
+      for (let k = 0; k < 3; k++) caps.push([bx + (mr() - .5) * 120, bh + 10 + k * 25, bzz + (mr() - .5) * 120, 300 + mr() * 100, 170 + mr() * 50, .3]);
+      W.mist(caps, { lit: 0xe6eaee, shade: 0xa0aab6, pulse: .04, rate: .1, drift: .015, near: 300 });
+      W.hlStats.mist = caps.length;
+    }
+    riverBoats(W, { pts: HLL.shiel.slice(1, 14) }, 5, 38, 'skiff');
   },
 };
+function TRW() { return [[-4390, -2468], [-4686, -1888], [-4810, -972], [-5232, -421], [-5643, 312], [-5893, 917], [-6160, 1414]]; }
 
 export const REAL_STAGES = [
   { id: 'kashmir', name: 'Kashmir · Line of Control', place: 'Jhelum valley, Srinagar to Muzaffarabad · real terrain at 1:5.7',
@@ -2918,7 +3472,7 @@ export const REAL_STAGES = [
     blurb: 'The Wall and its death strip cut the city in two. Thread the Fernsehturm, the Brandenburg Gate and the Reichstag, the wartime flak towers, Tempelhof\'s great arc and the Havel lakes. Schönefeld against Tegel.',
     sectors: ['Sector 1 Spandau', 'Sector 2 Tiergarten', 'Sector 3 Mitte', 'Sector 4 Kreuzberg', 'Sector 5 Treptow'], swatch: ['#34507a', '#c8d0d8', '#8a8278'], real: true },
   { id: 'highland', name: 'Highland Castle', place: 'Loch Shiel and Glenfinnan, Scotland · real terrain at 1:1.9',
-    blurb: 'An original wizard-school castle of spires and lit windows on a crag above Loch Shiel, lanterns rising over its towers, the curving Glenfinnan Viaduct with a steam train crossing, the monument at the head of the loch, dark pine forest and Ben Nevis over the sea lochs.',
-    sectors: ['Sector 1 Loch Eil', 'Sector 2 Viaduct', 'Sector 3 Castle crag', 'Sector 4 Dark forest', 'Sector 5 Loch Shiel'], swatch: ['#263a6a', '#e8c8a8', '#24402c'], real: true },
+    blurb: 'An original Scottish baronial castle on a crag above Loch Shiel, its harled tower house and curtain walls stepping down to the water; the curved Glenfinnan Viaduct with a steam train crossing, the monument at the head of the loch, pinewoods and mist in the glens, and Ben Nevis over Fort William and the sea lochs.',
+    sectors: ['Sector 1 Loch Eil', 'Sector 2 Viaduct', 'Sector 3 Castle crag', 'Sector 4 Glen Finnan pinewood', 'Sector 5 Loch Shiel'], swatch: ['#34466a', '#c8c4bc', '#1c3222'], real: true },
 ];
 export const REAL_DEFS = { kashmir, kandahar, london, berlin, highland };

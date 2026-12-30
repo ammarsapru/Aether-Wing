@@ -2,9 +2,9 @@
 // animated scenery. Each stage (see stages.js) supplies its palette, terrain and a builder.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAGE_DEFS, STAGES } from './stages.js?v=129';
-import { toonOn } from './materials.js?v=129';
-import { Q } from './quality.js?v=129';
+import { STAGE_DEFS, STAGES } from './stages.js?v=130';
+import { toonOn } from './materials.js?v=130';
+import { Q } from './quality.js?v=130';
 
 export { STAGES };
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
@@ -236,7 +236,7 @@ function makeMats(night, pal = {}) {
   };
 }
 
-import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=129';
+import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=130';
 export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 
 export class World {
@@ -275,9 +275,16 @@ export class World {
     const P = this.pal, col = h => new THREE.Color(h);
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { uSun: { value: SUN_DIR }, uZen: { value: col(P.zen) }, uMid: { value: col(P.mid) }, uHor: { value: col(P.hor) }, uHorSun: { value: col(P.horSun) }, uLow: { value: col(P.fog) }, uToon: toonOn, uBand: { value: P.skyBand ?? 1 } },
+      uniforms: { uSun: { value: SUN_DIR }, uZen: { value: col(P.zen) }, uMid: { value: col(P.mid) }, uHor: { value: col(P.hor) }, uHorSun: { value: col(P.horSun) }, uLow: { value: col(P.fog) }, uToon: toonOn, uBand: { value: P.skyBand ?? 1 }, uHalo: { value: P.sunHalo ?? 1 } },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
-      fragmentShader: `uniform vec3 uSun, uZen, uMid, uHor, uHorSun, uLow; uniform float uToon, uBand; varying vec3 vD;
+      fragmentShader: `uniform vec3 uSun, uZen, uMid, uHor, uHorSun, uLow; uniform float uToon, uBand, uHalo; varying vec3 vD;
+        #ifdef DECK
+          uniform vec4 uDeck; uniform vec3 uDeckLit, uDeckShade;
+          float dhash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float dnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(dhash(i), dhash(i + vec2(1.0, 0.0)), f.x), mix(dhash(i + vec2(0.0, 1.0)), dhash(i + vec2(1.0, 1.0)), f.x), f.y); }
+          float dfbm(vec2 q){ float n = 0.0, a = 0.52; mat2 R = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++) { n += a * dnoise(q); q = R * q + 7.3; a *= 0.48; } return n; }
+        #endif
         vec3 grad(float h, float sa){
           vec3 hor = mix(uHor, uHorSun, pow(sa, 3.0) * (1.0 - smoothstep(0.0, 0.35, h)));
           vec3 c = h > 0.0 ? mix(hor, uMid, smoothstep(0.0, 0.28, h)) : mix(hor, uLow, smoothstep(0.0, -0.08, h));
@@ -294,12 +301,30 @@ export class World {
             float hb = (floor(hk) + smoothstep(0.8, 1.0, fract(hk)) + 0.5) / 9.0;
             c = mix(c, grad(h > 0.0 ? hb : h, sa), 0.55 * uBand);
             float sn = max(dot(normalize(vD), uSun), 0.0);
-            c += uHorSun * (smoothstep(0.955, 0.958, sn) * 0.08 + smoothstep(0.985, 0.9865, sn) * 0.1 + pow(sn, 12.0) * 0.12) + vec3(1.0) * smoothstep(0.9972, 0.9976, sn) * 0.3 + vec3(1.0) * smoothstep(0.9993, 0.9995, sn) * 5.0;
+            c += uHorSun * (smoothstep(0.955, 0.958, sn) * 0.08 + smoothstep(0.985, 0.9865, sn) * 0.1) * uHalo + uHorSun * pow(sn, 12.0) * 0.12 + vec3(1.0) * smoothstep(0.9972, 0.9976, sn) * 0.3 * uHalo + vec3(1.0) * smoothstep(0.9993, 0.9995, sn) * 5.0;
+            c += uHorSun * (pow(sn, 6.0) * 0.1 + pow(sn, 60.0) * 0.12) * (1.0 - uHalo); // pal.sunHalo 0: a smooth glow in place of the stepped rings
           } else
           c += uHorSun * pow(sd, 12.0) * 0.25 + vec3(1.0) * pow(sd, 400.0) * 3.0 + vec3(1.0) * smoothstep(0.9993, 0.9996, sd) * 5.0;
+          #ifdef DECK
+            // pal.skyDeck: an overcast deck painted on the dome (a noise field on a plane overhead, seen in perspective), with
+            // breaks where the clear sky shows through, shaded by a second sample toward the sun so the masses have form
+            if (h > -0.02) {
+              vec2 q = vD.xz / (max(h, 0.0) + 0.12) * uDeck.z, ds = normalize(uSun.xz) * 0.22;
+              float n = dfbm(q), n2 = dfbm(q + ds);
+              float cov = smoothstep(uDeck.x - 0.07, uDeck.x + 0.07, n + 0.1 * (1.0 - smoothstep(0.0, 0.3, h)));
+              float th = smoothstep(uDeck.x, uDeck.x + 0.3, n), li = clamp(0.5 + (n2 - n) * 4.0, 0.0, 1.0);
+              vec3 cl = mix(uDeckShade, uDeckLit, li * (1.0 - 0.6 * th * uDeck.w));
+              cl += uHorSun * pow(sd, 8.0) * 0.4 * (1.0 - th);
+              cl = mix(cl, uHor, 0.7 * (1.0 - smoothstep(0.0, 0.18, h))); // into the haze at the horizon
+              c = mix(c, cl, cov * smoothstep(-0.02, 0.03, h));
+            }
+          #endif
           gl_FragColor = vec4(c, 1.0);
         }`,
     });
+    if (P.skyDeck) { const D = P.skyDeck; // pal.skyDeck { cover, scale, lit, shade, dark }: none by default (the shader is unchanged)
+      mat.defines = { DECK: 1 };
+      Object.assign(mat.uniforms, { uDeck: { value: new THREE.Vector4(D.cover ?? .45, 0, D.scale ?? 1.4, D.dark ?? 1) }, uDeckLit: { value: col(D.lit ?? 0x9aa2ae) }, uDeckShade: { value: col(D.shade ?? 0x4a5262) } }); }
     const m = new THREE.Mesh(new THREE.SphereGeometry(50000, 32, 16), mat);
     m.frustumCulled = false; m.renderOrder = -10;
     this.skyMesh = m; this.scene.add(m);
@@ -660,7 +685,7 @@ export class World {
   // ---------- clouds: world-upright billboards, kept high and sparse so the fight stays readable ----------
   clouds() {
     const P = this.pal, CL = P.cloud;
-    const tex = cloudTexture();
+    const tex = cloudTexture(CL.edgeFade);
     const r = rng(5);
     const list = [];
     const at = CL.at ?? []; // CL.at: extra clusters placed at [x, z] (after the random ones, so the random draw is unchanged)
@@ -914,7 +939,7 @@ function mistTexture() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-function cloudTexture() {
+function cloudTexture(edgeFade = 0) {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
   const r = rng(11);
@@ -926,6 +951,11 @@ function cloudTexture() {
   }
   const sh = g.createLinearGradient(0, 110, 0, 220); sh.addColorStop(0, 'rgba(110,110,110,0)'); sh.addColorStop(1, 'rgba(110,110,110,.6)');
   g.globalCompositeOperation = 'source-atop'; g.fillStyle = sh; g.fillRect(0, 0, 256, 256);
+  if (edgeFade) { // pal.cloud.edgeFade: a soft border mask, so puffs clipped at the texture border leave no straight seam
+    g.globalCompositeOperation = 'destination-in';
+    for (const [x0, y0, x1, y1] of [[0, 0, 256, 0], [0, 0, 0, 256]]) { const m = g.createLinearGradient(x0, y0, x1, y1);
+      m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(.14, 'rgba(0,0,0,1)'); m.addColorStop(.86, 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = m; g.fillRect(0, 0, 256, 256); } }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
