@@ -12,28 +12,37 @@ export const ACTIONS = [
   ['fire', 'Fire guns', ['Mouse0', 'Space'], 'hold'],
   ['missile', 'Fire selected weapon (missiles, rockets, bombs)', ['Mouse2', 'KeyG'], 'tap'],
   ['wswitch', 'Switch weapon', ['KeyT', ''], 'tap'],
+  ...[1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, `Select weapon ${n} (as listed on the HUD)`, ['Digit' + n, 'Numpad' + n], 'tap']),
   ['boost', 'Boost (afterburner)', ['ShiftLeft', 'Mouse4'], 'hold'],
   ['brake', 'Air brake', ['KeyB', 'Mouse3'], 'hold'],
+  ['radar', 'Radar on / off (off: harder to lock, but no radar missiles)', ['KeyN', ''], 'tap'],
   ['flares', 'Flares / countermeasures', ['KeyV', ''], 'tap'],
   ['target', 'Next target', ['KeyR', 'WheelDown'], 'tap'],
   ['camera', 'Cockpit / chase view', ['KeyC', ''], 'tap'],
-  ['freelook', 'Free look (hold) · classic: swap mouse role', ['KeyF', ''], 'hold'],
+  ['freelook', 'Free look (hold; double-tap to lock the view) · classic: swap mouse role', ['KeyF', ''], 'hold'],
   ['zoom', 'Zoom (hold)', ['', ''], 'hold'],
   ['recenter', 'Put camera back behind jet', ['KeyH', 'Mouse1'], 'tap'],
   ['lookL', 'Look left', ['KeyQ', ''], 'hold'],
   ['lookR', 'Look right', ['KeyE', ''], 'hold'],
   ['lookU', 'Look up', ['KeyZ', ''], 'hold'],
   ['lookD', 'Look down', ['KeyX', ''], 'hold'],
+  ['lookBack', 'Look back (hold)', ['KeyY', ''], 'hold'],
+  ['map', 'Full map (open / close)', ['KeyM', ''], 'tap'],
+  ['board', 'Scoreboard and your statistics (hold)', ['Tab', ''], 'hold'],
+  ['tracer', 'Tracer rounds (off / every 4th / every round)', ['KeyU', ''], 'tap'],
+  ['gear', 'Landing gear (up / down)', ['KeyL', ''], 'tap'],
+  ['hover', 'Hover mode on / off (VTOL jets: F-35B, Harrier)', ['KeyJ', ''], 'tap'],
   ['pause', 'Pause menu (Esc always works)', ['KeyP', ''], 'tap'],
 ];
 
-// War Thunder style (mouse aim): the mouse points, the jet flies to the point. W/S throttle (afterburner /
-// air brake), A/D roll and Q/E rudder override, C free look, X lock target, Z or right click zoom, V view.
+// Mouse aim: the mouse points, the jet flies to the point. W/S pitch, A/D roll and Q/E rudder take over
+// from the mouse while held; Shift afterburner, Ctrl/B air brake, C free look, X lock target, Z or right click zoom.
 export const WT_BINDS = {
-  pull: ['ArrowDown', ''], push: ['ArrowUp', ''], rollL: ['KeyA', 'ArrowLeft'], rollR: ['KeyD', 'ArrowRight'], yawL: ['KeyQ', ''], yawR: ['KeyE', ''],
-  fire: ['Mouse0', ''], missile: ['Space', 'Mouse4'], boost: ['KeyW', 'ShiftLeft'], brake: ['KeyS', 'KeyH'], flares: ['KeyF', 'Mouse3'],
-  target: ['KeyX', 'Mouse1'], wswitch: ['KeyR', ''], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['', ''],
-  lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], pause: ['KeyP', ''],
+  pull: ['KeyS', 'ArrowDown'], push: ['KeyW', 'ArrowUp'], rollL: ['KeyA', 'ArrowLeft'], rollR: ['KeyD', 'ArrowRight'], yawL: ['KeyQ', ''], yawR: ['KeyE', ''],
+  fire: ['Mouse0', ''], missile: ['Space', 'Mouse4'], boost: ['ShiftLeft', ''], brake: ['ControlLeft', 'KeyB'], flares: ['KeyF', 'Mouse3'],
+  target: ['KeyX', 'Mouse1'], wswitch: ['KeyT', ''], camera: ['KeyV', ''], freelook: ['KeyC', ''], zoom: ['KeyZ', 'Mouse2'], recenter: ['KeyH', ''],
+  lookL: ['', ''], lookR: ['', ''], lookU: ['', ''], lookD: ['', ''], lookBack: ['KeyY', ''], pause: ['KeyP', ''], radar: ['KeyN', ''], map: ['KeyM', ''], tracer: ['KeyU', ''], board: ['Tab', ''], gear: ['KeyL', ''], hover: ['KeyJ', ''],
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => ['w' + n, ['Digit' + n, 'Numpad' + n]])),
 };
 export function defaultBinds(style = 'classic') {
   const b = {};
