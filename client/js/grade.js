@@ -35,7 +35,11 @@ const frag = `precision highp float;
     vec3 hdr = c.rgb;
     c.rgb = ACESFilmicToneMapping(hdr);
     c = sRGBTransferOETF(c);
-    if (uStyle < 0.5) { gl_FragColor = c; return; }
+    if (uStyle < 0.5) { // realistic look: a light photographic grade (contrast, a touch of colour, soft vignette, film grain)
+      vec3 y = clamp((c.rgb - 0.42) * 1.07 + 0.425 + 0.012 * (1.0 - c.rgb), 0.0, 1.0); float Y = dot(y, vec3(.2126, .7152, .0722));
+      y = clamp(mix(vec3(Y), y, 1.1), 0.0, 1.0) * (1.0 - 0.22 * smoothstep(0.4, 1.05, length((vUv - 0.5) * vec2(uAspect, 1.0))));
+      gl_FragColor = vec4(y + (h21(vUv * 913.0 + fract(uTime * 7.31)) - 0.5) * 0.014, c.a); return;
+    }
     vec3 x = c.rgb;
     // without bloom (weak phones), let the hottest effects lift a little so cores still read
     x += max(hdr * toneMappingExposure - 1.2, 0.0) * 0.08 * uGlowLift;
