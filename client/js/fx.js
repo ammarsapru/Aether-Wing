@@ -1,25 +1,42 @@
-import { view, pt, local } from './view.js?v=130';
+import { view, pt, local } from './view.js?v=132';
 // In-flight effects: particles, tracers, flames, explosions.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { softTexture, toonOn } from './materials.js?v=130';
-import { missileGeo } from './geo.js?v=130';
-import { storeParts, STORE_COLORS } from './storegeo.js?v=130';
-import { animateRig, rigBayStart } from './anim.js?v=130';
-import { Q } from './quality.js?v=130';
+import { softTexture, toonOn } from './materials.js?v=132';
+import { missileGeo } from './geo.js?v=132';
+import { storeParts, STORE_COLORS } from './storegeo.js?v=132';
+import { animateRig, rigBayStart } from './anim.js?v=132';
+import { Q } from './quality.js?v=132';
 // missile motor ignition (all styles): flash size/grow (m, m/s) and life (s), smoke puff count and size (m)
 const XAX = new THREE.Vector3(1, 0, 0);
 const IGN = { size: 1.6, grow: 5, life: .1, puffs: 3, puff: .8 }, TRAIL_RAMP = 1.6; // trail: thin at launch, full after (1 - .1) / RAMP s
 
-const pVert = `attribute float aSize; attribute vec4 aCol; varying vec4 vCol; uniform float uScale;
-  void main(){ vCol = aCol; vec4 mv = modelViewMatrix * vec4(position,1.); gl_PointSize = min(aSize * uScale / -mv.z, 900.0); gl_Position = projectionMatrix * mv; if (aCol.a <= 0.001) gl_Position = vec4(2.,2.,2.,1.); }`;
+// GPU particles: a particle is written once, when it is emitted (start point, velocity, birth time, drag, gravity,
+// colours). Its whole flight is then worked out in the vertex shader, so live particles cost the CPU nothing.
+const pSim = `attribute vec3 aVel; attribute vec2 aT; attribute vec4 aM; attribute vec4 aC0; attribute vec4 aC1; uniform float uNow; uniform float uScale; varying vec4 vCol; varying float vSeed;
+  vec3 simPos(float t){ // closed form of dv/dt = -drag v - gravity (drag 0: plain ballistics)
+    float k = aM.z; if (k < 1e-3) return position + aVel * t - vec3(0.0, .5 * aM.w * t * t, 0.0);
+    float e = (1.0 - exp(-k * t)) / k; return position + aVel * e - vec3(0.0, aM.w * (t - e) / k, 0.0); }`;
+const pVert = `${pSim}
+  void main(){ vSeed = fract(position.x * 7.31 + aT.x * 91.7); float t = uNow - aT.x, f = t / max(aT.y, 1e-4); if (t < 0.0 || f >= 1.0) { gl_Position = vec4(2.,2.,2.,1.); gl_PointSize = 0.0; return; }
+    vCol = mix(aC0, aC1, f); vec4 mv = modelViewMatrix * vec4(simPos(t),1.); gl_PointSize = min((aM.x + aM.y * t) * uScale / -mv.z, 900.0); gl_Position = projectionMatrix * mv; if (vCol.a <= 0.001) gl_Position = vec4(2.,2.,2.,1.); }`;
 const pFrag = `uniform sampler2D uMap; varying vec4 vCol; void main(){ vec4 t = texture2D(uMap, gl_PointCoord); gl_FragColor = vec4(vCol.rgb, vCol.a * t.a); }`;
+// Spray: each particle is a torn sheet of fine droplets (noise eats into the soft disc), not a round puff.
+const mFrag = `uniform sampler2D uMap; varying vec4 vCol; varying float vSeed;
+  float mh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float mn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mh(i), mh(i + vec2(1, 0)), f.x), mix(mh(i + vec2(0, 1)), mh(i + vec2(1, 1)), f.x), f.y); }
+  void main(){ vec2 u = gl_PointCoord - .5; float an = vSeed * 6.283, cs = cos(an), sn = sin(an); vec2 q = mat2(cs, sn, -sn, cs) * u * vec2(1.0) + vSeed * 53.0;
+    float n = mn(q * 5.0) * .5 + mn(q * 13.0) * .3 + mn(q * 31.0) * .2, r = 1.0 - smoothstep(.08, .5, length(u));
+    float a = smoothstep(.5, .95, n * .75 + r * .55) * r; if (a < .01) discard; gl_FragColor = vec4(vCol.rgb * (.82 + .3 * n), vCol.a * a); }`;
 
 // Toon "ink" puffs (anime style): opaque, hard-edged, two flat tones, a dark hue-shifted rim at the
 // eroding edge and a white-hot core while hot. Alpha is an erosion threshold, not opacity, so puffs
 // break up instead of fading; colour/erosion step at 12 fps ("on twos") while positions stay smooth.
-const tVert = `attribute float aSize; attribute vec4 aCol; attribute float aHeat; varying vec4 vCol; varying float vHeat; uniform float uScale;
-  void main(){ vCol = aCol; vHeat = aHeat; vec4 mvPosition = modelViewMatrix * vec4(position,1.); vec4 mv = mvPosition; gl_PointSize = min(aSize * uScale / -mv.z, 700.0); gl_Position = projectionMatrix * mv; if (aCol.a <= 0.001) gl_Position = vec4(2.,2.,2.,1.);
+const tVert = `${pSim} attribute float aHot; varying float vHeat;
+  void main(){ float t = uNow - aT.x, life = max(aT.y, 1e-4); if (t < 0.0 || t >= life) { gl_Position = vec4(2.,2.,2.,1.); gl_PointSize = 0.0; return; }
+  float fq = min(1.0, floor(t * 12.0) / 12.0 / life); // colour and erosion step on twos (12 fps) while motion stays smooth
+  vCol = vec4(mix(aC0.rgb, aC1.rgb, min(1.0, floor(fq * 4.0 + .5) / 4.0)), mix(aC0.a, aC1.a, pow(fq, .6))); vHeat = aHot * max(0.0, 1.0 - fq * 4.0);
+  vec4 mvPosition = modelViewMatrix * vec4(simPos(t),1.); vec4 mv = mvPosition; gl_PointSize = min((aM.x + aM.y * t) * uScale / -mv.z, 700.0); gl_Position = projectionMatrix * mv; if (vCol.a <= 0.001) gl_Position = vec4(2.,2.,2.,1.);
   #include <fog_vertex>
   }`;
 const tFrag = `uniform sampler2D uMap; varying vec4 vCol; varying float vHeat;
@@ -54,29 +71,15 @@ function puffTexture() {
 }
 
 class Particles {
-  constructor(scene, n, additive, toon = false) {
-    this.toon = toon; this.heat = toon ? new Float32Array(n) : null; this.hot = toon ? new Uint8Array(n) : null;
-    this.n = n; this.i = 0; this.live = 0; this.acc = 0;
-    this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3);
-    this.size = new Float32Array(n); this.col = new Float32Array(n * 4);
-    this.life = new Float32Array(n); this.max = new Float32Array(n);
-    this.grow = new Float32Array(n); this.drag = new Float32Array(n); this.grav = new Float32Array(n);
-    this.c0 = new Float32Array(n * 4); this.c1 = new Float32Array(n * 4);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    if (toon) {
-      g.setAttribute('aHeat', new THREE.BufferAttribute(this.heat, 1).setUsage(THREE.DynamicDrawUsage));
-      this.mat = new THREE.ShaderMaterial({
-        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: puffTexture() }, uScale: { value: 600 } }]),
-        vertexShader: '#include <fog_pars_vertex>\n' + tVert,
-        fragmentShader: tFrag, fog: true,
-      });
-    } else this.mat = new THREE.ShaderMaterial({
-      uniforms: { uMap: { value: softTexture() }, uScale: { value: 600 } }, vertexShader: pVert, fragmentShader: pFrag,
-      transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    });
+  constructor(scene, n, additive, toon = false, frag = pFrag) {
+    this.n = n; this.i = -1; this.used = 0; this.acc = 0; this.now = 0; this.until = -1; this.fresh = 0;
+    const g = new THREE.BufferGeometry(), at = (k, w) => { const a = new THREE.BufferAttribute(new Float32Array(n * w), w).setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a.array; };
+    this.p = at('position', 3); this.v = at('aVel', 3); this.t = at('aT', 2); this.m = at('aM', 4); this.c0 = at('aC0', 4); this.c1 = at('aC1', 4);
+    this.hot = toon ? at('aHot', 1) : null;
+    const uniforms = { uMap: { value: toon ? puffTexture() : softTexture() }, uScale: { value: 600 }, uNow: { value: 0 } };
+    this.mat = toon ? new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, uniforms]), vertexShader: '#include <fog_pars_vertex>\n' + tVert, fragmentShader: tFrag, fog: true,
+    }) : new THREE.ShaderMaterial({ uniforms, vertexShader: pVert, fragmentShader: frag, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = additive ? 3 : 2;
@@ -85,48 +88,28 @@ class Particles {
   emit(p, v, { life = 1, size = 5, grow = 0, drag = 0, grav = 0, c0 = [1, 1, 1, 1], c1 = [1, 1, 1, 0], hot = 0 }) {
     // quality preset: keep only Q.particles of the emissions (deterministic thinning, no random draws)
     if (Q.particles < 1) { this.acc += Q.particles; if (this.acc < 1) return; this.acc -= 1; }
-    const i = this.i = (this.i + 1) % this.n;
-    if (this.toon) this.hot[i] = hot;
-    this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z;
-    this.vel[i * 3] = v.x; this.vel[i * 3 + 1] = v.y; this.vel[i * 3 + 2] = v.z;
-    this.life[i] = this.max[i] = life; this.size[i] = size; this.grow[i] = grow; this.drag[i] = drag; this.grav[i] = grav;
-    this.c0.set(c0, i * 4); this.c1.set(c1, i * 4);
+    const i = this.i = (this.i + 1) % this.n; this.used = Math.max(this.used, i + 1); this.fresh++;
+    this.p[i * 3] = p.x; this.p[i * 3 + 1] = p.y; this.p[i * 3 + 2] = p.z;
+    this.v[i * 3] = v.x; this.v[i * 3 + 1] = v.y; this.v[i * 3 + 2] = v.z;
+    this.t[i * 2] = this.now; this.t[i * 2 + 1] = life;
+    this.m[i * 4] = size; this.m[i * 4 + 1] = grow; this.m[i * 4 + 2] = drag; this.m[i * 4 + 3] = grav;
+    this.c0.set(c0, i * 4); this.c1.set(c1, i * 4); if (this.hot) this.hot[i] = hot ? 1 : 0;
+    this.until = Math.max(this.until, this.now + life);
   }
-  // Only the span of slots that are alive (or died this frame) is simulated, uploaded and drawn.
+  // Only the particles emitted since the last frame are uploaded.
   update(dt) {
-    const { pos, vel, life, max, col, c0, c1, size, grow, drag, grav } = this;
-    let lo = this.n, hi = -1, live = 0;
-    for (let i = 0; i < this.n; i++) {
-      if (life[i] <= 0) { if (col[i * 4 + 3] !== 0) { col[i * 4 + 3] = 0; if (i < lo) lo = i; hi = i; } continue; }
-      if (i < lo) lo = i; hi = i; live++;
-      life[i] -= dt;
-      const f = 1 - Math.max(life[i], 0) / max[i];
-      const d = Math.max(0, 1 - drag[i] * dt);
-      vel[i * 3] *= d; vel[i * 3 + 1] = vel[i * 3 + 1] * d - grav[i] * dt; vel[i * 3 + 2] *= d;
-      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
-      size[i] += grow[i] * dt;
-      if (this.toon) {
-        // colour and erosion step on twos (12 fps) while motion stays smooth
-        const age = max[i] - Math.max(life[i], 0), fq = Math.min(1, Math.floor(age * 12) / 12 / max[i]);
-        for (let k = 0; k < 3; k++) col[i * 4 + k] = c0[i * 4 + k] + (c1[i * 4 + k] - c0[i * 4 + k]) * Math.min(1, Math.floor(fq * 4 + .5) / 4);
-        col[i * 4 + 3] = c0[i * 4 + 3] + (c1[i * 4 + 3] - c0[i * 4 + 3]) * Math.pow(fq, .6);
-        this.heat[i] = this.hot[i] ? Math.max(0, 1 - fq * 4) : 0;
-        if (life[i] <= 0) col[i * 4 + 3] = 0;
-        continue;
-      }
-      for (let k = 0; k < 4; k++) col[i * 4 + k] = c0[i * 4 + k] + (c1[i * 4 + k] - c0[i * 4 + k]) * f;
-      if (life[i] <= 0) col[i * 4 + 3] = 0;
-    }
-    this.live = live;
-    const g = this.points.geometry, a = g.attributes;
-    this.points.visible = hi >= lo;
-    if (hi < lo) return; // nothing alive: no upload, no draw call
-    g.setDrawRange(lo, hi - lo + 1);
-    for (const [k, w] of [['position', 3], ['aSize', 1], ['aCol', 4], ['aHeat', 1]]) {
-      const at = a[k]; if (!at) continue;
-      at.clearUpdateRanges(); at.addUpdateRange(lo * w, (hi - lo + 1) * w); at.needsUpdate = true;
+    this.now += dt; this.mat.uniforms.uNow.value = this.now;
+    this.points.visible = this.now < this.until;
+    const g = this.points.geometry; g.setDrawRange(0, this.used);
+    if (!this.fresh) return;
+    const k = Math.min(this.fresh, this.n), a = this.i - k + 1; this.fresh = 0;
+    for (const at of Object.values(g.attributes)) {
+      const w = at.itemSize;
+      if (a >= 0) at.addUpdateRange(a * w, k * w); else { at.addUpdateRange((a + this.n) * w, -a * w); at.addUpdateRange(0, (this.i + 1) * w); } // (the ring wrapped)
+      at.needsUpdate = true;
     }
   }
+  get live() { let c = 0; for (let i = 0; i < this.used; i++) if (this.now - this.t[i * 2] < this.t[i * 2 + 1]) c++; return c; }
 }
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
@@ -407,8 +390,9 @@ class RibbonPool {
 export class FX {
   constructor(scene, { anime = false } = {}) {
     this.scene = scene; this.anime = anime;
-    this.smoke = new Particles(scene, 9000, false);
-    this.glow = new Particles(scene, 7000, true);
+    this.smoke = new Particles(scene, 24000, false);
+    this.glow = new Particles(scene, 16000, true);
+    this.mist = new Particles(scene, 12000, false, false, mFrag); // spray and dust (realistic look)
     if (anime) {
       this.toon = new Particles(scene, 2500, false, true);
       this.ribbons = new RibbonPool(scene);
@@ -537,7 +521,7 @@ export class FX {
   }
 
   near(pos, d) { return !this._cam || this._cam.distanceToSquared(pos) < d * d; }
-  liveCount() { return this.smoke.live + this.glow.live + (this.toon?.live ?? 0); }
+  liveCount() { return this.smoke.live + this.glow.live + this.mist.live + (this.toon?.live ?? 0); }
   // explosions far from the camera (a few px across): the flash and a quarter of the debris / smoke
   farK(p) { return this.near(p, 4500) ? 1 : .25; }
 
@@ -916,7 +900,7 @@ export class FX {
     this._cam = cam.position;
     this.updateChaff(dt); this.updateDebris(dt); this.updateSites(dt);
     this.smoke.mat.uniforms.uScale.value = this.glow.mat.uniforms.uScale.value = view.h / (2 * Math.tan(cam.fov * Math.PI / 360));
-    this.smoke.update(dt); this.glow.update(dt);
+    this.smoke.update(dt); this.glow.update(dt); this.mist.mat.uniforms.uScale.value = this.glow.mat.uniforms.uScale.value; this.mist.update(dt);
     if (this.anime) { this.toon.mat.uniforms.uScale.value = this.glow.mat.uniforms.uScale.value; this.toon.update(dt); this.ribbons.update(dt, cam); }
     this.light.intensity *= Math.pow(0.001, dt);
     for (const s of this.shockwaves) {

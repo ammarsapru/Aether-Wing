@@ -1,31 +1,32 @@
-import { boardHTML } from './scoreboard.js?v=130';
+import { boardHTML } from './scoreboard.js?v=132';
 import * as THREE from 'three';
+import { MotionBlurPass, wetU, guardBloom } from './real.js?v=132';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GradePass, gradeU } from './grade.js?v=130';
-import { setStyle, inkU } from './materials.js?v=130';
-import { Hangar } from './hangar.js?v=130';
-import { Battle, makeRoster } from './battle.js?v=130';
-import { Net, DEFAULT_SERVER } from './net.js?v=130';
-import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=130';
-import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=130';
-import { MODES, modeInfo, TEAM_MAX, cleanSize, sideSize, seatUsed, sizeFixed } from './modes.js?v=130';
-import { MISSIONS, missionById, missionOpen } from './campaign.js?v=130';
-import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=130';
-import { initAudio, sfx, setMuted, muted } from './audio.js?v=130';
-import { STAGES } from './stages.js?v=130';
-import { view, updateView } from './view.js?v=130';
-import { TouchControls, isTouch } from './touch.js?v=130';
-import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=130';
-import { Q, setQuality, probeQuality } from './quality.js?v=130';
-import { initMusic } from './music.js?v=130';
-import { setVoice } from './voice.js?v=130';
-import { MEDALS, medalById, medalImg } from './medals.js?v=130';
-import { ratingOf, rankOf, notesOf } from './character.js?v=130';
-import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=130';
-import { useCustomModel } from './models.js?v=130';
-import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=130';
+import { GradePass, gradeU } from './grade.js?v=132';
+import { setStyle, inkU } from './materials.js?v=132';
+import { Hangar } from './hangar.js?v=132';
+import { Battle, makeRoster } from './battle.js?v=132';
+import { Net, DEFAULT_SERVER } from './net.js?v=132';
+import { AIRCRAFT, TIERS, byId, slotsFor, defaultParts, partPrice, effectiveStats, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, GENS, genOf, tierState, UNLOCK_N, matchPool } from './data.js?v=132';
+import { ARSENAL, NATIONS, armsOf, armsTier, storesOf } from './arsenal.js?v=132';
+import { MODES, modeInfo, TEAM_MAX, cleanSize, sideSize, seatUsed, sizeFixed } from './modes.js?v=132';
+import { MISSIONS, missionById, missionOpen } from './campaign.js?v=132';
+import { WEAPONS, WEAPON_IDS, EMPTY, pairsFor, canCarry, fixLoad, ammoFor, pickFor, storePer } from './weapons.js?v=132';
+import { initAudio, sfx, setMuted, muted } from './audio.js?v=132';
+import { STAGES } from './stages.js?v=132';
+import { view, updateView } from './view.js?v=132';
+import { TouchControls, isTouch } from './touch.js?v=132';
+import { ACTIONS, bindsFrom, defaultBinds, codeLabel, mouseCode } from './input.js?v=132';
+import { Q, setQuality, probeQuality } from './quality.js?v=132';
+import { initMusic } from './music.js?v=132';
+import { setVoice } from './voice.js?v=132';
+import { MEDALS, medalById, medalImg } from './medals.js?v=132';
+import { ratingOf, rankOf, notesOf } from './character.js?v=132';
+import { CUSTOM_MAX, PARTS as CX_PARTS, donorJets, canardDonors, newCustomId, registerCustom, cleanCustom } from './custom.js?v=132';
+import { useCustomModel } from './models.js?v=132';
+import { SCHEMES, CAMO, EMBLEMS, FINS, schemeById, schemeFor, resolveLivery, liveryColors, toCustom, cleanLivery } from './livery.js?v=132';
 const music = initMusic();
 
 const $ = id => document.getElementById(id);
@@ -38,7 +39,7 @@ const FREE = (() => { try { return new URLSearchParams(location.search).has('fre
 const SAVE_KEY = FREE ? 'aetherwing-free-v1' : 'aetherwing-save-v1';
 const fresh = () => ({
   tracers: 'mix', tracerCol: 'auto',
-  xp: 0, credits: 0, current: 'kestrel', callsign: 'Ace', invert: false, hiq: true, style: true, gfx: 2, stageSel: 'valley', stageMax: 0, matches: 0, wins: 0, kills: 0,
+  xp: 0, credits: 0, current: 'kestrel', callsign: 'Ace', invert: false, hiq: true, style: false, gfx: 2, stageSel: 'valley', stageMax: 0, matches: 0, wins: 0, kills: 0,
   fleet: { kestrel: newKit('kestrel') }, medals: {},
 });
 function newKit(id) { const eq = defaultParts(byId(id)), own = {}; for (const k in eq) own[k] = 1; return { eq, own }; }
@@ -63,11 +64,12 @@ save.customs = (save.customs ?? []).map(useDesign).filter(Boolean);
 for (const id of Object.keys(save.fleet)) if (!byId(id)) delete save.fleet[id];
 if (!byId(save.current)) save.current = 'kestrel';
 save.qSel ??= save.hiq === false ? 'medium' : 'auto';
-save.modeSel ??= 'sector'; save.size = cleanSize(save.size); save.campaign ??= {}; save.missionSel ??= 'm1'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= true; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.assist ??= 'reduced'; save.voice ??= true; save.tracers ??= 'mix'; save.tracerCol ??= 'auto'; save.binds = bindsFrom(save.binds);
+save.modeSel ??= 'sector'; save.size = cleanSize(save.size); save.campaign ??= {}; save.missionSel ??= 'm1'; save.stageSel ??= 'valley'; save.stageMax ??= 0; save.style ??= false; save.sens ??= 1; save.mouseLook ??= true; save.arcade ??= true; save.assist ??= 'reduced'; save.voice ??= true; save.tracers ??= 'mix'; save.tracerCol ??= 'auto'; save.binds = bindsFrom(save.binds);
 // War Thunder style mouse aim becomes the default control style (once); Classic stays in Settings
 if (!save.wtMig) { save.wtMig = 1; save.ctlMode = 'aim'; save.binds = defaultBinds('aim'); }
 save.ctlMode ??= 'aim';
 if ((save.wtMig || 0) < 2) { save.wtMig = 2; if (save.ctlMode === 'aim') save.binds = defaultBinds('aim'); } // mouse aim: W/S now pitch, Shift is the afterburner
+if (!save.lookMig) { save.lookMig = 1; save.style = false; } // the realistic look arrives switched on once; Settings brings the anime style back
 setStyle(save.style);
 if (!save.realMig) { save.realMig = 1; if (save.modeSel !== 'mission') save.stageSel = 'kashmir'; } // the real-world theatres arrive selected once
 if (!save.valleyMig) { save.valleyMig = 1; if (save.matches > 0 || save.stageMax > 0) save.stageMax = Math.min(STAGES.length - 1, save.stageMax + 1); }
@@ -109,7 +111,13 @@ const rp = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
 const bloom = new UnrealBloomPass(new THREE.Vector2(view.w, view.h), 0.45, 0.45, 0.92);
 // GradePass replaces OutputPass (tone mapping + sRGB + the anime grade), so the pass count is unchanged on every device.
 const grade = new GradePass();
-composer.addPass(rp); composer.addPass(bloom); composer.addPass(grade);
+const mblur = new MotionBlurPass(); // realistic look only (real.js)
+function depthTargets() { // the blur reads the scene depth
+  for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (!!Q.mblur !== !!rt.depthTexture) { rt.dispose(); rt.depthTexture = Q.mblur ? new THREE.DepthTexture(rt.width, rt.height, THREE.UnsignedIntType) : null; }
+}
+if (renderer.capabilities.isWebGL2) depthTargets();
+guardBloom(bloom); // no invalid pixel may reach the glow
+composer.addPass(rp); composer.addPass(mblur); composer.addPass(bloom); composer.addPass(grade);
 // scene-only counters for the performance overlay (the scene pass is the first draw after the reset)
 const sceneInfo = { calls: 0, tris: 0 };
 rp.render = function (...a) { RenderPass.prototype.render.apply(this, a); sceneInfo.calls = renderer.info.render.calls; sceneInfo.tris = renderer.info.render.triangles; };
@@ -117,6 +125,7 @@ function applyQuality() {
   setQuality(qualityName()); save.hiq = Q.name === 'high';
   const n = renderer.capabilities.isWebGL2 ? Math.min(Q.msaa, renderer.capabilities.maxSamples) : 0;
   for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); }
+  if (renderer.capabilities.isWebGL2) depthTargets();
   if (mode !== 'battle') renderer.shadowMap.enabled = Q.shadows;
   resize();
 }
@@ -1323,6 +1332,7 @@ function frame(now) {
   bloom.strength = inBattle ? .22 : .45; bloom.threshold = inBattle ? .97 : .92;
   renderer.toneMappingExposure = inBattle ? (battle?.world?.pal.exposure ?? .9) : 1.0;
   updateGrade(inBattle, T);
+  mblur.prepare(inBattle ? battle : null, raw); if (!inBattle) wetU.value = 0;
   composer.render(dt);
   if (perf.on) perfFrame(raw, performance.now() - c0);
 }

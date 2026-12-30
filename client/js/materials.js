@@ -4,7 +4,9 @@ import * as THREE from 'three';
 // radome grey ahead of z.
 export const FLAG = { cz: -1.57, R1: 1.93, R2: 1.76, sOff: .335, sx: 0, sz: .05, sr: .76, tilt: .5, radome: 5.8 };
 const flagUniforms = () => ({ uFlagC: { value: new THREE.Vector4(0, FLAG.cz, FLAG.R1, FLAG.R2) }, uFlagS: { value: new THREE.Vector4(FLAG.sx, FLAG.sz, FLAG.sr, FLAG.sOff) }, uFlagT: { value: FLAG.tilt }, uFlagR: { value: FLAG.radome } });
-import { decalMaterial } from './decals.js?v=130';
+import { decalMaterial } from './decals.js?v=132';
+import { Q } from './quality.js?v=132';
+import { wetU } from './real.js?v=132';
 
 // ---------- anime style switch ----------
 // One shared uniform drives every cel-shaded material (0 = classic PBR look, 1 = anime), so the
@@ -32,13 +34,14 @@ const TOON_LIGHTS = THREE.ShaderChunk.lights_physical_pars_fragment.replace('vec
 	reflectedLight.directSpecular += mix( irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material ), directLight.color * tSp * 0.55, uToon );`);
 if (!TOON_LIGHTS.includes('tSp')) console.warn('toon lighting patch did not apply');
 // Shared toon lighting for any MeshStandardMaterial: banded diffuse, hard specular streak, clean metal.
-function toonPatch(sh, uniforms) {
+function toonPatch(sh, uniforms, chip = '') {
   Object.assign(sh.uniforms, uniforms);
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <lights_physical_pars_fragment>', TOON_LIGHTS)
     .replace('#include <common>', '#include <common>\nuniform float uToon; uniform vec3 uShadeTint;')
     .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-metalnessFactor = mix( metalnessFactor, min( metalnessFactor, 0.3 ), uToon );`)
+metalnessFactor = mix( metalnessFactor, min( metalnessFactor, 0.3 ), uToon );
+${chip}`)
     .replace('#include <aomap_fragment>', `{
   // cel look: weaker environment reflections, cooler and flatter ambient
   reflectedLight.indirectSpecular *= 1.0 - 0.45 * uToon;
@@ -49,19 +52,22 @@ metalnessFactor = mix( metalnessFactor, min( metalnessFactor, 0.3 ), uToon );`)
 function toonUniforms() { return { uToon: toonOn, uShadeTint: { value: TOON_SHADE } }; }
 
 // Painted skin with procedural panel lines, rivets, grime and an anime rim light.
-export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim = 0x9fd8ff, rimStr = 0.35 } = {}) {
-  const m = new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
+export function skinMaterial(color, { metal = 0.4, rough = 0.5, panel = 1, rim = 0x9fd8ff, rimStr = 0.35, coat = 0.7 } = {}) {
+  // realistic look: a clear lacquer layer over the paint (MeshPhysicalMaterial; not on Low)
+  const m = coat && Q.name !== 'low' ? new THREE.MeshPhysicalMaterial({ color, metalness: metal, roughness: rough, clearcoat: coat, clearcoatRoughness: .14 })
+    : new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
   m.userData.rim = new THREE.Color(rim);
   m.userData.uniforms = { uRim: { value: m.userData.rim }, uRimStr: { value: rimStr }, uPanel: { value: panel }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color(0x4fd2ff) },
-    uSoot: { value: 0 }, uCamo: { value: 0 }, uC2: { value: new THREE.Color(color) }, uBelly: { value: new THREE.Color(color) }, uBellyOn: { value: 0 }, uBox: { value: new THREE.Vector4(-8, 8, 3, 6) }, ...flagUniforms(), ...toonUniforms() };
+    uSoot: { value: 0 }, uCamo: { value: 0 }, uC2: { value: new THREE.Color(color) }, uBelly: { value: new THREE.Color(color) }, uBellyOn: { value: 0 }, uBox: { value: new THREE.Vector4(-8, 8, 3, 6) }, ...flagUniforms(), ...toonUniforms(), uWet: wetU };
   m.onBeforeCompile = sh => {
-    toonPatch(sh, m.userData.uniforms);
+    toonPatch(sh, m.userData.uniforms, 'metalnessFactor = mix(metalnessFactor, .85, gChip);');
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vObj; varying vec3 vObjN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position; vObjN = objectNormal;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vObj; varying vec3 vObjN; uniform vec3 uRim; uniform float uRimStr; uniform float uPanel; uniform float uGlow; uniform vec3 uGlowCol;
+uniform float uWet; float gChip = 0.0, gBead = 0.0;
 uniform float uSoot; uniform float uCamo; uniform vec4 uFlagC; uniform vec4 uFlagS; uniform float uFlagT; uniform float uFlagR; uniform vec3 uC2; uniform vec3 uBelly; uniform float uBellyOn; uniform vec4 uBox; // box: tail z, nose z, top y, half-span
 float hsh(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
 // signed distance to a polygon (iq): negative inside
@@ -155,10 +161,27 @@ if (uCamo > .5 || uBellyOn > .5) {
   shade -= uPanel * 0.07 * max(fz, fx) * (1.0 - 0.6 * uToon);
   shade *= 1.0 - 0.3 * soot * (1.0 - 0.5 * uToon);
   diffuseColor.rgb *= shade;
+  if (uToon < 0.5) { // realistic look: paint chipped to bare metal along the panel edges and fasteners; standing water
+    float px = length(fwidth(q)), near = 1.0 - smoothstep(0.015, 0.07, px);
+    if (near > 0.0) {
+      float edge = max(smoothstep(0.42, 0.5, lz), smoothstep(0.42, 0.5, lx) * step(0.6, abs(q.x)));
+      float cn = vnoise(q * 17.0) * .6 + vnoise(q * 43.0) * .4, worn = vnoise(q * .9 + 4.0);
+      gChip = smoothstep(.0, .05, cn - mix(.86, .6, edge * smoothstep(.35, .7, worn))) * near * min(uPanel, 1.0);
+      gBead = uWet * near * smoothstep(.6, .72, vnoise(vec3(q.x * 30.0, q.y * 30.0, q.z * 9.0))) ;
+    }
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.56, .57, .58), gChip) * (1.0 - .22 * uWet);
+  }
 }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(roughnessFactor + (vnoise(vObj * 4.0) - 0.5) * 0.25 * uPanel * (1.0 - uToon), 0.04, 1.0);
-roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.45), uToon);`)
+roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.45), uToon);
+roughnessFactor = mix(roughnessFactor, .38, gChip);
+roughnessFactor = mix(roughnessFactor, min(roughnessFactor, .24), uWet * (1.0 - uToon));`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+#ifdef USE_CLEARCOAT
+  material.clearcoat = mix(material.clearcoat, 1.0, uWet) * (1.0 - uToon) * (1.0 - gChip);
+  material.clearcoatRoughness = clamp(mix(material.clearcoatRoughness, .17, uWet) + gBead * .3, .16, 1.0);
+#endif`)
       .replace('#include <opaque_fragment>', `{
   float ndv = clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0);
   float fr = pow(1.0 - ndv, 3.0);
@@ -182,7 +205,7 @@ export function makeMaterials(paint, teamColor) {
     skin: skinMaterial(paint.base, { metal: paint.metal, rough: paint.rough }),
     trim: skinMaterial(trim, { metal: 0.3, rough: 0.45 }),
     accent: skinMaterial(paint.accent, { metal: 0.3, rough: 0.4, panel: 0.4 }),
-    metal: skinMaterial(0x3a3f45, { metal: 0.9, rough: 0.35, panel: 0.5 }),
+    metal: skinMaterial(0x3a3f45, { metal: 0.9, rough: 0.35, panel: 0.5, coat: 0 }),
     radome: skinMaterial(paint.radome != null ? new THREE.Color(paint.radome) : new THREE.Color(paint.base).multiplyScalar(0.94), { metal: 0.1, rough: 0.62, panel: 0 }),
     radomeD: skinMaterial(0x3b4148, { metal: 0.2, rough: 0.55, panel: 0 }),
     chrome: new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 1, roughness: 0.15 }),

@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <title>Aetherwing</title>
-<meta name="claude:search" content="Aetherwing: a browser air-combat game with real jets and propeller fighters, a hangar, loadouts, paint jobs and squadron battles over real-world maps. Fly with mouse aim or keys, fire guns with tracers and a lead sight, missiles and bombs. Anime-styled 3D flight dogfight game.">
+<meta name="claude:search" content="Aetherwing: a browser air-combat game with real jets and propeller fighters, a hangar, loadouts, paint jobs and squadron battles over real-world maps. Fly with mouse aim or keys, fire guns with tracers and a lead sight, missiles and bombs. Realistic 3D look with rain, wet runways and motion blur, or an anime style in Settings.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Saira+Condensed:wght@600;800&display=swap" rel="stylesheet">
 <style>
@@ -592,7 +592,7 @@ html.land #onlineBtn,html.land #freeBtn,html.land #statsBtn{height:36px;font-siz
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Invert pitch (W pulls up) <input type="checkbox" id="invert" style="width:22px;height:22px"></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Graphics quality <select id="quality" style="font:15px 'Chakra Petch';background:#0c1622;border:1px solid var(--line);color:#fff;padding:6px 8px;width:160px"><option value="auto">Auto (this device)</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Show performance stats (` key) <input type="checkbox" id="perfOn" style="width:22px;height:22px"></label>
-      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Anime style (ink lines, cel shading, impact frames) <input type="checkbox" id="styleOn" style="width:22px;height:22px"></label>
+      <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Anime style (ink lines, cel shading). Off: realistic <input type="checkbox" id="styleOn" style="width:22px;height:22px"></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Control style <select id="ctlMode" style="font:15px 'Chakra Petch';background:#0c1622;border:1px solid var(--line);color:#fff;padding:6px 8px;width:190px"><option value="aim">War Thunder style (mouse aim)</option><option value="classic">Classic (keys fly the jet)</option></select></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Classic: mouse looks around <input type="checkbox" id="mouseLook" style="width:22px;height:22px"></label>
       <label style="display:flex;justify-content:space-between;align-items:center;min-height:44px">Mouse aim: ground avoidance assist <input type="checkbox" id="gAssist" style="width:22px;height:22px"></label>
@@ -647,6 +647,6 @@ html.land #onlineBtn,html.land #freeBtn,html.land #statsBtn{height:36px;font-siz
   setTimeout(function () { show(errs.length ? 'Something stopped the game from starting: <b>' + errs.join(' · ') + '</b>' : 'This is taking longer than usual. The 3D engine loads from cdn.jsdelivr.net, so a slow or blocked connection to it will hold the hangar here.'); }, 25000);
 })();
 </script>
-<script type="module" src="./js/main.js?v=130"></script>
+<script type="module" src="./js/main.js?v=132"></script>
 </body>
 </html>

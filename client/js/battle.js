@@ -1,32 +1,33 @@
-import { view, pt, local } from './view.js?v=130';
+import { bakeSky, wetU } from './real.js?v=132';
+import { view, pt, local } from './view.js?v=132';
 // Team sortie, up to 20 v 20: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=130';
-import { registerCustom, cleanCustom } from './custom.js?v=130';
+import { battleModel, useCustomModel } from './models.js?v=132';
+import { registerCustom, cleanCustom } from './custom.js?v=132';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=130';
-import { FX } from './fx.js?v=130';
-import { PlaneLOD } from './lod.js?v=130';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=130';
-import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=130';
-import { startEngine, flightAudio, machOf } from './flightaudio.js?v=130';
-import { callout, hush } from './voice.js?v=130';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=130';
-import { makeMode, botRole, seatUsed } from './modes.js?v=130';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=130';
-import { ARSENAL } from './arsenal.js?v=130';
-import { GroundForce, GroundView, PADS } from './ground.js?v=130';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=130';
-import { Landing } from './landing.js?v=130';
-import { NetSync } from './netsync.js?v=130';
-import { cmProgram, cmLength } from './cm.js?v=130';
-import { hudStyle } from './hudstyle.js?v=130';
-import { Hud } from './hud.js?v=130';
-import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=130';
-import { engineOf } from './traits.js?v=130';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=130';
-import { MedalTracker, drawMedal } from './medals.js?v=130';
+import { World, SECTORS, SUN_DIR } from './world.js?v=132';
+import { FX } from './fx.js?v=132';
+import { PlaneLOD } from './lod.js?v=132';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=132';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=132';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=132';
+import { callout, hush } from './voice.js?v=132';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=132';
+import { makeMode, botRole, seatUsed } from './modes.js?v=132';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=132';
+import { ARSENAL } from './arsenal.js?v=132';
+import { GroundForce, GroundView, PADS } from './ground.js?v=132';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=132';
+import { Landing } from './landing.js?v=132';
+import { NetSync } from './netsync.js?v=132';
+import { cmProgram, cmLength } from './cm.js?v=132';
+import { hudStyle } from './hudstyle.js?v=132';
+import { Hud } from './hud.js?v=132';
+import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=132';
+import { engineOf } from './traits.js?v=132';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=132';
+import { MedalTracker, drawMedal } from './medals.js?v=132';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -142,9 +143,7 @@ export class Battle {
     this.anime = !!setup.style;
     this.fx = new FX(this.scene, { anime: this.anime }); this.fx.groundH = (x, z) => this.world.height(x, z);
     this.lod = new PlaneLOD(this.scene); // render side: aircraft level of detail
-    const pm = new THREE.PMREMGenerator(renderer);
-    const envS = new THREE.Scene(); envS.add(this.world.skyMesh.clone());
-    this.scene.environment = pm.fromScene(envS, 0).texture;
+    this.scene.environment = bakeSky(renderer, this.world); wetU.value = this.world.wx.wet;
     this.planes = []; this.bullets = []; this.missiles = []; this.flares = [];
     this.time = 0; this.clock = MATCH_TIME; this.state = 'intro'; this.introT = 4;
     this.score = [0, 0]; this.sectorOwn = SECTORS.map(() => 0); this.sectorTick = 0; this.sectorPoint = 0;
@@ -1628,6 +1627,7 @@ export class Battle {
   effects(p, dt) {
     const near = this.camDist(p.pos) < 2500;
     if (!near) return;
+    if (!this.anime) this.spray(p, dt);
     const g = Math.abs(p.rates.p) / p.stats.turn;
     // anime: team-coloured brush ribbons from the wingtips while boosting or pulling hard
     if (this.anime && (p.isPlayer || this.camDist(p.pos) < 1300)) {
@@ -1670,6 +1670,32 @@ export class Battle {
     if (jet ? machOf(p) < .95 : p.speed < p.stats.speed * .98) p._sonic = false;
     // boosting prop gets glowing exhaust
     // (afterburner glow now lives in the plume shader, see fx.updateFlame)
+  }
+
+  // Realistic look: what a low pass or a rolling wheel throws up (water off the sea and wet ground, dust off dry
+  // ground) and, in wet air, vapour over the wings in a hard pull. Looks only.
+  spray(p, dt) {
+    const W = this.world, wet = W.wx.wet, gy = W.height(p.pos.x, p.pos.z), sea = gy < -.5, base = Math.max(0, gy), agl = p.pos.y - base, k = p.isPlayer ? 1 : .35;
+    const roll = p.landed && p.speed > 12, low = !p.landed && agl < 26 && p.speed > 50;
+    const n = q => Math.floor(q * k * dt + Math.random());
+    if (low || (roll && wet)) {
+      const s = roll ? Math.min(1, p.speed / 60) : (1 - agl / 26) * Math.min(1, p.speed / 140), f = tv1.copy(p.vel).setY(0), sp = f.length() || 1; f.multiplyScalar(1 / sp);
+      if (!sea && !wet) W.groundColor(p.pos.x, p.pos.z, this._gc ??= new THREE.Color());
+      const c = sea ? [.86, .92, .96] : wet ? [.66, .72, .78] : [this._gc.r * 1.1 + .1, this._gc.g * 1.1 + .1, this._gc.b * 1.1 + .1];
+      const wide = roll ? 1.6 : 2.5 + p.info.length * .28;
+      for (let i = n((roll ? 130 : sea ? 1100 : wet ? 650 : 450) * s); i > 0; i--) {
+        const side = (Math.random() < .5 ? -1 : 1) * (roll ? 1 : Math.random()) * wide, back = Math.random() * sp * dt + p.info.length * (roll ? .1 : Math.random() * .7);
+        const at = tv2.set(p.pos.x - f.x * back - f.z * side, roll ? p.pos.y - p.gearH + .3 : base + .3 + agl * .75 * Math.random() * Math.random(), p.pos.z - f.z * back + f.x * side);
+        this.fx.mist.emit(at, tv3.set(f.x * sp * (roll ? .3 : .68) - f.z * side * 1.5 + (Math.random() - .5) * 5, (roll ? 3 : 7) + Math.random() * (sea ? 15 : 7) * s, f.z * sp * (roll ? .3 : .68) + f.x * side * 1.5 + (Math.random() - .5) * 5),
+          { life: roll ? .7 + Math.random() * .9 : .35 + Math.random() * .8, size: roll ? .7 : 1 + Math.random() * 1.6, grow: roll ? 4.5 : 5 + Math.random() * 11, drag: roll ? 1.3 : .8, grav: sea || wet ? 9 : 1.5, c0: [...c, (roll ? .3 : sea ? .42 : .24) * (.4 + .6 * s)], c1: [...c, 0] });
+      }
+    }
+    const g = Math.abs(p.gLoad ?? 1);
+    if (wet > .5 && g > 4 && p.speed > 70) for (let i = n(150 * Math.min(1, (g - 4) / 3)); i > 0; i--) {
+      const wt = p.info.wingtips[i & 1]; if (!wt) break;
+      const at = this.tipAt(p, tv2.copy(wt).multiplyScalar(.15 + Math.random() * .75).setZ(wt.z + p.info.length * .06 * Math.random()), tv1); at.addScaledVector(tv2.copy(UP).applyQuaternion(p.q), .35);
+      this.fx.smoke.emit(at, tv3.copy(p.vel).multiplyScalar(.82), { life: .1 + Math.random() * .12, size: 1.1, grow: 9, c0: [.92, .95, 1, .3], c1: [.92, .95, 1, 0] });
+    }
   }
 
   // Move q toward target: pitch/yaw ("swing") by fraction as, roll about the nose ("twist") by fraction ar.

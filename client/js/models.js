@@ -2,13 +2,13 @@
 // upgrade slots so the hangar can animate them on and off individually.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=130';
-import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=130';
-import { resolveLivery, liveryKey } from './livery.js?v=130';
-import { Stamper } from './decals.js?v=130';
-import { byId, defaultParts } from './data.js?v=130';
-import { storeParts, storeDims } from './storegeo.js?v=130';
-import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigSplitBrake, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=130';
+import { loft, wing, taper, mirror, both, lathe, cyl, box, at, missileGeo, warp, orient } from './geo.js?v=132';
+import { makeMaterials, inkMaterial, skinMaterial } from './materials.js?v=132';
+import { resolveLivery, liveryKey } from './livery.js?v=132';
+import { Stamper } from './decals.js?v=132';
+import { byId, defaultParts } from './data.js?v=132';
+import { storeParts, storeDims } from './storegeo.js?v=132';
+import { RigBuilder, RIG, rigPetals, rigStabs, rigCanards, rigFlaperons, rigRudder, rigBrakes, rigBayDoors, rigBayMissile, rigSplitBrake, rigConsts, rigSweep, rigProto, rigInstance, rigGear } from './anim.js?v=132';
 
 const D = Math.PI / 180;
 
@@ -2985,7 +2985,7 @@ const _lod = new Map();
 const LOD_SKIP = new Set(['decal', 'propDisc', 'navR', 'navG', 'navW']);
 let _lodMat = null;
 export function lodMaterial() {
-  if (!_lodMat) { _lodMat = skinMaterial(0xffffff, { metal: .35, rough: .5, panel: 0 }); _lodMat.vertexColors = true; _lodMat.name = 'lod'; }
+  if (!_lodMat) { _lodMat = skinMaterial(0xffffff, { metal: .35, rough: .5, panel: 0, coat: 0 }); _lodMat.vertexColors = true; _lodMat.name = 'lod'; }
   return _lodMat;
 }
 function buildLod(src, teamColor) {

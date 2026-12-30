@@ -2,9 +2,10 @@
 // animated scenery. Each stage (see stages.js) supplies its palette, terrain and a builder.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAGE_DEFS, STAGES } from './stages.js?v=130';
-import { toonOn } from './materials.js?v=130';
-import { Q } from './quality.js?v=130';
+import { STAGE_DEFS, STAGES } from './stages.js?v=132';
+import { toonOn } from './materials.js?v=132';
+import { Q } from './quality.js?v=132';
+import { isReal, weatherOf, Rain } from './real.js?v=132';
 
 export { STAGES };
 export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
@@ -15,8 +16,9 @@ const GN = 321, GS = (2 * EXT) / (GN - 1);
 // Ground detail the 100 m heightfield can't carry: world-space noise at several scales (fields of tone,
 // patches, grain), rock strata and streaks on steep faces, darker gullies, and a sparkle of snow and sand
 // at grazing light. Pure shader work, so it costs no geometry and reads at low level and from altitude.
-function terrainDetail(mat, strata = 1, dt = {}) {
+function terrainDetail(mat, strata = 1, dt = {}, wetG = 0) {
   mat.onBeforeCompile = sh => {
+    sh.uniforms.uReal = { value: isReal() ? 1 : 0 }; sh.uniforms.uWetG = { value: wetG }; // realistic look: wet ground, with puddles on the flats that mirror the sky
     sh.uniforms.uStrata = { value: strata }; // per-stage strength of the rock strata and fall-line streaks (pal.strata, default 1)
     // per-stage extras (pal.detail), all 0 by default so other stages render exactly as before:
     // canopy: tree-clump dapple on green slopes; rockCell: soft ledge banding on steep rock
@@ -26,7 +28,7 @@ function terrainDetail(mat, strata = 1, dt = {}) {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec3 vWp; varying vec3 vWn; uniform float uStrata, uCanopy, uRockCell;
+varying vec3 vWp; varying vec3 vWn; uniform float uStrata, uCanopy, uRockCell, uWetG, uReal; float gPud = 0.0;
 float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
@@ -52,7 +54,11 @@ float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.14, 1.06, .74), grassy * smoothstep(.6, .78, tn(q * .011)) * .45);
   // strata and streaks only on rock: not on grassy or snowy steep ground (they banded green and white slopes)
   float rocky = (1.0 - smoothstep(.01, .05, diffuseColor.g - max(diffuseColor.r, diffuseColor.b))) * (1.0 - smoothstep(.72, .85, dot(diffuseColor.rgb, vec3(.333))));
-  k *= mix(1.0, mix(.94, 1.05, strata) * mix(.84, 1.04, streak), steep * rocky * uStrata);
+  k *= mix(1.0, mix(.94, 1.05, strata) * mix(.84, 1.04, streak), steep * rocky * uStrata * (1.0 - .75 * uReal));
+  if (uReal > 0.5) { // broken rock faces: cracks and weathering that follow the cliff instead of a regular band
+    vec2 rq = vec2((q.x + q.y) + tn(q * .013) * 60.0, vWp.y * 1.4); float rk = tn(rq * .019) * .4 + tn(rq * .061 + 3.0) * .3 + tn(rq * .19) * .2 + tn(rq * .7) * .1 * (1.0 - smoothstep(300.0, 1200.0, d));
+    k *= mix(1.0, mix(.55, 1.3, smoothstep(.2, .8, rk)), steep * rocky);
+  }
   if (uCanopy > 0.0) { // green slopes: clumps of crowns and gaps at 15-40 m, which the 100 m vertex colours can't carry
     float green = smoothstep(.0, .04, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * smoothstep(.06, .22, slope);
     float cl = tn(q * .045) * .55 + tn(q * .11) * .45;
@@ -69,7 +75,15 @@ float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   diffuseColor.rgb *= k * mix(1.0, .82, wet);
   // snow on high, gentle ground stays bright
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .97, 1.0), smoothstep(.82, .9, dot(diffuseColor.rgb, vec3(.333))) * (1.0 - steep) * .35);
-}`);
+  if (uWetG > 0.0) {
+    float dry = smoothstep(.6, .8, dot(diffuseColor.rgb, vec3(.333))); // snow
+    float pn = tn(q * .034) * .5 + tn(q * .13) * .33 + tn(q * .6) * .17;
+    gPud = smoothstep(.61, .72, pn) * (1.0 - smoothstep(.012, .05, slope)) * (1.0 - smoothstep(700.0, 2600.0, d)) * uWetG * (1.0 - dry);
+    diffuseColor.rgb *= mix(1.0, .88, uWetG * (1.0 - dry)) * mix(1.0, .45, gPud);
+  }
+}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, .8, uWetG), .16, gPud);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, gPud));');
     sh.fragmentShader = sh.fragmentShader.replace('varying vec3 vWp; varying vec3 vWn;', 'varying vec3 vWp; varying vec3 vWn;\nfloat water(float y){ return 1.0 - smoothstep(-2.0, 6.0, y); }');
   };
   mat.customProgramCacheKey = () => 'terrainDetail';
@@ -86,6 +100,8 @@ const SHAPES = {
   coneL: () => new THREE.ConeGeometry(.5, 1, 6, 1, true), // cheap 6-sided open cone for dense filler forest (12 triangles)
   sphere: () => new THREE.SphereGeometry(.5, 16, 12),
   blob: () => new THREE.IcosahedronGeometry(.5, 1),
+  stoneL: () => new THREE.IcosahedronGeometry(.5, 0), // loose rocks
+  coneB: () => treeGeo('broadL'), // a light broadleaf crown for the extra trees
   pine: () => treeGeo('pine'), broad: () => treeGeo('broad'),
   pineL: () => treeGeo('pineL'), // a lighter pine (three 6-sided open tiers, 36 triangles) for stages with very many trees (stage def: pineShape: 'pineL')
 };
@@ -97,6 +113,9 @@ function treeGeo(kind) {
   const add = (g, x, y, z, shade) => { g = g.index ? g.toNonIndexed() : g; g.translate(x, y, z); g.userData.shade = shade; parts.push(g); };
   if (kind === 'pineL') {
     [[.5, .5, -.18], [.37, .42, .08], [.22, .32, .3]].forEach(([rad, h, y]) => add(new THREE.ConeGeometry(rad, h, 6, 1, true), 0, y, 0, 'leaf'));
+  } else if (kind === 'broadL') {
+    [[0, .14, 0, .34], [.17, -.04, .1, .26], [-.16, -.02, -.1, .27]].forEach(([x, y, z, rad]) => add(new THREE.IcosahedronGeometry(rad, 0), x, y, z, 'leaf'));
+    add(new THREE.CylinderGeometry(.04, .065, .42, 5, 1, true), 0, -.29, 0, 'trunk');
   } else if (kind === 'pine') {
     add(new THREE.CylinderGeometry(.035, .05, .3, 6), 0, -.35, 0, 'trunk');
     [[.5, .42, -.14], [.4, .38, .08], [.29, .32, .28], [.16, .24, .4]].forEach(([rad, h, y]) => add(new THREE.ConeGeometry(rad, h, 9, 1), 0, y, 0, 'leaf'));
@@ -163,6 +182,48 @@ class GrassField {
   }
 }
 
+// Realistic look: thousands of instanced bushes (stones and dry scrub in the deserts) out to 900 m, so low flying has
+// something to rush past. The ground is a grid of cells that wraps round the camera: only the cells that come into range
+// are filled and uploaded. No colliders. Render only.
+const DRY = new Set(['giza', 'petra', 'kandahar']);
+class ScrubField {
+  constructor(world, scene) {
+    this.w = world; this.C = 110; this.S = 17; this.per = Q.name === 'high' ? 30 : 14; this.keys = new Array(this.S * this.S).fill(''); this.dry = DRY.has(world.stage.id);
+    const N = this.S * this.S * this.per, geo = this.dry ? new THREE.IcosahedronGeometry(.5, 0) : treeGeo('broadL');
+    const mat = new THREE.MeshStandardMaterial({ roughness: .95, vertexColors: !this.dry, flatShading: this.dry });
+    mat.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      { float sd = distance((instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, cameraPosition); transformed *= 1.0 - smoothstep(620.0, 880.0, sd); } // grows in with distance, no popping`); };
+    mat.customProgramCacheKey = () => 'scrub' + this.dry;
+    this.im = new THREE.InstancedMesh(geo, mat, N); this.im.frustumCulled = false; this.im.instanceMatrix.array.fill(0); this.im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3); scene.add(this.im);
+    this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(); this.c = new THREE.Color(); this.Y = new THREE.Vector3(0, 1, 0);
+  }
+  update(cam) {
+    const W = this.w, { C, S, per, im } = this, h = (S - 1) / 2, x0 = cam.position.x, z0 = cam.position.z;
+    im.visible = cam.position.y - W.height(x0, z0) < 850; if (!im.visible) return;
+    const gx = Math.round(x0 / C), gz = Math.round(z0 / C), mod = a => ((a % S) + S) % S; let any = false;
+    for (let j = gz - h; j <= gz + h; j++) for (let i = gx - h; i <= gx + h; i++) {
+      const slot = mod(i) * S + mod(j), key = i + ',' + j; if (this.keys[slot] === key) continue;
+      this.keys[slot] = key; any = true; this.fill(slot * per, i, j);
+      im.instanceMatrix.addUpdateRange(slot * per * 16, per * 16); im.instanceColor.addUpdateRange(slot * per * 3, per * 3);
+    }
+    if (any) { im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; }
+  }
+  fill(at, ci, cj) {
+    const W = this.w, C = this.C, col = this.c; let h = (Math.imul(ci, 73856093) ^ Math.imul(cj, 19349663) ^ 0x5bd1) >>> 0;
+    const rnd = () => ((h = (Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9) >>> 0) / 4294967296);
+    const clump = vnoise(ci * .45, cj * .45); // open ground here, thickets there
+    for (let k = 0; k < this.per; k++) {
+      const x = (ci + rnd() - .5) * C, z = (cj + rnd() - .5) * C, y = W.height(x, z), r = rnd(), r2 = rnd(), a = rnd() * 6.28; let ok = y > 2.5 && rnd() < .25 + clump && W.groundColor(x, z, col);
+      ok = ok && (this.dry || (col.g > col.r * 1.03 && col.g > col.b * 1.05)) && W.slopeAt(x, z) < .8 && !W.pads.some(P => Math.abs(x - P.x) < P.hx + 15 && Math.abs(z - P.z) < P.hz + 15) && W.obstacle(x, z) < y + 1;
+      if (!ok) { this.m.makeScale(0, 0, 0); this.im.setMatrixAt(at + k, this.m); continue; }
+      const s = this.dry ? .5 + r * r * r * 4 : 1.3 + r * r * 4.2;
+      this.m.compose(this.v.set(x, y + s * (this.dry ? .1 : .3), z), this.q.setFromAxisAngle(this.Y, a), this.s.set(s * (1 + r2 * .5), s * (this.dry ? .6 : .85), s));
+      this.im.setMatrixAt(at + k, this.m); this.im.setColorAt(at + k, col.multiplyScalar(this.dry ? .6 + r2 * .35 : .75 + r2 * .55));
+    }
+  }
+}
+
 // Shape with one or more arched openings, extruded. Base at y=0, centred on x, depth along z.
 export function gateGeo(w, h, d, holes, segs = 10) {
   const s = new THREE.Shape();
@@ -219,8 +280,8 @@ function windowShader(m, night, pal = {}, glass = false) {
   m.customProgramCacheKey = () => 'win';
   return m;
 }
-function makeMats(night, pal = {}) {
-  const std = o => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .85, metalness: 0, ...o });
+function makeMats(night, pal = {}, wet = 0) {
+  const std = o => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .85, metalness: 0, ...o }); m.roughness = lerp(m.roughness, m.roughness * .5, wet); return m; }; // (wet stages: rain-slick walls and stone)
   return {
     stone: std({ roughness: .92 }),
     rock: std({ roughness: 1, flatShading: true }),
@@ -236,7 +297,7 @@ function makeMats(night, pal = {}) {
   };
 }
 
-import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=130';
+import { fbm, ridged, smooth, lerp, rng, hash, vnoise } from './noise.js?v=132';
 export { fbm, ridged, smooth, lerp, rng, hash, vnoise };
 
 export class World {
@@ -247,7 +308,8 @@ export class World {
     this.stage = STAGES.find(s => s.id === stageId) || STAGES[0];
     const P = this.pal = this.def.pal;
     SUN_DIR.set(...P.sun).normalize();
-    this.mats = makeMats(P.night || 0, P);
+    this.real = isReal(); this.wx = weatherOf(this.stage.id);
+    this.mats = makeMats(P.night || 0, P, this.wx.wet);
     this.batches = new Map(); this.culled = [];
     this.colliders = []; this.grid = new Map(); this.dyn = [];
     this.anims = [];
@@ -258,9 +320,11 @@ export class World {
     this.terrain();
     this.ocean();
     this.def.build(this);
+    if (this.real && Q.extra) this.dress(); // (after the stage, so nothing grows through a building)
     this.flush();
     this.clouds();
     this.beacons();
+    if (this.wx.rain) this.rain = new Rain(scene, this.wx.rain);
   }
 
   // ---------- lighting and sky ----------
@@ -278,12 +342,17 @@ export class World {
       uniforms: { uSun: { value: SUN_DIR }, uZen: { value: col(P.zen) }, uMid: { value: col(P.mid) }, uHor: { value: col(P.hor) }, uHorSun: { value: col(P.horSun) }, uLow: { value: col(P.fog) }, uToon: toonOn, uBand: { value: P.skyBand ?? 1 }, uHalo: { value: P.sunHalo ?? 1 } },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
       fragmentShader: `uniform vec3 uSun, uZen, uMid, uHor, uHorSun, uLow; uniform float uToon, uBand, uHalo; varying vec3 vD;
-        #ifdef DECK
-          uniform vec4 uDeck; uniform vec3 uDeckLit, uDeckShade;
+        #ifdef ENVMAP
+          uniform vec3 uGround;
+        #endif
+        #if defined(DECK) || defined(CIRRUS)
           float dhash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float dnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(dhash(i), dhash(i + vec2(1.0, 0.0)), f.x), mix(dhash(i + vec2(0.0, 1.0)), dhash(i + vec2(1.0, 1.0)), f.x), f.y); }
           float dfbm(vec2 q){ float n = 0.0, a = 0.52; mat2 R = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++) { n += a * dnoise(q); q = R * q + 7.3; a *= 0.48; } return n; }
+        #endif
+        #ifdef DECK
+          uniform vec4 uDeck; uniform vec3 uDeckLit, uDeckShade;
         #endif
         vec3 grad(float h, float sa){
           vec3 hor = mix(uHor, uHorSun, pow(sa, 3.0) * (1.0 - smoothstep(0.0, 0.35, h)));
@@ -305,6 +374,16 @@ export class World {
             c += uHorSun * (pow(sn, 6.0) * 0.1 + pow(sn, 60.0) * 0.12) * (1.0 - uHalo); // pal.sunHalo 0: a smooth glow in place of the stepped rings
           } else
           c += uHorSun * pow(sd, 12.0) * 0.25 + vec3(1.0) * pow(sd, 400.0) * 3.0 + vec3(1.0) * smoothstep(0.9993, 0.9996, sd) * 5.0;
+          #ifdef CIRRUS
+            // realistic look: thin high cloud, combed along the wind and lit from the sun's side
+            if (h > 0.0) {
+              vec2 q = vD.xz / (h + 0.16); vec2 qs = vec2(q.x * .55 + q.y * .3, q.y * 1.5 - q.x * .4);
+              float n = dfbm(qs * .9 + dfbm(q * .6) * 1.1), n2 = dfbm(qs * .9 + dfbm(q * .6) * 1.1 + normalize(uSun.xz) * .12);
+              float cv = smoothstep(.42, .82, n) * smoothstep(.02, .22, h);
+              vec3 cl = mix(mix(uMid, uHor, .75), uHor * 1.12 + uHorSun * .16, clamp(.55 + (n - n2) * 3.0, 0.0, 1.0)) + uHorSun * pow(sd, 10.0) * .5;
+              c = mix(c, cl, cv * .62);
+            }
+          #endif
           #ifdef DECK
             // pal.skyDeck: an overcast deck painted on the dome (a noise field on a plane overhead, seen in perspective), with
             // breaks where the clear sky shows through, shaded by a second sample toward the sun so the masses have form
@@ -319,10 +398,15 @@ export class World {
               c = mix(c, cl, cov * smoothstep(-0.02, 0.03, h));
             }
           #endif
+          #ifdef ENVMAP
+            c = mix(c, uGround, smoothstep(0.01, -0.06, h));
+          #endif
           gl_FragColor = vec4(c, 1.0);
         }`,
     });
-    if (P.skyDeck) { const D = P.skyDeck; // pal.skyDeck { cover, scale, lit, shade, dark }: none by default (the shader is unchanged)
+    const deck = P.skyDeck ?? (Q.name === 'low' ? null : this.wx.deck);
+    if (!deck && this.real && Q.name !== 'low' && !((P.night ?? 0) > .8)) mat.defines = { CIRRUS: 1 };
+    if (deck) { const D = deck; // pal.skyDeck { cover, scale, lit, shade, dark }: none by default (the shader is unchanged)
       mat.defines = { DECK: 1 };
       Object.assign(mat.uniforms, { uDeck: { value: new THREE.Vector4(D.cover ?? .45, 0, D.scale ?? 1.4, D.dark ?? 1) }, uDeckLit: { value: col(D.lit ?? 0x9aa2ae) }, uDeckShade: { value: col(D.shade ?? 0x4a5262) } }); }
     const m = new THREE.Mesh(new THREE.SphereGeometry(50000, 32, 16), mat);
@@ -372,7 +456,7 @@ export class World {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     this.mapPix = this.mapPixels(p, n, col);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });
-    terrainDetail(mat, this.pal.strata ?? 1, this.pal.detail);
+    terrainDetail(mat, this.pal.strata ?? 1, this.pal.detail, this.wx.wet);
     this.terrainMat = mat;
     this.terrainChunks(g, mat);
     // trees
@@ -391,6 +475,24 @@ export class World {
         this.add(type === 'cone' ? (D.pineShape ?? 'pine') : 'broad', 'tree', x, h + tall / 2 - 2, z, s, tall, s, r2() * 6.28, cc, false);
       }
     }
+  }
+  // Realistic look: thousands more instanced trees (light shapes, same rules and colours as the stage's own) and loose
+  // rocks. Own random stream and no colliders, so the stage itself, the AI and online matches are unchanged.
+  dress() {
+    const D = this.def, r = rng(4177), R = 2 * (EXT - 2000), gc = new THREE.Color();
+    if (D.tree) for (let t = 0, n = 0, max = Math.min(16000, (D.treeCount ?? 6000) * Q.extra); t < max * 6 && n < max; t++) {
+      const x = (r() - .5) * R, z = (r() - .5) * R, h = this.height(x, z), o = D.tree(x, z, h, this.slopeAt(x, z), r);
+      if (!o || this.obstacle(x, z) > h + 1) continue; n++;
+      const s = o.s * (.55 + r() * .4), tall = o.type === 'cone' ? s * 2.6 : s * 1.1;
+      this.add(o.type === 'cone' ? 'pineL' : 'coneB', 'tree', x, h + tall / 2 - 2, z, s, tall, s, r() * 6.28, o.c, false);
+    }
+    for (let t = 0, n = 0, max = 5000 * Q.extra; t < max * 5 && n < max; t++) {
+      const x = (r() - .5) * R, z = (r() - .5) * R, h = this.height(x, z), sl = this.slopeAt(x, z);
+      if (h < 2 || sl < .12 || r() > .25 + sl || !this.groundColor(x, z, gc) || this.obstacle(x, z) > h + 1) continue; n++;
+      const s = 1.2 + r() * r() * 7;
+      this.add('stoneL', 'rock', x, h + s * .12, z, s * (.9 + r() * .7), s * (.5 + r() * .5), s, r() * 6.28, gc.multiplyScalar(.7 + r() * .35).getHex(), false);
+    }
+    for (const [k, far] of [['pineL|tree', 7000], ['coneB|tree', 7000], ['stoneL|rock', 2600]]) { const b = this.batches.get(k); if (b && !(k === 'pineL|tree' && D.pineShape === 'pineL')) b.far = far; }
   }
   // The heightfield is drawn as TC × TC chunks so the renderer can frustum-cull them. Each chunk has three
   // resolutions (every vertex, every 2nd, every 4th); the coarser ones are only used on Medium / Low for
@@ -509,6 +611,7 @@ export class World {
       const geo = SHAPES[b.shape]();
       const im = new THREE.InstancedMesh(geo, this.mats[b.mat], b.items.length);
       if (b.items.length > 64) b.items = this.cells(im, b.items);
+      im.userData.far = b.far ?? Infinity;
       b.items.forEach((it, i) => {
         q.setFromAxisAngle(Y, it[6]);
         m4.compose(v.set(it[0], it[1], it[2]), q, s.set(it[3], it[4], it[5]));
@@ -559,7 +662,7 @@ export class World {
       for (let i = 0; i < U.cells.length; i++) {
         const c = U.cells[i];
         S.center.copy(c.s.center); S.radius = c.s.radius + 150; // margin: fewer re-uploads while turning
-        if (!F.intersectsSphere(S) || cp.distanceTo(c.s.center) - c.s.radius > Q.cull * c.size) continue;
+        if (!F.intersectsSphere(S) || cp.distanceTo(c.s.center) - c.s.radius > Math.min(U.far, Q.cull * c.size)) continue;
         vis.push(c); sig = (Math.imul(sig, 31) + i + 1) | 0;
       }
       sig = (Math.imul(sig, 31) + vis.length) | 0;
@@ -643,13 +746,14 @@ export class World {
         uT: { value: 0 }, uSun: { value: SUN_DIR }, uCam: { value: new THREE.Vector3() }, uDepth: { value: null }, uExt: { value: EXT },
         uFoamK: { value: W.foam ?? 1 }, uFZ: { value: Array.from({ length: 8 }, (_, i) => new THREE.Vector3(...(W.foamZones?.[i] ?? [0, 0, 0]))) },
         uDeep: { value: col(W.deep) }, uShallow: { value: col(W.shallow) }, uSky: { value: col(W.sky) }, uSunCol: { value: col(P.sunCol) },
+        uReal: { value: this.real ? 1 : 0 }, uZen: { value: col(P.zen) }, uMid: { value: col(P.mid) }, uHor: { value: col(P.hor) }, uHorSun: { value: col(P.horSun) },
       }]),
       vertexShader: `varying vec3 vW;
         #include <fog_pars_vertex>
         void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
         }`,
-      fragmentShader: `uniform float uT, uExt, uFoamK; uniform vec3 uSun, uCam, uDeep, uShallow, uSky, uSunCol; uniform vec3 uFZ[8]; uniform sampler2D uDepth; varying vec3 vW;
+      fragmentShader: `uniform float uT, uExt, uFoamK; uniform vec3 uSun, uCam, uDeep, uShallow, uSky, uSunCol; uniform vec3 uFZ[8]; uniform float uReal; uniform vec3 uZen, uMid, uHor, uHorSun; uniform sampler2D uDepth; varying vec3 vW;
         #include <fog_pars_fragment>
         float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
         float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
@@ -657,16 +761,28 @@ export class World {
         void main(){
           vec2 p = vW.xz; float e = 2.0;
           float hc = waves(p); vec3 n = normalize(vec3(waves(p - vec2(e,0.)) - hc, 0.45, waves(p - vec2(0.,e)) - hc));
+          float dc = distance(uCam, vW);
+          if (uReal > 0.5) { // chop near the camera, calmer (no sparkle) far away
+            float nk = 1.0 - smoothstep(60.0, 420.0, dc); vec2 q = p * 0.75 + vec2(uT * 1.1, -uT * 0.7);
+            float a0 = n2(q) + n2(q * 2.3 + uT) * 0.5; n.xz += nk * 0.16 * vec2(a0 - n2(q + vec2(0.35, 0.0)) - n2((q + vec2(0.35, 0.0)) * 2.3 + uT) * 0.5, a0 - n2(q + vec2(0.0, 0.35)) - n2((q + vec2(0.0, 0.35)) * 2.3 + uT) * 0.5);
+            n = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.25 + 0.6 * smoothstep(300.0, 6000.0, dc)));
+          }
           vec3 v = normalize(uCam - vW);
-          float fr = 0.03 + 0.6 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+          float fr = mix(0.03 + 0.6 * pow(1.0 - max(dot(n, v), 0.0), 5.0), 0.02 + 0.85 * pow(1.0 - max(dot(n, v), 0.0), 5.0), uReal);
           vec2 uv = (p + uExt) / (2.0 * uExt);
           float ground = (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) ? texture2D(uDepth, uv).r * 100.0 - 80.0 : -80.0;
           float depth = max(-ground, 0.0);
           float sh = 1.0 - smoothstep(2.0, 45.0, depth);
           vec3 c = mix(uDeep, uShallow, sh);
-          c = mix(c, uSky, fr);
           vec3 r = reflect(-v, n);
-          c += uSunCol * pow(max(dot(r, uSun), 0.), 240.) * 2.0;
+          vec3 sky = uSky;
+          if (uReal > 0.5) { // mirror the sky itself: horizon haze low down, zenith on the wave faces, the warm side toward the sun
+            float rh = max(r.y, 0.0), rs = max(dot(normalize(r.xz + 1e-5), normalize(uSun.xz)), 0.0);
+            sky = mix(mix(mix(uHor, uHorSun, pow(rs, 3.0) * (1.0 - smoothstep(0.0, 0.35, rh))), uMid, smoothstep(0.0, 0.28, rh)), uZen, smoothstep(0.28, 0.95, rh));
+            c *= 0.8;
+          }
+          c = mix(c, sky, fr);
+          c += uSunCol * pow(max(dot(r, uSun), 0.), mix(240., 420., uReal)) * mix(2.0, 5.0, uReal);
           float foam = (1.0 - smoothstep(0.0, 4.0, depth)) * (0.55 + 0.45 * sin(depth * 2.5 - uT * 2.0 + n2(p * 0.05) * 6.0));
           float fk = uFoamK; // per-stage foam amount (pal.water.foam), full white water inside foamZones [x, z, r]
           for (int i = 0; i < 8; i++) if (uFZ[i].z > 0.0) fk = max(fk, 1.0 - smoothstep(uFZ[i].z * .6, uFZ[i].z, length(p - uFZ[i].xy)));
@@ -731,6 +847,8 @@ export class World {
           #include <fog_vertex>
         }`,
       fragmentShader: `uniform sampler2D uMap; uniform vec3 uLit, uShade, uUnder; uniform float uToon, uCel; varying vec2 vUv; varying float vShade; varying float vNear; varying float vFar; varying float vWarm;
+        float ch(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float cn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ch(i), ch(i + vec2(1, 0)), f.x), mix(ch(i + vec2(0, 1)), ch(i + vec2(1, 1)), f.x), f.y); }
         #include <fog_pars_fragment>
         void main(){ vec4 t = texture2D(uMap, vUv);
           vec3 L0 = uShade, L1 = uLit;
@@ -746,6 +864,10 @@ export class World {
             c = mix(c, uShade * vec3(0.7, 0.7, 0.84), rim * 0.55);
             a = smoothstep(0.08, 0.28, t.a) * 0.92;
             c = mix(c0, c, vFar * uCel); a = mix(a0, a, vFar * uCel); // CL.toon: share of the cel look (default 1)
+          }
+          if (uToon < 0.5) { // realistic look: ragged, eroded edges and lumpy shading in place of smooth discs
+            vec2 q = vUv * 5.0 + vShade * 97.0; float nz = cn(q) * 0.5 + cn(q * 2.2 + 5.0) * 0.3 + cn(q * 4.7) * 0.2;
+            a = smoothstep(0.34, 0.95, t.a + (nz - 0.5) * 0.95) * 0.8; c *= mix(0.84, 1.1, nz);
           }
           #ifdef UNDER
             // lit from below (fires): the lower part of each puff takes the under colour near the glow points, a grey-blue elsewhere
@@ -920,8 +1042,8 @@ export class World {
     this.oceanMat.uniforms.uCam.value.copy(cam.position);
     this.skyMesh.position.copy(cam.position);
     for (const f of this.anims) f(dt, this.t, cam);
-    this.cull(cam);
-    if (this.gcol && Q.name !== 'low') (this.grass ??= new GrassField(this, this.scene)).update(cam);
+    this.cull(cam); this.rain?.update(dt, cam, this.pal.cloud.alt);
+    if (this.gcol && Q.name !== 'low') { (this.grass ??= new GrassField(this, this.scene)).update(cam); if (this.real && Q.extra) (this.scrub ??= new ScrubField(this, this.scene)).update(cam); }
     if (this.cloudGroup) { const g = this.cloudGroup.geometry; g.instanceCount = Q.name === 'low' ? Math.ceil(g.userData.n * .6) : g.userData.n; }
   }
 }
