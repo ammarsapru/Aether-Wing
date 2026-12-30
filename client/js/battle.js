@@ -1,33 +1,33 @@
-import { bakeSky, wetU } from './real.js?v=132';
-import { view, pt, local } from './view.js?v=132';
+import { bakeSky, wetU } from './real.js?v=133';
+import { view, pt, local } from './view.js?v=133';
 // Team sortie, up to 20 v 20: five squadrons of four per side, one squadron per sector.
 import * as THREE from 'three';
-import { battleModel, useCustomModel } from './models.js?v=132';
-import { registerCustom, cleanCustom } from './custom.js?v=132';
+import { battleModel, useCustomModel } from './models.js?v=133';
+import { registerCustom, cleanCustom } from './custom.js?v=133';
 // a custom jet's design rides in its seat: register it before the seat's aircraft is looked up
 const useDesign = d => { const c = cleanCustom(d); if (c) { registerCustom(c); useCustomModel(c); } };
-import { World, SECTORS, SUN_DIR } from './world.js?v=132';
-import { FX } from './fx.js?v=132';
-import { PlaneLOD } from './lod.js?v=132';
-import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=132';
-import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=132';
-import { startEngine, flightAudio, machOf } from './flightaudio.js?v=132';
-import { callout, hush } from './voice.js?v=132';
-import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=132';
-import { makeMode, botRole, seatUsed } from './modes.js?v=132';
-import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=132';
-import { ARSENAL } from './arsenal.js?v=132';
-import { GroundForce, GroundView, PADS } from './ground.js?v=132';
-import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=132';
-import { Landing } from './landing.js?v=132';
-import { NetSync } from './netsync.js?v=132';
-import { cmProgram, cmLength } from './cm.js?v=132';
-import { hudStyle } from './hudstyle.js?v=132';
-import { Hud } from './hud.js?v=132';
-import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=132';
-import { engineOf } from './traits.js?v=132';
-import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=132';
-import { MedalTracker, drawMedal } from './medals.js?v=132';
+import { World, SECTORS, SUN_DIR } from './world.js?v=133';
+import { FX } from './fx.js?v=133';
+import { PlaneLOD } from './lod.js?v=133';
+import { AIRCRAFT, byId, defaultParts as defaultPartsFor, effectiveStats, slotsFor, matchPool, mslMods, mslRandom, XP_RULES, MONEY_BASE, SQUAD_NAMES, SECTOR_NAMES, CALLSIGNS, BAY_T, waveDrag, machA } from './data.js?v=133';
+import { sfx, engineSound, gunUpdate, gunShot, gunVoiceOf } from './audio.js?v=133';
+import { startEngine, flightAudio, machOf } from './flightaudio.js?v=133';
+import { callout, hush } from './voice.js?v=133';
+import { ACTIONS, bindsFrom, mouseCode, codeLabel } from './input.js?v=133';
+import { makeMode, botRole, seatUsed } from './modes.js?v=133';
+import { fixLoad, botLoad, botPick, pickFor, AG } from './weapons.js?v=133';
+import { ARSENAL } from './arsenal.js?v=133';
+import { GroundForce, GroundView, PADS } from './ground.js?v=133';
+import { Arms, FAM, CLS, AGK, XP_GROUND } from './arms.js?v=133';
+import { Landing } from './landing.js?v=133';
+import { NetSync } from './netsync.js?v=133';
+import { cmProgram, cmLength } from './cm.js?v=133';
+import { hudStyle } from './hudstyle.js?v=133';
+import { Hud } from './hud.js?v=133';
+import { TRACERS, TRACER_LABEL, roundLook, hitRadius, leadSolve, drawHitMark, newMark } from './gunnery.js?v=133';
+import { engineOf } from './traits.js?v=133';
+import { newSc, drawBoard, boardKey, boardRows, detail } from './scoreboard.js?v=133';
+import { MedalTracker, drawMedal } from './medals.js?v=133';
 
 const TEAM_COL = [0x2f8bff, 0xff3b3b];
 const hexA = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -137,7 +137,7 @@ export class Battle {
     this.net = setup.net ?? null; this.me = this.net ? this.net.id : 'me';
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(65, view.w / view.h, 1, 80000);
-    this.world = new World(this.scene, setup.stage || 'giza', { pads: PADS });
+    this.world = new World(this.scene, setup.stage || 'giza', { pads: PADS, renderer });
     this.ground = new GroundForce(this.world, byId(setup.aircraft).era); this.SAMK = SAM_K; // airbases always
     this.ground.deployBase(0); this.ground.deployBase(1); // every airbase is defended (SAM batteries, flak, radar); modes add the rest
     this.anime = !!setup.style;

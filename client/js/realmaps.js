@@ -3,8 +3,8 @@
 // defences are placed at their real positions in the stage frame. Buildings keep their real size; the land is
 // compressed (each stage lists its scale) so a whole theatre fits the 32 km battle area.
 import * as THREE from 'three';
-import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=132';
-import { GEO } from './geodata.js?v=132';
+import { fbm, ridged, smooth, lerp, rng, hash } from './noise.js?v=133';
+import { GEO } from './geodata.js?v=133';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const H = h => new THREE.Color(h);
@@ -271,7 +271,7 @@ const kashmir = {
     }
     return null;
   },
-  treeCount: 13000, pineShape: 'pineL', // the lighter 36-triangle pine, so the forest can be dense
+  treeCount: 13000, pineShape: 'pineL', terrTex: true, // the lighter 36-triangle pine, so the forest can be dense
   build(W) {
     const f = field('kashmir'), P = f.P, E = f.east, r = rng(901);
     const EV = [Math.cos(E), -Math.sin(E)], NV = [-Math.sin(E), -Math.cos(E)]; // real east and north as (x, z)
@@ -814,7 +814,7 @@ const kandahar = {
     runway: 0x8c8474, apron: 0xbcaa8c, // sun-bleached concrete, not the default dark asphalt (read navy in the desert light)
     detail: { rockCell: 1 }, // soft ledge banding on the bare rock ridges
   },
-  base: { style: 'fob', names: ['Kandahar Airfield', 'Arghandab strip'] }, landRim: true,
+  base: { style: 'fob', names: ['Kandahar Airfield', 'Arghandab strip'] }, landRim: true, terrTex: true, // terrTex: the baked 25 m ground texture (world.js TerrainTex)
   height(x, z) {
     const f = field('kandahar');
     let h = f.h(x, z);
@@ -1633,7 +1633,7 @@ function ROADS_KD() { // Highway 1 from the south-east edge past the airfield, a
 // LONDON · the Blitz, 1940: docks burning, barrage balloons, searchlights and the dome of St Paul's
 // ====================================================================================
 const LD = { brick: H(0x7a5a4a), brick2: H(0x6a5048), slate: H(0x4a4a50), street: H(0x4a464a), park: H(0x4e7a40), park2: H(0x5c8644), field: H(0x6a8a44), field2: H(0x8a9a50),
-  wood: H(0x2e4a2a), chalk: H(0x9aa070), mud: H(0x3a3430), dock: H(0x4a4644), ash: H(0x3a3432), yard: H(0x6e7056), town: H(0x7e7266) };
+  wood: H(0x2e4a2a), hedge: H(0x3a5430), chalk: H(0x9aa070), mud: H(0x3a3430), dock: H(0x4a4644), ash: H(0x3a3432), yard: H(0x6e7056), town: H(0x7e7266) };
 const londonBasins = () => {
   const P = field('london').P, E = field('london').east, a = E;
   const [wx, wz] = P.westindia, [rx, rz] = P.royaldocks, [sx, sz] = P.surrey;
@@ -1851,6 +1851,19 @@ function ldComb(n) {
   const g = mergeGeometries(parts); _ldComb.set(n, g); return g;
 }
 
+// irregular field plots: a jittered Voronoi pattern of cells about S metres across with fbm-warped edges. Returns the
+// plot's hash (0-1); _plotE is the distance to the plot edge in cell units (for hedgerows)
+let _plotE = 0;
+function plotK(x, z, S) {
+  const gx = (x + (fbm(x * .004, z * .004, 2) - .5) * 60) / S, gz = (z + (fbm(x * .004 + 7, z * .004 - 3, 2) - .5) * 60) / S, ix = Math.floor(gx), iz = Math.floor(gz);
+  let d1 = 9, d2 = 9, k = 0;
+  for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+    const px = ix + a + .1 + .8 * hash(ix + a, iz + b), pz = iz + b + .1 + .8 * hash(ix + a + 31.7, iz + b - 12.3), d = (gx - px) ** 2 + (gz - pz) ** 2;
+    if (d < d1) { d2 = d1; d1 = d; k = hash(ix + a - 5.1, iz + b + 8.9); } else if (d < d2) d2 = d;
+  }
+  _plotE = Math.sqrt(d2) - Math.sqrt(d1);
+  return k;
+}
 const london = {
   pal: {
     sun: [.62, .1, .78], sunCol: 0xffae84, sunInt: 1.1, hemiSky: 0x7c8288, hemiGround: 0x6e5646, hemiInt: 3.2,
@@ -1866,13 +1879,20 @@ const london = {
     let h = f.h(x, z) + (fbm(x * .004, z * .004, 3) - .5) * 6;
     return carve(f, x, z, h, { bank: 90, quay: 4, basins: _ldB ??= londonBasins() });
   },
-  color(x, z, h, s, c) {
+  color(x, z, h, s, c, res) {
     const f = field('london');
     if (h < 1.5) return c.copy(LD.mud);
     const u = f.urban(x, z);
     // open country on the hills: fields, hedges and woods (Epping Forest, the North Downs)
-    const k = hash(Math.floor(x / 140 + z / 400), Math.floor(z / 110 - x / 500));
-    c.copy(k < .35 ? LD.field : k < .6 ? LD.field2 : k < .8 ? LD.park2 : LD.wood);
+    // fields: irregular plots (a jittered Voronoi pattern, ~150 m) with hedgerows along their edges in the sharp ground texture
+    const k = plotK(x, z, 150);
+    c.copy(k < .4 ? LD.field : k < .7 ? LD.field2 : LD.park2);
+    if (res && res < 50 && u < .3) { // (sharp ground texture only, res = metres per texel) hedgerows, about 10 m wide
+      const d = _plotE * 75; // ~ metres to the plot edge
+      mix(c, c, LD.hedge, (1 - smooth(3, 15, d)) * .38 * (1 - smooth(.15, .3, u)));
+    }
+    // woods where tree() plants them (organic patches, not field-shaped squares that a sharp ground texture would show)
+    if (u < .3 && h > 30) mix(c, c, LD.wood, smooth(.54, .62, fbm(x * .0011, z * .0011)) * .5 * (1 - smooth(.2, .3, u)));
     if (u > .15) { // the town: street and roof tone with back gardens, broad and soft (the rows are meshes)
       tmp.copy(LD.town).lerp(LD.yard, smooth(.35, .7, fbm(x * .003 + 2, z * .003 - 1, 2)) * .6);
       mix(c, c, tmp, smooth(.15, .45, u));
@@ -1886,7 +1906,7 @@ const london = {
     if (u < .3 && h > 30 && fbm(x * .0011, z * .0011) > .52 && r() < .8) return { type: 'blob', s: 14 + r() * 8, c: r() < .5 ? 0x42603a : 0x507040 };
     return null;
   },
-  treeCount: 3600,
+  treeCount: 3600, terrTex: true,
   build(W) {
     const f = field('london'), P = f.P, E = f.east, NS = E + Math.PI / 2, r = rng(921), burning = [], cols = [];
     // the indigo dusk sky as environment light turned roofs plastic blue: this world's own materials take less of it
@@ -2244,7 +2264,8 @@ const tmp = new THREE.Color();
 // trees at the edge, with the Tiergarten and the Tempelhof field left open.
 // ====================================================================================
 const BL = { street: H(0x807a70), street2: H(0x787268), park: H(0x5a8a40), tier: H(0x46762f), thf: H(0x7aa04a), pine: H(0x3a5a30), field: H(0x8a9a5a), field2: H(0xa8a86a),
-  quay: H(0xb4ac9c), strip: H(0xf0e6cc), mud: H(0x5a6058), yard: H(0x6f8f4a), allot: H(0x7e9a52), allot2: H(0x9a8a5a) };
+  quay: H(0xb4ac9c), strip: H(0xf0e6cc), mud: H(0x5a6058), yard: H(0x6f8f4a), allot: H(0x7e9a52), allot2: H(0x9a8a5a),
+  stub: H(0xb4aa78), fieldG: H(0x74904c), hedge: H(0x4a6034) };
 const BLV = 28.5; // street level of the river corridor; the water floats .7 m above it, held in by the quay walls
 // Extra real places (lat/lon put through the same frame as GEO.berlin.pts, fitted to within 1 m)
 const BLM = { rathaus: [-3104, 3595], gedaechtnis: [1130, 5268], europa: [1018, 5141], zoofenster: [1204, 5365], upperwest: [1244, 5458], sony: [-966, 4248], dbtower: [-1054, 4129],
@@ -2286,6 +2307,20 @@ function blkCell(x, z) { // the cell centre and index for a world point
 }
 const blkKeep = (ia, ib) => hash(ia * 1.013 + .37, ib * .987 + .61); // kept when below keepP
 const blkFill = (ia, ib) => hash(ia * .71 + 13.1, ib * 1.29 + 7.7);
+// a kept cell that build() still leaves empty (too steep or low, a landmark's clearing, an avenue, the airbase): asked only
+// by the sharp ground texture (world.js TerrainTex, baked after build), which would otherwise show it as a bare grey block
+let _blB = null;
+function blVoid(ia, ib, x, z) {
+  const B = _blB; if (!B) return false;
+  const k = ia * 4096 + ib; let v = B.m.get(k);
+  if (v === undefined) {
+    const W = B.W, g = W.height(x, z);
+    v = g < 3 || W.slopeAt(x, z) > .15 || B.clear.some(([cx, cz, cr]) => (x - cx) ** 2 + (z - cz) ** 2 < (cr + 52) ** 2)
+      || B.aves.some(([ax, az, bx, bz, hw]) => segDist(x, z, ax, az, bx, bz) < hw) || (W.pads.length > 0 && W.onPad(x, z, 90));
+    B.m.set(k, v);
+  }
+  return v;
+}
 // mansard roof in a unit box: steep lower slope, shallow top, gable ends (ridge along x)
 const mansardGeo = (() => { const s = new THREE.Shape(); s.moveTo(-.5, 0); s.lineTo(.5, 0); s.lineTo(.56, .1); s.lineTo(.4, .68); s.lineTo(0, 1); s.lineTo(-.4, .68); s.lineTo(-.56, .1); s.lineTo(-.5, 0); const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }); g.translate(0, 0, -.5); g.rotateY(Math.PI / 2); return g; })(); // with an undercut cornice lip at the eaves that reads as a dark line
 // an instanced batch of a custom geometry, culled per cell like the engine's own batches
@@ -2361,20 +2396,26 @@ const berlin = {
     if (sg[5] === 'Havel') return t < 0 ? -1.5 - 6 * smooth(0, rw * .3, -t) : lerp(Math.min(h, 1.2 + t * .03), h, smooth(3, 60, t));
     return lerp(BLV, h, smooth(145, 420, t)); // Spree and Landwehrkanal: a level corridor; the water is its own ribbon
   },
-  color(x, z, h, s, c) {
+  color(x, z, h, s, c, res) {
     const f = field('berlin');
     if (h < 1.5) return c.copy(BL.mud);
     const [e, n] = berlinFrame().W2L(x, z), u = f.urban(x, z), [wd] = f.lineD(f.G.wall, x, z);
     const k = hash(Math.floor(x / 160 + z / 500), Math.floor(z / 120));
-    c.copy(fbm(x * .0009 + 2, z * .0009) > .55 ? BL.pine : k < .5 ? BL.field : BL.field2);
+    if (fbm(x * .0009 + 2, z * .0009) > .55) c.copy(BL.pine);
+    else if (!res) c.copy(k < .5 ? BL.field : BL.field2);
+    else { // (sharp ground texture only: the 160 x 120 m checker above would show as paving) irregular plots, ~200 m, 4 tones
+      const p = plotK(x + 3100, z - 1700, 200);
+      c.copy(p < .35 ? BL.field : p < .65 ? BL.field2 : p < .83 ? BL.stub : BL.fieldG);
+      if (res < 50 && u < .3) mix(c, c, BL.hedge, (1 - smooth(3, 12, _plotE * 100)) * .3 * (1 - smooth(.15, .3, u)));
+    }
     if (u > .15) { // the edge fades from fields through parkland into the city; empty cells become gardens, not asphalt
       const park = fbm(x * .0013 + 9, z * .0013) > .68;
       mix(c, c, BL.park, smooth(.15, .35, u) * (park ? 1 : .45));
       if (u > .33) {
         const [ia, ib, xc, zc] = blkCell(x, z), [ec, nc] = berlinFrame().W2L(xc, zc);
         if (park) tmp.copy(BL.park);
-        else if (blkKeep(ia, ib) < keepP(f.urban(xc, zc), xc, zc, ec, nc)) tmp.copy(k < .5 ? BL.street : BL.street2);
-        else { const v = hash(ia * 2.31 + 1.7, ib * 1.73 + 3.3); tmp.copy(v < .45 ? BL.yard : v < .7 ? ((Math.floor(x / 20) + Math.floor(z / 20)) & 1 ? BL.allot : BL.allot2) : v < .9 ? BL.field : BL.street); }
+        else if (blkKeep(ia, ib) < keepP(f.urban(xc, zc), xc, zc, ec, nc) && !(res && blVoid(ia, ib, xc, zc))) tmp.copy(k < .5 ? BL.street : BL.street2);
+        else { const v = hash(ia * 2.31 + 1.7, ib * 1.73 + 3.3); tmp.copy(v < .45 ? BL.yard : v < .7 ? ((res > 15 ? hash(Math.floor(x / 48) + .3, Math.floor(z / 48) - .7) < .5 : (Math.floor(x / 20) + Math.floor(z / 20)) & 1) ? BL.allot : BL.allot2) : v < .9 ? BL.field : BL.street); }
         mix(c, c, tmp, smooth(.35, .6, u));
       }
     }
@@ -2392,7 +2433,8 @@ const berlin = {
     if (u > .2 && fbm(x * .0013 + 9, z * .0013) > .68 && r() < .6) return { type: 'blob', s: 13 + r() * 6, c: r() < .5 ? 0x4a7434 : 0x5a8440 };
     return null;
   },
-  treeCount: 7000,
+  treeCount: 7000, terrTex: true,
+  release() { _blB = null; }, // (World: after the ground bake, and before any new World is built)
   build(W) {
     const B = berlinFrame(), f = B.f, P = f.P, E = B.E, NS = E + Math.PI / 2, r = rng(931), wall = f.G.wall, W2L = B.W2L, ce = B.c, se = B.s, PI = Math.PI;
     const off = (x0, z0, de, dn) => [x0 + de * ce - dn * se, z0 - de * se - dn * ce]; // de metres east, dn north of (x0, z0)
@@ -2684,6 +2726,7 @@ const berlin = {
       [...BLM.frankfurtertor, 120], [...BLM.kanzleramt, 170], [...BLM.hbf, 190], [...BLM.treptowers, 90], [...P.siegessaeule, 150], [...P.tempelhof, 120]];
     const [gX, gZ] = gate, LEW = BLM.linden_end;
     const aves = [[gX, gZ, LEW[0], LEW[1], 108], [...KA, ...KB, 125], [...BLM.kudamm_e, ...BLM.kudamm_w, 75], [gX, gZ, ...BLM.ernstreuter, 80]];
+    _blB = { W, clear, aves, m: new Map() }; // (for blVoid)
     const blk = 112, q = blk - 18, d = 15;
     let nb = 0, nAlt = 0, nPl = 0, nVil = 0;
     const cand = []; // every buildable cell first, then thinned evenly so the cap never cuts off one side of the city
@@ -2889,7 +2932,7 @@ const highland = {
     // shallow water and wet flats a few metres deeper, so lochans and sea lochs read dark, not as foam
     return h - 6 * (1 - smooth(-3, 9, h));
   },
-  color(x, z, h, s, c) {
+  color(x, z, h, s, c, res) {
     if (h < 1.5) return c.copy(HL.shingle);
     mix(c, HL.grass, HL.grass2, fbm(x * .003, z * .003) * 1.4 - .2);
     // moorland above the in-bye: dun grass, with heather and bracken in a patchwork on the 120-650 m slopes
@@ -2909,8 +2952,15 @@ const highland = {
       mix(c, c, HL.snow, Math.max(smooth(1200, 1300, h) * .9, gully * .75) * (1 - smooth(.8, 1.2, s))); }
     if (hlNearC(x, z, -120)) mix(c, c, HL.rock, .35);
     else if (hlPlant(x, z) > .3 && h > 8 && h < 460 && s < .6) mix(c, c, HL.forest, .8 * smooth(.3, .6, hlPlant(x, z)));
-    else if (hlForest(x, z) > .58 && h > 8 && h < 360 && s < .55 && !hlNearV(x, z, 100) && Math.abs(Math.abs(z) - 11200) + Math.abs(x) * .5 > 2200) mix(c, c, HL.forest, .85 * smooth(.58, .64, hlForest(x, z)));
+    else if (hlForest(x, z) > .58 && h > 8 && h < 360 && s < .55 && !hlNearV(x, z, 100) && Math.abs(Math.abs(z) - 11200) + Math.abs(x) * .5 > 2200) mix(c, c, HL.forest, (res ? .72 : .85) * smooth(.58, .64, hlForest(x, z))); // (lighter under the sharp texture's canopy shading)
     return c;
+  },
+  // forest canopy for the baked ground texture (world.js TerrainTex): where color() paints the open woods (the
+  // plantations are closed masses of cones already; the canopy under them comes from the trees themselves)
+  canopy(x, z, h, s) {
+    if (hlNearC(x, z, -120) || h < 8 || hlPlant(x, z) > .3) return 0;
+    const fo = hlForest(x, z); if (fo > .58 && h < 360 && s < .55 && !hlNearV(x, z, 100) && Math.abs(Math.abs(z) - 11200) + Math.abs(x) * .5 > 2200) return smooth(.58, .70, fo); // (feathered wider than the paint: no dark rims)
+    return 0;
   },
   tree(x, z, h, s, r) {
     if (h < 3 || hlNearC(x, z, 40)) return null;
@@ -2921,7 +2971,7 @@ const highland = {
     if (h < 220 && s < .4 && r() < .045) return r() < .6 ? { type: 'blob', s: 6 + r() * 5, c: 0x60702f } : { type: 'cone', s: 8 + r() * 4, c: 0x2c4430 };
     return null;
   },
-  treeCount: 15000,
+  treeCount: 15000, terrTex: true,
   build(W) {
     const f = field('highland'), P = f.P, E = f.east, r = rng(941);
     const HG = (x, z) => hlGround(W, x, z);
